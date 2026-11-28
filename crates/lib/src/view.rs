@@ -5,6 +5,14 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub struct Waiter<'a> {
+    pub home: &'a Path,
+    pub formation: &'a str,
+    pub since: u64,
+    pub timeout: u64,
+    pub settled: bool,
+}
+
 impl Store {
     pub fn observe(&mut self, mut item: Observation) -> Outcome<Observation> {
         let id = self.allocate();
@@ -86,18 +94,47 @@ fn abnormal(delivery: Delivery) -> bool {
     )
 }
 
+fn settled(view: &View) -> bool {
+    if !view.unknowns.is_empty() {
+        return true;
+    }
+    if !view.waiting.is_empty() || view.reviews.is_empty() {
+        return false;
+    }
+    let verifier = view.seats.iter().any(|s| s.seat == "verifier");
+    !view
+        .reviews
+        .iter()
+        .any(|o| o.state == State::Submitted && verifier)
+}
+
 pub fn wait(home: &Path, formation: &str, since: u64, timeout: u64) -> Outcome<View> {
+    block(&Waiter {
+        home,
+        formation,
+        since,
+        timeout,
+        settled: false,
+    })
+}
+
+pub fn block(spec: &Waiter<'_>) -> Outcome<View> {
     let start = Instant::now();
-    let limit = Duration::from_secs(timeout);
+    let limit = Duration::from_secs(spec.timeout);
     loop {
-        let view = Store::query(home, |store| store.inspect(formation))?;
-        if view.revision > since {
+        let view = Store::query(spec.home, |store| store.inspect(spec.formation))?;
+        let ready = if spec.settled {
+            settled(&view)
+        } else {
+            view.revision > spec.since
+        };
+        if ready {
             return Ok(view);
         }
         if start.elapsed() >= limit {
             return Err(Fault::new(
                 Class::Timeout,
-                "wait timed out without new revision",
+                "wait timed out before target state",
             ));
         }
         thread::sleep(Duration::from_millis(100));

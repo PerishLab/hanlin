@@ -1,5 +1,6 @@
 mod command;
 mod dispatch;
+mod launch;
 mod parse;
 
 use clap::Parser;

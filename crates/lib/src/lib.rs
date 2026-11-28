@@ -1,4 +1,6 @@
+pub mod adaptor;
 pub mod board;
+pub mod daemon;
 pub mod engine;
 pub mod error;
 pub mod model;

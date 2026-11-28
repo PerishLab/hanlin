@@ -55,6 +55,10 @@ impl Store {
         self.ledger.counter
     }
 
+    pub fn exclusive(home: &Path, name: &str) -> Outcome<Gate> {
+        named(home, name, Policy::EXCLUSIVE)
+    }
+
     fn save(&self) -> Outcome<()> {
         let body = serde_json::to_vec_pretty(&self.ledger)
             .map_err(|err| Fault::new(Class::State, format!("encode ledger: {err}")))?;
@@ -68,13 +72,17 @@ impl Store {
 }
 
 fn gate(home: &Path, policy: Policy) -> Outcome<Gate> {
+    named(home, "ledger.lock", policy)
+}
+
+fn named(home: &Path, name: &str, policy: Policy) -> Outcome<Gate> {
     fs::create_dir_all(home).map_err(state)?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(home.join("ledger.lock"))
+        .open(home.join(name))
         .map_err(state)?;
     Gate::new(file, policy).map_err(state)
 }

@@ -19,6 +19,14 @@ pub struct Assign {
     pub session: Option<String>,
 }
 
+pub struct Link {
+    pub formation: String,
+    pub seat: String,
+    pub binding: u64,
+    pub session: String,
+    pub confirmed: Option<String>,
+}
+
 impl Store {
     pub fn create(
         &mut self,
@@ -110,6 +118,23 @@ impl Store {
         slot.current = Some(id);
         slot.history.push(binding.clone());
         Ok(binding)
+    }
+
+    pub fn link(&mut self, info: Link) -> Outcome<Binding> {
+        let slot = self.slot(&info.formation, &info.seat)?;
+        if slot.current != Some(info.binding) {
+            return Err(Fault::new(Class::Conflict, "binding is not active holder"));
+        }
+        let entry = slot
+            .history
+            .iter_mut()
+            .find(|b| b.id == info.binding)
+            .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))?;
+        entry.session = Some(info.session);
+        if info.confirmed.is_some() {
+            entry.snapshot.confirmed = info.confirmed;
+        }
+        Ok(entry.clone())
     }
 
     pub fn release(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {

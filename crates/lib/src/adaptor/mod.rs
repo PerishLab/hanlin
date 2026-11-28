@@ -1,0 +1,91 @@
+mod agy;
+mod codex;
+mod rpc;
+
+use crate::error::{Class, Fault, Outcome};
+use crate::model::{Delivery, Vendor};
+use agy::Agy;
+use codex::Codex;
+use std::path::PathBuf;
+
+pub struct Boot {
+    pub vendor: Vendor,
+    pub model: String,
+    pub cwd: PathBuf,
+    pub primer: String,
+    pub resume: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Event {
+    Completed,
+    Unknown(String),
+    Failed(String),
+    Limited(String),
+    Auth(String),
+    Closed,
+}
+
+pub enum Session {
+    Agy(Agy),
+    Codex(Codex),
+}
+
+impl Session {
+    pub fn connect(boot: Boot) -> Outcome<Self> {
+        match boot.vendor {
+            Vendor::Agy => Ok(Self::Agy(Agy::connect(boot)?)),
+            Vendor::Codex => Ok(Self::Codex(Codex::connect(boot)?)),
+            other => Err(Fault::new(
+                Class::Policy,
+                format!("adaptor not implemented for {other:?}"),
+            )),
+        }
+    }
+
+    pub fn identity(&self) -> (&str, Option<&str>) {
+        match self {
+            Self::Agy(s) => (&s.session, s.confirmed.as_deref()),
+            Self::Codex(s) => (&s.thread, s.confirmed.as_deref()),
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        match self {
+            Self::Agy(s) => s.busy(),
+            Self::Codex(s) => s.busy(),
+        }
+    }
+
+    pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
+        match self {
+            Self::Agy(s) => s.send(text),
+            Self::Codex(s) => s.send(text),
+        }
+    }
+
+    pub fn poll(&mut self) -> Option<Event> {
+        match self {
+            Self::Agy(s) => s.poll(),
+            Self::Codex(s) => s.poll(),
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        match self {
+            Self::Agy(s) => s.shutdown(),
+            Self::Codex(s) => s.shutdown(),
+        }
+    }
+}
+
+pub(crate) fn classify(detail: String) -> Event {
+    let lower = detail.to_ascii_lowercase();
+    if lower.contains("quota") || lower.contains("rate") || lower.contains("429") {
+        return Event::Limited(detail);
+    }
+    if lower.contains("auth") || lower.contains("login") || lower.contains("401") {
+        return Event::Auth(detail);
+    }
+    Event::Failed(detail)
+}
