@@ -3,6 +3,7 @@ use super::{Boot, Event, classify};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::Delivery;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::env;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -16,6 +17,7 @@ pub struct Agy {
     pub session: String,
     pub confirmed: Option<String>,
     active: Option<u64>,
+    handoff: BTreeSet<u64>,
 }
 
 impl Agy {
@@ -37,6 +39,7 @@ impl Agy {
             session: String::new(),
             confirmed: None,
             active: None,
+            handoff: BTreeSet::new(),
         };
         client.handshake(boot)?;
         Ok(client)
@@ -47,19 +50,17 @@ impl Agy {
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
-        let was = self.active.is_some();
         let id = self.next();
         let prompt = json!([{"type": "text", "text": text}]);
         let params = json!({"sessionId": self.session, "prompt": prompt});
         let body =
             json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": params});
         send(&mut self.stdin, &body)?;
-        self.active = Some(id);
-        Ok(if was {
-            Delivery::Accepted
-        } else {
-            Delivery::Started
-        })
+        if let Some(prev) = self.active.replace(id) {
+            self.handoff.insert(prev);
+            return Ok(Delivery::Queued);
+        }
+        Ok(Delivery::Started)
     }
 
     pub fn poll(&mut self) -> Option<Event> {
@@ -84,7 +85,9 @@ impl Agy {
     }
 
     fn closed(&mut self) -> Event {
-        if self.active.take().is_some() {
+        let pending = self.active.take().is_some();
+        self.handoff.clear();
+        if pending {
             return Event::Unknown("agy acp closed while turn active".to_owned());
         }
         Event::Closed
@@ -123,6 +126,12 @@ impl Agy {
 
     fn handle(&mut self, msg: Value) -> Option<Event> {
         let id = msg.get("id")?.as_u64()?;
+        if self.handoff.remove(&id) {
+            if let Some(err) = msg.get("error") {
+                return Some(classify(err.to_string()));
+            }
+            return Some(Event::Accepted("prompt handoff".to_owned()));
+        }
         if Some(id) != self.active {
             return None;
         }

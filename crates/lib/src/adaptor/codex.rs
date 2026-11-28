@@ -3,7 +3,9 @@ use super::{Boot, Event, classify};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::Delivery;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::env;
+use std::mem;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::Receiver;
@@ -17,7 +19,8 @@ pub struct Codex {
     pub confirmed: Option<String>,
     turn: Option<String>,
     pending: Option<u64>,
-    fallback: Option<(u64, String)>,
+    buffered: Vec<String>,
+    steers: BTreeMap<u64, String>,
 }
 
 impl Codex {
@@ -40,7 +43,8 @@ impl Codex {
             confirmed: None,
             turn: None,
             pending: None,
-            fallback: None,
+            buffered: Vec::new(),
+            steers: BTreeMap::new(),
         };
         client.handshake(boot)?;
         Ok(client)
@@ -51,16 +55,15 @@ impl Codex {
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
-        let input = json!([{"type": "text", "text": text, "text_elements": []}]);
         if let Some(tid) = self.turn.clone() {
-            let id = self.next();
-            let params = json!({"threadId": self.thread, "expectedTurnId": tid, "input": input});
-            let req = json!({"jsonrpc": "2.0", "id": id, "method": "turn/steer", "params": params});
-            send(&mut self.stdin, &req)?;
-            self.fallback = Some((id, text.to_owned()));
-            return Ok(Delivery::Accepted);
+            self.steer(&tid, text)?;
+            return Ok(Delivery::Queued);
         }
-        self.start(input)
+        if self.pending.is_some() {
+            self.buffered.push(text.to_owned());
+            return Ok(Delivery::Queued);
+        }
+        self.start(text)
     }
 
     pub fn poll(&mut self) -> Option<Event> {
@@ -88,18 +91,30 @@ impl Codex {
         if self.busy() {
             self.turn = None;
             self.pending = None;
+            self.buffered.clear();
+            self.steers.clear();
             return Event::Unknown("codex closed while turn active".to_owned());
         }
         Event::Closed
     }
 
-    fn start(&mut self, input: Value) -> Outcome<Delivery> {
+    fn start(&mut self, text: &str) -> Outcome<Delivery> {
         let id = self.next();
-        let params = json!({"threadId": self.thread, "input": input});
+        let params = json!({"threadId": self.thread, "input": payload(text)});
         let req = json!({"jsonrpc": "2.0", "id": id, "method": "turn/start", "params": params});
         send(&mut self.stdin, &req)?;
         self.pending = Some(id);
         Ok(Delivery::Started)
+    }
+
+    fn steer(&mut self, tid: &str, text: &str) -> Outcome<()> {
+        let id = self.next();
+        let params =
+            json!({"threadId": self.thread, "expectedTurnId": tid, "input": payload(text)});
+        let req = json!({"jsonrpc": "2.0", "id": id, "method": "turn/steer", "params": params});
+        send(&mut self.stdin, &req)?;
+        self.steers.insert(id, text.to_owned());
+        Ok(())
     }
 
     fn handshake(&mut self, boot: Boot) -> Outcome<()> {
@@ -161,13 +176,17 @@ impl Codex {
         if msg.pointer("/params/threadId").and_then(Value::as_str) != Some(self.thread.as_str()) {
             return None;
         }
+        let tid = msg.pointer("/params/turn/id").and_then(Value::as_str)?;
+        if self.turn.as_deref() != Some(tid) {
+            return None;
+        }
         self.turn = None;
         let status = msg
             .pointer("/params/turn/status")
             .and_then(Value::as_str)
             .unwrap_or("completed");
         if status == "completed" {
-            return Some(Event::Completed);
+            return self.pending.is_none().then_some(Event::Completed);
         }
         let err = msg
             .pointer("/params/turn/error/message")
@@ -181,19 +200,45 @@ impl Codex {
         if Some(id) == self.pending {
             self.pending = None;
             if let Some(err) = msg.get("error") {
+                self.buffered.clear();
                 return Some(classify(err.to_string()));
             }
             self.turn = msg
                 .pointer("/result/turn/id")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
+            return self.flush();
+        }
+        if let Some(saved) = self.steers.remove(&id) {
+            if msg.get("error").is_some() {
+                if self.pending.is_some() {
+                    self.buffered.push(saved);
+                    return None;
+                }
+                return self
+                    .start(&saved)
+                    .err()
+                    .map(|e| Event::Failed(e.to_string()));
+            }
+            return Some(Event::Accepted("turn steered".to_owned()));
+        }
+        None
+    }
+
+    fn flush(&mut self) -> Option<Event> {
+        let queued = mem::take(&mut self.buffered);
+        if queued.is_empty() {
             return None;
         }
-        if self.fallback.as_ref().is_some_and(|(fid, _)| *fid == id) {
-            let (_, saved) = self.fallback.take()?;
-            if msg.get("error").is_some() {
-                let input = json!([{"type": "text", "text": saved, "text_elements": []}]);
-                let _ = self.start(input);
+        let Some(tid) = self.turn.clone() else {
+            return self
+                .start(&queued.join("\n"))
+                .err()
+                .map(|e| Event::Failed(e.to_string()));
+        };
+        for text in queued {
+            if let Err(err) = self.steer(&tid, &text) {
+                return Some(Event::Failed(err.to_string()));
             }
         }
         None
@@ -210,6 +255,10 @@ impl Codex {
         self.counter = self.counter.saturating_add(1);
         self.counter
     }
+}
+
+fn payload(text: &str) -> Value {
+    json!([{"type": "text", "text": text, "text_elements": []}])
 }
 
 fn spawn(cwd: &Path) -> Outcome<Child> {
