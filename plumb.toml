@@ -1,0 +1,25 @@
+[layout]
+
+[[layout.seat]]
+path = "crates/*"
+anchor = ["Cargo.toml"]
+note = "The Hanlin CLI and coordination library Rust workspace members."
+
+[[layout.seat]]
+path = ".cargo"
+note = "Cargo registry configuration."
+
+[[layout.file]]
+name = [".gitattributes"]
+note = "Git attribute policy."
+
+[[layout.file]]
+name = ["Cargo.toml", "Cargo.lock"]
+note = "Rust workspace anchors."
+
+[[layout.file]]
+name = ["SKILL.md"]
+note = "Hanlin agent skill promise."
+
+[identity]
+ns = "hanlin"
