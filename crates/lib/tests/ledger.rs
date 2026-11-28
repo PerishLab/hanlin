@@ -53,14 +53,16 @@ fn cursors() {
             key: "k1".to_owned(),
             body: "slice ready".to_owned(),
             mentions: vec!["verifier".to_owned()],
+            reply: false,
         })?;
         let dup = s.publish(Draft {
             formation: "f1".to_owned(),
             author: "author".to_owned(),
             binding: Some(b1.id),
             key: "k1".to_owned(),
-            body: "slice ready".to_owned(),
+            body: String::new(),
             mentions: vec!["verifier".to_owned()],
+            reply: false,
         })?;
         assert_eq!(p1.id, dup.id);
         assert_eq!(p1.sequence, 1);
@@ -135,6 +137,7 @@ fn bindings() {
                 key: "late-post".to_owned(),
                 body: "late completion".to_owned(),
                 mentions: Vec::new(),
+                reply: false,
             })
             .expect_err("superseded");
         assert_eq!(spoof.class, Class::Conflict);
@@ -283,6 +286,7 @@ fn wakeup() {
                 key: "wake-1".to_owned(),
                 body: "deliverable landed".to_owned(),
                 mentions: Vec::new(),
+                reply: false,
             })
         })
         .expect("publish");

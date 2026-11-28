@@ -5,7 +5,7 @@ use crate::engine::Assign;
 use crate::error::{Fault, Outcome};
 use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, Seat, State, Status};
 use crate::store::Store;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 pub struct Frame {
@@ -14,7 +14,7 @@ pub struct Frame {
     pub posts: Vec<Post>,
     pub bindings: BTreeMap<String, Binding>,
     pub currents: BTreeMap<String, Option<u64>>,
-    pub total: usize,
+    pub delivered: BTreeMap<String, BTreeSet<u64>>,
     pub latest: u64,
 }
 
@@ -62,7 +62,7 @@ fn promotable(ob: &Obligation, formation: &str, store: &Store) -> bool {
     if ob.formation != formation || ob.state != State::Submitted {
         return false;
     }
-    if ob.duty == Duty::Verify {
+    if !matches!(ob.duty, Duty::Implement | Duty::Repair) {
         return false;
     }
     !store
@@ -149,12 +149,6 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
     if form.status == Status::Closed {
         return Ok(empty());
     }
-    let total = store
-        .ledger
-        .obligations
-        .values()
-        .filter(|o| o.formation == formation)
-        .count();
     let pending = store
         .ledger
         .obligations
@@ -172,8 +166,10 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
     let latest = posts.last().map_or(0, |p| p.sequence);
     let mut bindings = BTreeMap::new();
     let mut currents = BTreeMap::new();
+    let mut delivered = BTreeMap::new();
     for (name, seat) in &form.seats {
         currents.insert(name.clone(), seat.current);
+        delivered.insert(name.clone(), seat.delivered.clone());
         if let Some(cur) = seat.current
             && let Some(b) = seat.history.iter().find(|x| active(x, cur))
         {
@@ -186,7 +182,7 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         posts,
         bindings,
         currents,
-        total,
+        delivered,
         latest,
     })
 }
@@ -202,13 +198,16 @@ fn empty() -> Frame {
         posts: Vec::new(),
         bindings: BTreeMap::new(),
         currents: BTreeMap::new(),
-        total: 0,
+        delivered: BTreeMap::new(),
         latest: 0,
     }
 }
 
-pub fn fresh(post: &Post, seat: &str, steered: u64) -> bool {
-    if post.sequence <= steered || post.author == seat {
+pub fn fresh(post: &Post, seat: &str, watermark: u64, steered: &BTreeSet<u64>) -> bool {
+    if post.author == seat || steered.contains(&post.sequence) {
+        return false;
+    }
+    if !post.reply && post.sequence <= watermark {
         return false;
     }
     post.mentions.iter().any(|m| m == seat)

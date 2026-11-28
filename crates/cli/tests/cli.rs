@@ -179,3 +179,105 @@ fn reserve() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn survival() {
+    let worker = r#"import json, os, re, subprocess, sys, time
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+for raw in sys.stdin:
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
+    elif meth == "session/new": send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "pgid-sess"}})
+    elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif meth == "session/prompt":
+        open("worker.pgid", "w").write(str(os.getpgid(0)))
+        cmd = re.search(r"`([^`]+obligation submit[^`]+)`", m["params"]["prompt"][0]["text"]).group(1).replace("<concise-result-or-path>", "artifact:pgid")
+        time.sleep(0.4); subprocess.run(cmd, shell=True, check=True); send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+"#;
+    let driver = r#"import os, signal, subprocess, sys
+proc = subprocess.Popen(sys.argv[2:], start_new_session=True)
+open(sys.argv[1], "w").write(str(proc.pid)); rc = proc.wait()
+try: os.killpg(proc.pid, signal.SIGKILL)
+except ProcessLookupError: pass
+sys.exit(rc)
+"#;
+    let h = Host::new(true);
+    let (wp, dp) = (
+        h._dir.path().join("worker.py"),
+        h._dir.path().join("driver.py"),
+    );
+    fs::write(&wp, worker).expect("write worker");
+    fs::write(&dp, driver).expect("write driver");
+    let run = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
+            .env("HANLIN_MOCK_AGY", &wp)
+            .args(["--home", h.home.to_str().expect("utf8"), "--json"])
+            .args(args)
+            .output()
+            .expect("run");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("json")
+    };
+    run(&[
+        "template",
+        "set",
+        "--name",
+        "pgid",
+        "--supply",
+        "agy:gemini-4-argon-medium",
+    ]);
+    let pgidfile = h._dir.path().join("launcher.pgid");
+    let out = Command::new("python3")
+        .arg("-u")
+        .arg(&dp)
+        .arg(&pgidfile)
+        .arg(env!("CARGO_BIN_EXE_hanlin"))
+        .env("HANLIN_MOCK_AGY", &wp)
+        .args([
+            "--home",
+            h.home.to_str().expect("utf8"),
+            "--json",
+            "commission",
+            "--formation",
+            "f-pgid",
+            "--goal",
+            "survive killpg",
+            "--cwd",
+            h.work.to_str().expect("utf8"),
+            "--template",
+            "pgid",
+            "--summary",
+            "complete after killpg",
+            "--idle",
+            "5",
+        ])
+        .output()
+        .expect("run driver");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let view = run(&[
+        "wait",
+        "--formation",
+        "f-pgid",
+        "--settled",
+        "--timeout",
+        "5",
+    ]);
+    assert!(view["waiting"].as_array().expect("waiting").is_empty());
+    assert!(view["unknowns"].as_array().expect("unknowns").is_empty());
+    assert_eq!(view["reviews"][0]["state"], "submitted");
+    assert_ne!(
+        fs::read_to_string(&pgidfile).expect("l").trim(),
+        fs::read_to_string(h.work.join("worker.pgid"))
+            .expect("w")
+            .trim()
+    );
+}

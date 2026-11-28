@@ -28,6 +28,10 @@ for raw in sys.stdin:
         sm = re.search(r"seat `([^`]+)`", prompt)
         if sm:
             seat = sm.group(1)
+        if seat == "beta" and os.path.exists("hold.beta"):
+            touch("beta.handshake")
+            while os.path.exists("hold.beta"):
+                time.sleep(0.02)
         if seat == "beta" and not os.path.exists("gate.betaok"):
             send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "beta boom"}})
             continue
@@ -39,8 +43,13 @@ for raw in sys.stdin:
         sm = re.search(r"assigned to seat `([^`]+)`", text)
         if sm:
             seat = sm.group(1)
+        pm = re.search(r"`([^`]+post --formation [^`]+)`", text)
+        if pm and ("- Duty: Decide" in text or "requiring a reply" in text):
+            subprocess.run(pm.group(1).replace("<answer>", "boundary_ok"), shell=True, check=True)
         cm = re.search(r"`([^`]+obligation submit[^`]+)`", text)
-        assert cm, text
+        if not cm:
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            continue
         if seat == "alpha":
             touch("alpha.started")
             while not os.path.exists("gate.alpha"):
@@ -48,6 +57,9 @@ for raw in sys.stdin:
             cmd = cm.group(1).replace("<concise-result-or-path>", "artifact:alpha")
             subprocess.run(cmd, shell=True, check=True)
             touch("alpha.submitted")
+            if os.path.exists("exit.alpha"):
+                send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+                sys.exit(0)
         elif seat == "beta":
             cmd = cm.group(1).replace("<concise-result-or-path>", "artifact:beta")
             subprocess.run(cmd, shell=True, check=True)
@@ -149,34 +161,22 @@ impl Env {
         serde_json::from_slice(&out.stdout).expect("json")
     }
 
+    fn run(&self, line: &str) -> Value {
+        let line = line.replace("CWD", self.work.to_str().expect("utf8"));
+        let args: Vec<&str> = line.split('|').collect();
+        self.invoke(&args)
+    }
+
     fn commission(&self, form: &str, seat: &str, summary: &str) {
-        let cwd = self.work.to_str().expect("utf8");
-        self.invoke(&[
-            "commission",
-            "--formation",
-            form,
-            "--goal",
-            "recover live seat",
-            "--cwd",
-            cwd,
-            "--template",
-            "scholar",
-            "--seat",
-            seat,
-            "--verify",
-            "--summary",
-            summary,
-            "--idle",
-            "10",
-        ]);
+        self.run(&format!("commission|--formation|{form}|--goal|recover live seat|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"));
     }
 
     fn status(&self, form: &str) -> Value {
-        self.invoke(&["status", "--formation", form])
+        self.run(&format!("status|--formation|{form}"))
     }
 
     fn wait(&self, form: &str) -> Value {
-        self.invoke(&["wait", "--formation", form, "--settled", "--timeout", "15"])
+        self.run(&format!("wait|--formation|{form}|--settled|--timeout|15"))
     }
 }
 
@@ -201,41 +201,27 @@ fn binding(view: &Value, seat: &str) -> u64 {
 #[test]
 fn partial() {
     let env = Env::new();
-    env.invoke(&[
-        "template",
-        "set",
-        "--name",
-        "scholar",
-        "--supply",
-        "agy:gemini-4-argon-medium",
-        "--supply",
-        "codex:gpt-6.2-sol",
-    ]);
+    env.run(
+        "template|set|--name|scholar|--supply|agy:gemini-4-argon-medium|--supply|codex:gpt-6.2-sol",
+    );
     env.commission("f-part", "alpha", "task a");
     env.commission("f-part", "beta", "task b");
     until(|| env.work.join("alpha.started").exists());
 
     let halted = env.wait("f-part");
     let unknowns = halted["unknowns"].as_array().expect("unknowns");
-    assert_eq!(unknowns.len(), 1);
-    assert_eq!(unknowns[0]["seat"], "beta");
+    assert_eq!(
+        (unknowns.len(), unknowns[0]["seat"].as_str()),
+        (1, Some("beta"))
+    );
     let broken = binding(&halted, "beta");
 
     fs::write(env.work.join("gate.betaok"), "go").expect("gate betaok");
-    env.invoke(&["seat", "revoke", "--formation", "f-part", "--seat", "beta"]);
-    let cwd = env.work.to_str().expect("utf8");
-    let locked = env.invoke(&[
-        "serve",
-        "--formation",
-        "f-part",
-        "--cwd",
-        cwd,
-        "--template",
-        "scholar",
-        "--idle",
-        "10",
-    ]);
-    assert_eq!(locked, Value::Bool(false));
+    env.run("seat|revoke|--formation|f-part|--seat|beta");
+    assert_eq!(
+        env.run("serve|--formation|f-part|--cwd|CWD|--template|scholar|--idle|10"),
+        Value::Bool(false)
+    );
 
     until(|| env.work.join("beta.submitted").exists());
     let mid = env.status("f-part");
@@ -249,7 +235,46 @@ fn partial() {
     let reviews = done["reviews"].as_array().expect("reviews");
     assert_eq!(reviews.len(), 4);
     assert!(reviews.iter().all(|o| o["state"] == "approved"));
-    let seats = done["seats"].as_array().expect("seats");
-    assert!(seats.iter().all(|s| s["active"]["activity"] == "idle"));
+    assert!(
+        done["seats"]
+            .as_array()
+            .expect("seats")
+            .iter()
+            .all(|s| s["active"]["activity"] == "idle")
+    );
     let _ = env.dir.path();
+}
+
+#[test]
+fn boundary() {
+    let env = Env::new();
+    env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
+    fs::write(env.work.join("gate.betaok"), "ok").expect("betaok");
+    fs::write(env.work.join("hold.beta"), "1").expect("holdbeta");
+    env.run("commission|--formation|f-bound|--goal|bound|--cwd|CWD|--template|solo|--seat|alpha|--summary|a|--idle|10");
+    until(|| {
+        env.work.join("alpha.started").exists()
+            && env.status("f-bound")["seats"][0]["active"]["activity"] == "running"
+    });
+    env.run("commission|--formation|f-bound|--goal|bound|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|10");
+    until(|| env.work.join("beta.handshake").exists());
+
+    env.run("post|--formation|f-bound|--author|coordinator|--key|req-1|--body|q?|--mention|alpha|--reply");
+    env.run("post|--formation|f-bound|--author|coordinator|--key|pas-2|--body|fyi|--mention|alpha");
+    fs::write(env.work.join("exit.alpha"), "1").expect("exit alpha");
+    fs::write(env.work.join("gate.alpha"), "go").expect("gate alpha");
+    until(|| env.work.join("alpha.submitted").exists());
+    thread::sleep(Duration::from_millis(150));
+    fs::remove_file(env.work.join("hold.beta")).expect("unblock beta");
+
+    let done = env.wait("f-bound");
+    assert!(done["waiting"].as_array().expect("w").is_empty());
+    let inbox = env.run("inbox|--formation|f-bound|--reader|coordinator|--ack");
+    assert!(
+        inbox["posts"]
+            .as_array()
+            .expect("p")
+            .iter()
+            .any(|p| p["author"] == "alpha" && p["body"] == "boundary_ok")
+    );
 }

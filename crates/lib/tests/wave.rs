@@ -147,6 +147,7 @@ fn since() {
                 key: "bump".to_owned(),
                 body: "advance revision".to_owned(),
                 mentions: Vec::new(),
+                reply: false,
             })
         })
         .expect("publish");

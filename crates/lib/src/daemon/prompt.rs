@@ -42,6 +42,30 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
             ob.id, ctx.binding
         ),
     };
+    if ob.duty == Duty::Decide {
+        return format!(
+            "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
+             - Duty: {:?}\n\
+             - Target artifact: {target}{cwdline}\n\
+             - Task: {}\n\n\
+             Steps:\n\
+             1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack`\n\
+             2. Publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key ob-{}-reply --body \"<answer>\"`\n\
+             3. REQUIRED before ending your turn — settle the obligation:\n\
+                `{action}`",
+            ob.id,
+            ctx.seat,
+            ctx.binding,
+            ob.duty,
+            ob.summary,
+            ctx.formation,
+            ctx.seat,
+            ctx.formation,
+            ctx.seat,
+            ctx.binding,
+            ob.id,
+        );
+    }
     format!(
         "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
          - Duty: {:?}\n\
@@ -82,9 +106,24 @@ pub fn reminder(ctx: &Context<'_>, ob: &Obligation) -> String {
     }
 }
 
-pub fn nudge(post: &Post) -> String {
+pub fn nudge(ctx: &Context<'_>, post: &Post) -> String {
+    if !post.reply {
+        return format!(
+            "Live Hanlin board update (#{} from `{}`): {}",
+            post.sequence, post.author, post.body
+        );
+    }
+    let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
     format!(
-        "Live Hanlin board update (#{} from `{}`): {}",
-        post.sequence, post.author, post.body
+        "Live Hanlin board question (#{} from `{}` requiring a reply): {}\n\
+         Before ending your turn, publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key reply-{}-{} --body \"<answer>\"`",
+        post.sequence,
+        post.author,
+        post.body,
+        ctx.formation,
+        ctx.seat,
+        ctx.binding,
+        post.sequence,
+        ctx.seat
     )
 }

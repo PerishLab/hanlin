@@ -57,6 +57,12 @@ for raw in sys.stdin:
         send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif method == "session/prompt":
         text = msg["params"]["prompt"][0]["text"]
+        open("prompts.seen", "a").write(text + "\n---\n")
+        pm = re.search(r"`([^`]+post --formation [^`]+)`", text)
+        if pm and "requiring a reply" in text:
+            subprocess.run(pm.group(1).replace("<answer>", "pending_ok"), shell=True, check=True)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            continue
         m = re.search(r"`([^`]+obligation submit[^`]+)`", text)
         assert m, text
         cmd = m.group(1).replace("<concise-result-or-path>", "artifact:quiet")
@@ -120,34 +126,20 @@ impl Env {
     }
 
     fn launch(&self, form: &str, tpl: &str) {
-        self.invoke(&[
-            "template",
-            "set",
-            "--name",
-            tpl,
-            "--supply",
-            "agy:gemini-4-argon-medium",
-        ]);
-        let cwd = self.work.to_str().expect("utf8");
-        self.invoke(&[
-            "commission",
-            "--formation",
-            form,
-            "--goal",
-            "ship",
-            "--cwd",
-            cwd,
-            "--template",
-            tpl,
-            "--summary",
-            "work",
-            "--idle",
-            "5",
-        ]);
+        self.run(&format!(
+            "template|set|--name|{tpl}|--supply|agy:gemini-4-argon-medium"
+        ));
+        self.run(&format!("commission|--formation|{form}|--goal|ship|--cwd|CWD|--template|{tpl}|--summary|work|--idle|1"));
+    }
+
+    fn run(&self, line: &str) -> Value {
+        let line = line.replace("CWD", self.work.to_str().expect("utf8"));
+        let args: Vec<&str> = line.split('|').collect();
+        self.invoke(&args)
     }
 
     fn wait(&self, form: &str) -> Value {
-        self.invoke(&["wait", "--formation", form, "--settled", "--timeout", "10"])
+        self.run(&format!("wait|--formation|{form}|--settled|--timeout|10"))
     }
 }
 
@@ -172,7 +164,7 @@ fn recovery() {
     assert_eq!(first["unknowns"].as_array().expect("unknowns").len(), 1);
     assert_eq!(first["unknowns"][0]["delivery"], "failed");
 
-    env.invoke(&["seat", "revoke", "--formation", "f-rec", "--seat", "author"]);
+    env.run("seat|revoke|--formation|f-rec|--seat|author");
     fs::write(env.work.join("gate.healthy"), "go").expect("gate");
     let cwd = env.work.to_str().expect("utf8");
     let mut daemon = env.spawn(&[
@@ -184,7 +176,7 @@ fn recovery() {
         "--template",
         "rec",
         "--idle",
-        "5",
+        "1",
     ]);
 
     let start = Instant::now();
@@ -218,4 +210,77 @@ fn quiescence() {
     assert_eq!(done["reviews"][0]["state"], "submitted");
     assert_eq!(done["seats"][0]["active"]["activity"], "idle");
     let _ = env.dir.path();
+}
+
+#[test]
+fn pendingdispatch() {
+    let env = Env::new(QUIET);
+    env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
+    env.run("formation|create|--id|f-pend|--goal|pend|--seat|author:author");
+    env.run("obligation|assign|--formation|f-pend|--seat|author|--duty|implement|--summary|work");
+    let bad = env.call(&[
+        "post",
+        "--formation",
+        "f-pend",
+        "--author",
+        "coordinator",
+        "--key",
+        "p1",
+        "--body",
+        "q?",
+        "--mention",
+        "author",
+        "--reply",
+    ]);
+    assert!(!bad.status.success() && String::from_utf8_lossy(&bad.stderr).contains("input:"));
+    assert!(
+        ledger(&env.home)["posts"]
+            .as_array()
+            .expect("posts")
+            .is_empty()
+    );
+
+    env.run("post|--formation|f-pend|--author|coordinator|--key|p1|--body|q?|--mention|author|--reply|--cwd|CWD|--template|solo|--idle|5");
+    let done = env.wait("f-pend");
+    assert!(done["waiting"].as_array().expect("w").is_empty());
+    assert_eq!(done["reviews"][0]["state"], "submitted");
+    let inbox = env.run("inbox|--formation|f-pend|--reader|coordinator|--ack");
+    assert!(
+        inbox["posts"]
+            .as_array()
+            .expect("p")
+            .iter()
+            .any(|p| p["author"] == "author" && p["body"] == "pending_ok")
+    );
+}
+
+#[test]
+fn passivecompat() {
+    let env = Env::new(QUIET);
+    env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
+    env.run("formation|create|--id|f-old|--goal|old|--seat|author:author");
+    env.run(
+        "post|--formation|f-old|--author|coordinator|--key|k1|--body|old passive|--mention|author",
+    );
+    env.run(
+        "post|--formation|f-old|--author|coordinator|--key|k2|--body|future passive|--mention|beta",
+    );
+    let mut raw = ledger(&env.home);
+    raw["posts"][0].as_object_mut().expect("o").remove("reply");
+    raw["formations"]["f-old"]["seats"]["author"]
+        .as_object_mut()
+        .expect("s")
+        .remove("delivered");
+    fs::write(
+        env.home.join("ledger.json"),
+        serde_json::to_string(&raw).expect("j"),
+    )
+    .expect("w");
+
+    env.run("commission|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|author|--summary|a|--idle|1");
+    env.wait("f-old");
+    env.run("commission|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|1");
+    env.wait("f-old");
+    let seen = fs::read_to_string(env.work.join("prompts.seen")).expect("seen");
+    assert!(!seen.contains("old passive") && !seen.contains("future passive"));
 }

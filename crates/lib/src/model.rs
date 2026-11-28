@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -74,6 +74,8 @@ pub struct Seat {
     pub template: Option<String>,
     #[serde(default)]
     pub cwd: Option<PathBuf>,
+    #[serde(default)]
+    pub delivered: BTreeSet<u64>,
     pub current: Option<u64>,
     pub history: Vec<Binding>,
 }
@@ -114,6 +116,8 @@ pub struct Post {
     pub key: String,
     pub body: String,
     pub mentions: Vec<String>,
+    #[serde(default)]
+    pub reply: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

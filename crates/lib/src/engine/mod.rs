@@ -3,7 +3,7 @@ mod seat;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Formation, Lifecycle, Seat, State, Status, Vendor};
 use crate::store::Store;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub struct Assign {
@@ -62,6 +62,7 @@ impl Store {
                     role,
                     template: None,
                     cwd: None,
+                    delivered: BTreeSet::new(),
                     current: None,
                     history: Vec::new(),
                 },
@@ -112,6 +113,7 @@ impl Store {
             role: role.to_owned(),
             template: None,
             cwd: None,
+            delivered: BTreeSet::new(),
             current: None,
             history: Vec::new(),
         });

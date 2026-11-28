@@ -43,6 +43,14 @@ pub enum Command {
         body: String,
         #[arg(long)]
         mention: Vec<String>,
+        #[arg(long)]
+        reply: bool,
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        #[arg(long)]
+        template: Option<String>,
+        #[arg(long, default_value_t = 180)]
+        idle: u64,
     },
     Inbox {
         #[arg(long)]

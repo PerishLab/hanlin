@@ -13,7 +13,8 @@ def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 def touch(n): open(n + ".t", "w").write("ok"); os.replace(n + ".t", n)
 turns = steers = 0
 steer1 = cmd = None
-failed = late = done = False
+failed = late = done = sub = False
+steer_text = None
 while True:
     try: raw = q.get(timeout=0.02)
     except queue.Empty: raw = ""
@@ -42,6 +43,7 @@ while True:
             if steers == 1:
                 assert exp == "turn-1", exp
                 steer1 = rid
+                steer_text = m["params"]["input"][0]["text"]
                 touch("steer1.seen")
             else:
                 assert exp == "turn-2", exp
@@ -51,7 +53,22 @@ while True:
         send({"jsonrpc": "2.0", "id": steer1, "error": {"code": -32000, "message": "turn ended"}})
         failed = True
         touch("steer1.failed")
+    if steer1 is not None and not failed and os.path.exists("gate.accept1"):
+        send({"jsonrpc": "2.0", "id": steer1, "result": {}})
+        failed = True
+        touch("steer1.ack")
+    if not sub and cmd is not None and os.path.exists("gate.earlysub"):
+        subprocess.run(cmd, shell=True, check=True)
+        sub = True; touch("sub1.done")
+    if not late and os.path.exists("gate.fail1"):
+        send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"threadId": "codex-th-1", "turn": {"id": "turn-1", "status": "failed", "error": {"message": "subscription rate limit reached"}}}})
+        if steer1 is not None: send({"jsonrpc": "2.0", "id": steer1, "error": {"code": -32000, "message": "turn failed"}})
+        late = True; touch("fail1.sent")
     if not late and os.path.exists("gate.late1"):
+        if os.path.exists("gate.submit1"):
+            pm = re.search(r"`([^`]+post --formation [^`]+)`", steer_text or "")
+            if pm: subprocess.run(pm.group(1).replace("<answer>", "codex_ack"), shell=True, check=True)
+            subprocess.run(cmd, shell=True, check=True)
         send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"threadId": "codex-th-1", "turn": {"id": "turn-1", "status": "completed"}}})
         late = True
         touch("late1.sent")
@@ -98,24 +115,18 @@ impl Env {
         serde_json::from_slice(&out.stdout).expect("json")
     }
 
+    fn run(&self, line: &str) -> Value {
+        let line = line.replace("CWD", self.work.to_str().expect("utf8"));
+        let args: Vec<&str> = line.split('|').collect();
+        self.invoke(&args)
+    }
+
     fn post(&self, form: &str, key: &str) {
-        self.invoke(&[
-            "post",
-            "--formation",
-            form,
-            "--author",
-            "coordinator",
-            "--key",
-            key,
-            "--body",
-            "stay focused",
-            "--mention",
-            "author",
-        ]);
+        self.run(&format!("post|--formation|{form}|--author|coordinator|--key|{key}|--body|stay focused|--mention|author"));
     }
 
     fn status(&self, form: &str) -> Value {
-        self.invoke(&["status", "--formation", form])
+        self.run(&format!("status|--formation|{form}"))
     }
 }
 
@@ -168,59 +179,32 @@ fn activity(view: &Value) -> &str {
 #[test]
 fn codexfallback() {
     let env = Env::new();
-    env.invoke(&[
-        "template",
-        "set",
-        "--name",
-        "solo",
-        "--supply",
-        "codex:gpt-6.2-sol",
-    ]);
-    let cwd = env.work.to_str().expect("utf8");
-    env.invoke(&[
-        "commission",
-        "--formation",
-        "f-fb",
-        "--goal",
-        "ship",
-        "--cwd",
-        cwd,
-        "--template",
-        "solo",
-        "--summary",
-        "work",
-        "--idle",
-        "5",
-    ]);
+    env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
+    env.run(
+        "commission|--formation|f-fb|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5",
+    );
     until(|| env.work.join("t1.seen").exists() && activity(&env.status("f-fb")) == "running");
 
     env.post("f-fb", "steer-1");
     until(|| env.work.join("steer1.seen").exists() && hasobs(&env.home, "queued", "busy_append"));
-
     gate(&env.work, "gate.failsteer");
     until(|| env.work.join("steer1.failed").exists() && env.work.join("t2.seen").exists());
     assert_eq!(activity(&env.status("f-fb")), "running");
 
     gate(&env.work, "gate.late1");
     until(|| env.work.join("late1.sent").exists());
-
     env.post("f-fb", "steer-2");
     until(|| env.work.join("steer2.ack").exists() && hasobs(&env.home, "accepted", "turn steered"));
     let mid = env.status("f-fb");
-    assert_eq!(activity(&mid), "running");
-    assert_eq!(mid["waiting"].as_array().expect("wait").len(), 1);
+    assert_eq!(
+        (activity(&mid), mid["waiting"].as_array().expect("w").len()),
+        ("running", 1)
+    );
     assert!(!hasobs(&env.home, "completed", "turn completed"));
 
     gate(&env.work, "gate.complete2");
-    let done = env.invoke(&[
-        "wait",
-        "--formation",
-        "f-fb",
-        "--settled",
-        "--timeout",
-        "10",
-    ]);
-    assert!(done["waiting"].as_array().expect("wait").is_empty());
+    let done = env.run("wait|--formation|f-fb|--settled|--timeout|10");
+    assert!(done["waiting"].as_array().expect("w").is_empty());
     assert_eq!(done["reviews"][0]["state"], "submitted");
     until(|| {
         hasobs(&env.home, "completed", "turn completed") && activity(&env.status("f-fb")) == "idle"
@@ -231,4 +215,75 @@ fn codexfallback() {
         vec!["started", "queued", "queued", "accepted", "completed"]
     );
     let _ = env.dir.path();
+}
+
+#[test]
+fn steerorder() {
+    let env = Env::new();
+    env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
+    env.run("commission|--formation|f-ack|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5");
+    until(|| env.work.join("t1.seen").exists() && activity(&env.status("f-ack")) == "running");
+    env.run(
+        "post|--formation|f-ack|--author|coordinator|--key|s1|--body|q?|--mention|author|--reply",
+    );
+    until(|| env.work.join("steer1.seen").exists() && hasobs(&env.home, "queued", "busy_append"));
+    gate(&env.work, "gate.submit1");
+    gate(&env.work, "gate.late1");
+    until(|| env.work.join("late1.sent").exists());
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(activity(&env.status("f-ack")), "running");
+    gate(&env.work, "gate.accept1");
+    until(|| env.work.join("steer1.ack").exists());
+    let done = env.run("wait|--formation|f-ack|--settled|--timeout|10");
+    assert!(done["waiting"].as_array().expect("w").is_empty());
+    assert_eq!(done["reviews"][0]["state"], "submitted");
+    assert_eq!(activity(&env.status("f-ack")), "idle");
+    let kinds: Vec<String> = deliveries(&env.home).into_iter().map(|(d, _)| d).collect();
+    assert_eq!(kinds, vec!["started", "queued", "accepted", "completed"]);
+    let inbox = env.run("inbox|--formation|f-ack|--reader|coordinator|--ack");
+    assert!(
+        inbox["posts"]
+            .as_array()
+            .expect("p")
+            .iter()
+            .any(|p| p["author"] == "author" && p["body"] == "codex_ack")
+    );
+}
+
+fn checklimit(form: &str, earlysub: bool) {
+    let env = Env::new();
+    env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
+    env.run(&format!("commission|--formation|{form}|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5"));
+    until(|| env.work.join("t1.seen").exists() && activity(&env.status(form)) == "running");
+    if earlysub {
+        gate(&env.work, "gate.earlysub");
+        until(|| env.work.join("sub1.done").exists());
+    }
+    env.run(&format!(
+        "post|--formation|{form}|--author|coordinator|--key|s1|--body|q?|--mention|author|--reply"
+    ));
+    until(|| env.work.join("steer1.seen").exists() && hasobs(&env.home, "queued", "busy_append"));
+    gate(&env.work, "gate.fail1");
+    until(|| env.work.join("fail1.sent").exists());
+    let done = env.run(&format!("wait|--formation|{form}|--settled|--timeout|10"));
+    assert_eq!(done["unknowns"].as_array().expect("u").len(), 1);
+    assert_eq!(done["unknowns"][0]["delivery"], "limited");
+    assert!(
+        done["unknowns"][0]["detail"]
+            .as_str()
+            .expect("d")
+            .contains("subscription rate limit reached")
+    );
+    assert_eq!(done["seats"][0]["active"]["lifecycle"], "stale");
+    assert_eq!(
+        done["waiting"].as_array().expect("w").len(),
+        usize::from(!earlysub)
+    );
+    assert!(!env.work.join("t2.seen").exists());
+}
+
+#[test]
+fn steerlimit() {
+    checklimit("f-lim", false);
+    checklimit("f-lim-sub", true);
 }
