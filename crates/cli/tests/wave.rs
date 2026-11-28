@@ -28,6 +28,7 @@ for raw in sys.stdin:
     elif method == "session/set_model":
         send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif method == "session/prompt":
+        open("prompts.log", "a").write("agy\n")
         text = msg["params"]["prompt"][0]["text"]
         sm = re.search(r"assigned to seat `([^`]+)`", text)
         if sm:
@@ -77,6 +78,7 @@ for raw in sys.stdin:
         model = msg["params"].get("model", "gpt-6.2-sol")
         send({"jsonrpc": "2.0", "id": rid, "result": {"thread": {"id": "codex-wave-1"}, "model": model}})
     elif method == "turn/start":
+        open("prompts.log", "a").write("codex\n")
         tid = f"turn-{rid}"
         send({"jsonrpc": "2.0", "id": rid, "result": {"turn": {"id": tid}}})
         text = msg["params"]["input"][0]["text"]
@@ -166,6 +168,10 @@ impl Env {
         serde_json::from_slice(&out.stdout).expect("json")
     }
 
+    fn run(&self, line: &str) -> Value {
+        self.invoke(&line.split('|').collect::<Vec<_>>())
+    }
+
     fn commission(&self, form: &str, seat: &str, summary: &str) -> Output {
         let cwd = self.work.to_str().expect("utf8");
         self.call(&[
@@ -253,6 +259,19 @@ fn wave() {
     let seats = done["seats"].as_array().expect("seats");
     assert_eq!(seats.len(), 3);
     assert!(seats.iter().all(|s| s["active"]["activity"] == "idle"));
+    let log = env.work.join("prompts.log");
+    let before = fs::read_to_string(&log).expect("p").lines().count();
+    env.run("post|--formation|f-wave|--author|coordinator|--key|w1|--body|b1");
+    let p2 = env.run("post|--formation|f-wave|--author|coordinator|--key|w2|--body|b2");
+    assert_eq!(p2["reference"], "#2");
+    let ack = env.run("inbox|--formation|f-wave|--reader|alpha|--ack");
+    assert_eq!(ack["cursor"], 2);
+    let rd = env.run("read|--formation|f-wave|--sequence|#2");
+    assert_eq!((&rd["id"], rd["body"].as_str()), (&p2["id"], Some("b2")));
+    assert_eq!(fs::read_to_string(&log).expect("p").lines().count(), before);
+    let st = env.status("f-wave");
+    let after = st["seats"].as_array().expect("s");
+    assert!(after.iter().all(|s| s["active"]["activity"] == "idle"));
 
     env.invoke(&["formation", "close", "--id", "f-wave"]);
     let closed = env.commission("f-wave", "gamma", "late task");

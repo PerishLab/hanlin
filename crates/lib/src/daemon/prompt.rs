@@ -18,7 +18,7 @@ pub fn primer(exe: &Path, home: &Path, formation: &str, seat: &str) -> String {
     format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
          Never invoke vendor-native swarm or subagent tools.\n\
-         Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).",
+         Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).",
         exe.display(),
         home.display(),
     )
@@ -31,6 +31,10 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
     let cwdline = match (ob.duty, origin.and_then(|o| o.cwd)) {
         (Duty::Verify, Some(path)) => format!("\n- Target cwd: {}", path.display()),
         _ => String::new(),
+    };
+    let postline = match ob.post {
+        Some(seq) => format!("\n- Triggering post: #{seq}"),
+        None => String::new(),
     };
     let action = match ob.duty {
         Duty::Implement | Duty::Repair | Duty::Decide => format!(
@@ -46,10 +50,10 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
         return format!(
             "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
              - Duty: {:?}\n\
-             - Target artifact: {target}{cwdline}\n\
+             - Target artifact: {target}{cwdline}{postline}\n\
              - Task: {}\n\n\
              Steps:\n\
-             1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack`\n\
+             1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
              2. Publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key ob-{}-reply --body \"<answer>\"`\n\
              3. REQUIRED before ending your turn — settle the obligation:\n\
                 `{action}`",
@@ -61,6 +65,7 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
             ctx.formation,
             ctx.seat,
             ctx.formation,
+            ctx.formation,
             ctx.seat,
             ctx.binding,
             ob.id,
@@ -69,10 +74,10 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
     format!(
         "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
          - Duty: {:?}\n\
-         - Target artifact: {target}{cwdline}\n\
+         - Target artifact: {target}{cwdline}{postline}\n\
          - Task: {}\n\n\
          Steps:\n\
-         1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack`\n\
+         1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
          2. Complete the work directly in the workspace.\n\
          3. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
          4. REQUIRED before ending your turn — settle the obligation:\n\
@@ -85,6 +90,7 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
         ob.summary,
         ctx.formation,
         ctx.seat,
+        ctx.formation,
         ctx.formation,
         ctx.seat,
         ctx.binding,
