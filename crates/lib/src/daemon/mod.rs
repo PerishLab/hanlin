@@ -1,10 +1,11 @@
+mod notify;
 pub mod prompt;
 mod step;
 mod work;
 
 use crate::adaptor::Session;
 use crate::error::{Fault, Outcome};
-use crate::model::{Delivery, Obligation, Observation};
+use crate::model::{Delivery, Obligation, Observation, Vendor};
 use crate::store::Store;
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,11 +37,13 @@ struct Runner {
     workers: BTreeMap<String, Worker>,
     halted: BTreeSet<(u64, u64)>,
     staled: BTreeSet<u64>,
+    failedposts: BTreeSet<(Vendor, String, u64)>,
+    faileddigests: BTreeSet<(Vendor, String, String)>,
 }
 
 pub fn serve(cfg: Config) -> Outcome<bool> {
     let gate = Store::exclusive(&cfg.home, &format!("serve-{}.lock", cfg.formation))?;
-    let Ok(held) = gate.acquire(Wait::immediate()) else {
+    let Ok(mut held) = gate.acquire(Wait::immediate()) else {
         return Ok(false);
     };
     let mut runner = Runner {
@@ -48,13 +51,28 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
         workers: BTreeMap::new(),
         halted: BTreeSet::new(),
         staled: BTreeSet::new(),
+        failedposts: BTreeSet::new(),
+        faileddigests: BTreeSet::new(),
     };
-    let res = runner.drive();
-    drop(held);
-    for w in runner.workers.values_mut() {
+    loop {
+        let res = runner.drive();
+        drop(held);
+        if res.is_err() || !runner.pending() {
+            shutdown(&mut runner.workers);
+            return res.map(|()| true);
+        }
+        let Ok(next) = gate.acquire(Wait::immediate()) else {
+            shutdown(&mut runner.workers);
+            return Ok(true);
+        };
+        held = next;
+    }
+}
+
+fn shutdown(workers: &mut BTreeMap<String, Worker>) {
+    for w in workers.values_mut() {
         w.session.shutdown();
     }
-    res.map(|()| true)
 }
 
 impl Runner {
@@ -64,6 +82,10 @@ impl Runner {
         loop {
             self.poll()?;
             let done = self.step()?;
+            if self.notify() {
+                quiet = Instant::now();
+                continue;
+            }
             let busy = self.workers.values().any(|w| w.session.busy());
             if done && !busy {
                 return Ok(());
@@ -75,6 +97,21 @@ impl Runner {
             }
             thread::sleep(Duration::from_millis(80));
         }
+    }
+
+    fn pending(&self) -> bool {
+        Store::query(&self.cfg.home, |s| {
+            let snap = snapshot(s, &self.cfg.formation)?;
+            if snap.closed {
+                return Ok(false);
+            }
+            let active = !snap.pending.is_empty() && !self.blocked(&snap);
+            if active {
+                return Ok(true);
+            }
+            self.unnotified(s)
+        })
+        .unwrap_or(false)
     }
 
     fn poll(&mut self) -> Outcome<()> {
@@ -120,7 +157,7 @@ impl Runner {
         let Some(Some(cur)) = snap.currents.get(&ob.seat) else {
             return false;
         };
-        self.halted.contains(&(ob.id, *cur))
+        !snap.bindings.contains_key(&ob.seat) || self.halted.contains(&(ob.id, *cur))
     }
 
     fn abort(&mut self, seat: &str, binding: u64, info: (Option<u64>, Fault)) -> Outcome<()> {

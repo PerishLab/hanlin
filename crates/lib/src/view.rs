@@ -80,6 +80,7 @@ impl Store {
             goal: form.goal.clone(),
             status: form.status,
             sequence: form.sequence,
+            caller: form.caller.clone(),
             seats,
             waiting,
             reviews,
@@ -116,7 +117,7 @@ fn abnormal(delivery: Delivery) -> bool {
     )
 }
 
-fn settled(view: &View) -> bool {
+pub fn settled(view: &View) -> bool {
     if !view.unknowns.is_empty() {
         return true;
     }

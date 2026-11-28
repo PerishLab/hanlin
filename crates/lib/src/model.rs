@@ -79,12 +79,22 @@ pub enum Status {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Caller {
+    pub vendor: Vendor,
+    pub target: String,
+    pub cursor: u64,
+    pub digest: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Formation {
     pub id: String,
     pub goal: String,
     pub status: Status,
     pub sequence: u64,
     pub seats: BTreeMap<String, Seat>,
+    #[serde(default)]
+    pub caller: Option<Caller>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -185,6 +195,7 @@ pub struct View {
     pub goal: String,
     pub status: Status,
     pub sequence: u64,
+    pub caller: Option<Caller>,
     pub seats: Vec<Slot>,
     pub waiting: Vec<Obligation>,
     pub reviews: Vec<Obligation>,

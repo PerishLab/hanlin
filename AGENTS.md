@@ -40,19 +40,27 @@ dependency direction `cli -> lib`) providing:
   idempotent `Post` sequence advancement, independent per-reader `Cursor`
   acknowledgement, `Obligation` anti-self-review enforcement and three-axis
   `View` inspection.
-- Resident single-session harness adaptors for `agy` (`agy acp --stdio`,
-  handling in-turn `busy_append` prompt ownership transfer and post-reload
-  `session/set_model`) and `codex` (`codex app-server --stdio` with
-  `agents.enabled=false`, `turn/start` and `turn/steer`).
+- Resident single-session downstream `Worker Adaptor` harnesses for `agy`
+  (`agy acp --stdio`, handling in-turn `busy_append` prompt ownership transfer
+  and post-reload `session/set_model`) and `codex` (`codex app-server --stdio`
+  with `agents.enabled=false`, `turn/start` and `turn/steer`), paired
+  symmetrically with an upstream `Caller Adaptor` (`agy`
+  `agentapi send-message` auto-binding via `--caller` /
+  `ANTIGRAVITY_CONVERSATION_ID`, forwarding `@coordinator` mentions and
+  idempotent quiescent settlement or abnormal halt wakeups).
 - Formation daemon (`hanlin serve`), one-command delegation
   (`hanlin commission`), automatic `Author -> Verifier -> Repair` promotion,
-  and zero-token blocking `hanlin wait [--settled]` that wakes immediately on
-  full settlement or any `unknown`/`failed`/`limited`/`auth` observation.
+  native upstream caller wakeups, and zero-token blocking
+  `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
+  that wakes immediately on full settlement or any
+  `unknown`/`failed`/`limited`/`auth` observation.
 
 ## Core objects
 
 - **Formation**: One bounded multi-seat collaboration unit declaring its goal,
-  required seats, delegation topology and completion authority.
+  required seats, delegation topology, completion authority and optional
+  upstream `Caller` callback target (`vendor`, `target`, mention `cursor` and
+  idempotent settlement `digest`).
 - **Seat**: A named responsibility slot within a `Formation` (such as author or
   verifier) that may exist vacant before a worker binds, hold one active
   binding, or await reassignment while preserving pending obligations.

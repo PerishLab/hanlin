@@ -1,5 +1,5 @@
 use crate::command::Command;
-use crate::parse::render;
+use crate::parse::{caller, render};
 use hanlin::board::Task;
 use hanlin::daemon::{Config, serve};
 use hanlin::error::{Class, Fault, Outcome};
@@ -22,6 +22,7 @@ pub struct Request {
     pub seat: String,
     pub verify: bool,
     pub idle: u64,
+    pub caller: String,
 }
 
 pub struct Daemon {
@@ -76,6 +77,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             seat,
             verify,
             idle,
+            caller,
         } => render(
             &host.commission(Request {
                 formation,
@@ -86,6 +88,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 seat,
                 verify,
                 idle,
+                caller,
             })?,
             pretty,
         ),
@@ -114,6 +117,8 @@ impl Host<'_> {
                 "seat verifier is reserved for verification",
             ));
         }
+        let target = caller(&req.caller)?;
+        let replace = req.caller != "auto";
         self.preflight(&req.cwd, &req.template)?;
         let exe = binary()?;
         let errlog = self.stderrlog(&req.formation)?;
@@ -142,6 +147,7 @@ impl Host<'_> {
                     s.ensure(&req.formation, "verifier", "verifier")?;
                 }
             }
+            s.attach(&req.formation, target, replace)?;
             s.assign(Task {
                 formation: req.formation.clone(),
                 seat: req.seat,

@@ -111,6 +111,8 @@ pub enum Command {
         verify: bool,
         #[arg(long, default_value_t = 180)]
         idle: u64,
+        #[arg(long, default_value = "auto")]
+        caller: String,
     },
 }
 
@@ -148,6 +150,8 @@ pub enum Team {
         goal: String,
         #[arg(long, required = true)]
         seat: Vec<String>,
+        #[arg(long)]
+        caller: Option<String>,
     },
     Close {
         #[arg(long)]

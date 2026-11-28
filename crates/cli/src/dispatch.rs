@@ -1,6 +1,6 @@
 use crate::command::{Cli, Command, Preset, Roster, Team, Work};
 use crate::launch::control;
-use crate::parse::{home, kind, pair, render, runtime, signal, split};
+use crate::parse::{caller, home, kind, pair, render, runtime, signal, split};
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Outcome;
@@ -139,9 +139,18 @@ impl Context {
 
     fn team(&self, action: Team) -> Outcome<String> {
         match action {
-            Team::Create { id, goal, seat } => {
+            Team::Create {
+                id,
+                goal,
+                seat,
+                caller: spec,
+            } => {
                 let specs: Outcome<Vec<(String, String)>> = seat.iter().map(|r| split(r)).collect();
-                self.emit(&Store::mutate(&self.dir, |s| s.create(&id, &goal, specs?))?)
+                let target = spec.as_deref().map(caller).transpose()?.flatten();
+                self.emit(&Store::mutate(&self.dir, |s| {
+                    s.create(&id, &goal, specs?)?;
+                    s.attach(&id, target, true)
+                })?)
             }
             Team::Close { id } => self.emit(&Store::mutate(&self.dir, |s| s.close(&id))?),
             Team::List => {

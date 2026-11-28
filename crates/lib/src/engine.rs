@@ -64,6 +64,7 @@ impl Store {
             status: Status::Open,
             sequence: 0,
             seats,
+            caller: None,
         };
         self.ledger
             .formations
@@ -83,10 +84,11 @@ impl Store {
                 "unresolved obligations block close",
             ));
         }
-        let item =
-            self.ledger.formations.get_mut(formation).ok_or_else(|| {
-                Fault::new(Class::Missing, format!("unknown formation: {formation}"))
-            })?;
+        let item = self
+            .ledger
+            .formations
+            .get_mut(formation)
+            .ok_or_else(|| missing("formation", formation))?;
         item.status = Status::Closed;
         Ok(item.clone())
     }
@@ -95,16 +97,7 @@ impl Store {
         if name.trim().is_empty() || role.trim().is_empty() {
             return Err(Fault::new(Class::Input, "seat name and role required"));
         }
-        let form =
-            self.ledger.formations.get_mut(formation).ok_or_else(|| {
-                Fault::new(Class::Missing, format!("unknown formation: {formation}"))
-            })?;
-        if form.status == Status::Closed {
-            return Err(Fault::new(
-                Class::Policy,
-                format!("formation is closed: {formation}"),
-            ));
-        }
+        let form = self.open(formation)?;
         form.seats.entry(name.to_owned()).or_insert_with(|| Seat {
             name: name.to_owned(),
             role: role.to_owned(),
@@ -144,51 +137,30 @@ impl Store {
     }
 
     pub fn link(&mut self, info: Link) -> Outcome<Binding> {
-        let slot = self.slot(&info.formation, &info.seat)?;
-        if slot.current != Some(info.binding) {
-            return Err(Fault::new(Class::Conflict, "binding is not active holder"));
-        }
-        let entry = slot
-            .history
-            .iter_mut()
-            .find(|b| b.id == info.binding)
-            .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))?;
-        entry.session = Some(info.session);
+        let slot = self.holder(&info.formation, &info.seat, info.binding)?;
+        let item = entry(slot, info.binding)?;
+        item.session = Some(info.session);
         if info.confirmed.is_some() {
-            entry.snapshot.confirmed = info.confirmed;
+            item.snapshot.confirmed = info.confirmed;
         }
-        Ok(entry.clone())
+        Ok(item.clone())
     }
 
     pub fn release(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {
-        let slot = self.slot(formation, seat)?;
-        if slot.current != Some(binding) {
-            return Err(Fault::new(Class::Conflict, "binding is not active holder"));
-        }
+        let slot = self.holder(formation, seat, binding)?;
         slot.current = None;
-        let entry = slot
-            .history
-            .iter_mut()
-            .find(|b| b.id == binding)
-            .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))?;
-        entry.lifecycle = Lifecycle::Released;
-        entry.activity = Activity::Idle;
-        Ok(entry.clone())
+        let item = entry(slot, binding)?;
+        item.lifecycle = Lifecycle::Released;
+        item.activity = Activity::Idle;
+        Ok(item.clone())
     }
 
     pub fn stale(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {
-        let slot = self.slot(formation, seat)?;
-        if slot.current != Some(binding) {
-            return Err(Fault::new(Class::Conflict, "binding is not active holder"));
-        }
-        let entry = slot
-            .history
-            .iter_mut()
-            .find(|b| b.id == binding)
-            .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))?;
-        entry.lifecycle = Lifecycle::Stale;
-        entry.activity = Activity::Unknown;
-        Ok(entry.clone())
+        let slot = self.holder(formation, seat, binding)?;
+        let item = entry(slot, binding)?;
+        item.lifecycle = Lifecycle::Stale;
+        item.activity = Activity::Unknown;
+        Ok(item.clone())
     }
 
     pub fn revoke(&mut self, formation: &str, seat: &str) -> Outcome<Option<Binding>> {
@@ -196,14 +168,33 @@ impl Store {
         let Some(cur) = slot.current.take() else {
             return Ok(None);
         };
-        let entry = slot
-            .history
-            .iter_mut()
-            .find(|b| b.id == cur)
-            .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))?;
-        entry.lifecycle = Lifecycle::Revoked;
-        entry.activity = Activity::Unknown;
-        Ok(Some(entry.clone()))
+        let item = entry(slot, cur)?;
+        item.lifecycle = Lifecycle::Revoked;
+        item.activity = Activity::Unknown;
+        Ok(Some(item.clone()))
+    }
+
+    fn holder(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<&mut Seat> {
+        let slot = self.slot(formation, seat)?;
+        if slot.current != Some(binding) {
+            return Err(Fault::new(Class::Conflict, "binding is not active holder"));
+        }
+        Ok(slot)
+    }
+
+    pub(crate) fn open(&mut self, formation: &str) -> Outcome<&mut Formation> {
+        let form = self
+            .ledger
+            .formations
+            .get_mut(formation)
+            .ok_or_else(|| missing("formation", formation))?;
+        if form.status == Status::Closed {
+            return Err(Fault::new(
+                Class::Policy,
+                format!("formation is closed: {formation}"),
+            ));
+        }
+        Ok(form)
     }
 
     fn guard(&self, formation: &str, seat: &str, worker: &str) -> Outcome<()> {
@@ -247,12 +238,7 @@ impl Store {
             .ledger
             .templates
             .get_mut(&req.template)
-            .ok_or_else(|| {
-                Fault::new(
-                    Class::Missing,
-                    format!("unknown template: {}", req.template),
-                )
-            })?;
+            .ok_or_else(|| missing("template", &req.template))?;
         let (vendor, model) = match &req.pin {
             Some((v, m)) => (*v, m.clone()),
             None => pick(tpl, avoid)?,
@@ -267,14 +253,26 @@ impl Store {
     }
 
     pub(crate) fn slot(&mut self, formation: &str, seat: &str) -> Outcome<&mut Seat> {
-        let form =
-            self.ledger.formations.get_mut(formation).ok_or_else(|| {
-                Fault::new(Class::Missing, format!("unknown formation: {formation}"))
-            })?;
+        let form = self
+            .ledger
+            .formations
+            .get_mut(formation)
+            .ok_or_else(|| missing("formation", formation))?;
         form.seats
             .get_mut(seat)
-            .ok_or_else(|| Fault::new(Class::Missing, format!("unknown seat: {seat}")))
+            .ok_or_else(|| missing("seat", seat))
     }
+}
+
+fn missing(kind: &str, name: &str) -> Fault {
+    Fault::new(Class::Missing, format!("unknown {kind}: {name}"))
+}
+
+fn entry(slot: &mut Seat, id: u64) -> Outcome<&mut Binding> {
+    slot.history
+        .iter_mut()
+        .find(|b| b.id == id)
+        .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))
 }
 
 fn unset(state: &State) -> bool {
