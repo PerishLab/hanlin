@@ -41,6 +41,7 @@ fn unknowns() {
             entry: "agy-acp".to_owned(),
             confirmed: None,
             session: None,
+            cwd: None,
         })?;
         let ob = s.assign(Task {
             formation: "f1".to_owned(),
@@ -113,6 +114,7 @@ fn since() {
             entry: "agy-acp".to_owned(),
             confirmed: None,
             session: None,
+            cwd: None,
         })?;
         let ob = s.assign(Task {
             formation: "f2".to_owned(),
@@ -212,6 +214,7 @@ fn quiesce() {
             entry: "agy-acp".to_owned(),
             confirmed: None,
             session: None,
+            cwd: None,
         })?;
         let ob = s.assign(Task {
             formation: "f4".to_owned(),

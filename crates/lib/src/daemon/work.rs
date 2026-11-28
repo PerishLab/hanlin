@@ -1,12 +1,13 @@
-use super::prompt::{Context, brief, nudge, primer, reminder};
+use super::prompt::{Context, Origin, brief, nudge, primer, reminder};
 use super::step::fresh;
 use super::{Runner, Worker};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Binding, Delivery, Duty, Obligation, Post, State};
+use crate::model::{Binding, Delivery, Duty, Obligation, Post, Seat, State};
 use crate::store::Store;
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 impl Runner {
     pub(super) fn settle(&mut self, seat: &str, event: Event) -> Outcome<()> {
@@ -108,7 +109,7 @@ impl Runner {
         }
         let origin = match (ob.duty, ob.against) {
             (Duty::Verify, Some(id)) => Store::query(&self.cfg.home, |s| {
-                Ok(s.ledger.obligations.get(&id).map(|o| o.seat.clone()))
+                Ok(origintarget(s, &self.cfg.formation, id))
             })?,
             _ => None,
         };
@@ -125,7 +126,11 @@ impl Runner {
             seat,
             binding: b.id,
         };
-        match w.session.send(&brief(&ctx, ob, origin.as_deref())) {
+        let pass = origin.as_ref().map(|(s, c)| Origin {
+            seat: s,
+            cwd: c.as_deref(),
+        });
+        match w.session.send(&brief(&ctx, ob, pass)) {
             Ok(delivery) => {
                 w.current = Some(ob.id);
                 w.steered = latest;
@@ -141,7 +146,11 @@ impl Runner {
         let mut session = Session::connect(Boot {
             vendor: b.snapshot.vendor,
             model: b.snapshot.model.clone(),
-            cwd: self.cfg.cwd.clone(),
+            cwd: b
+                .snapshot
+                .cwd
+                .clone()
+                .unwrap_or_else(|| self.cfg.cwd.clone()),
             primer: primer(&self.cfg.exe, &self.cfg.home, &self.cfg.formation, seat),
             resume: b.session.clone(),
         })?;
@@ -191,4 +200,28 @@ impl Runner {
         }
         Ok(())
     }
+}
+
+fn origintarget(store: &Store, formation: &str, id: u64) -> Option<(String, Option<PathBuf>)> {
+    let ob = store.ledger.obligations.get(&id)?;
+    let seat = store
+        .ledger
+        .formations
+        .get(formation)
+        .and_then(|f| f.seats.get(&ob.seat));
+    let cwd = seat.and_then(|s| origincwd(s, ob.author));
+    Some((ob.seat.clone(), cwd))
+}
+
+fn origincwd(seat: &Seat, author: Option<u64>) -> Option<PathBuf> {
+    if let Some(bid) = author
+        && let Some(dir) = seat
+            .history
+            .iter()
+            .find(|b| b.id == bid)
+            .and_then(|b| b.snapshot.cwd.clone())
+    {
+        return Some(dir);
+    }
+    seat.cwd.clone()
 }

@@ -127,7 +127,7 @@ impl Runner {
     fn step(&mut self) -> Outcome<bool> {
         let snap = Store::mutate(&self.cfg.home, |s| {
             promote(s, &self.cfg.formation)?;
-            provision(s, &self.cfg.formation, &self.cfg.template)?;
+            provision(s, &self.cfg)?;
             snapshot(s, &self.cfg.formation)
         })?;
         if snap.closed {

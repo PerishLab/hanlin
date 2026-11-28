@@ -186,6 +186,7 @@ impl Context {
                     entry,
                     confirmed,
                     session,
+                    cwd: None,
                 };
                 self.emit(&Store::mutate(&self.dir, |s| s.bind(req))?)
             }

@@ -44,6 +44,7 @@ fn cursors() {
             entry: "agy-acp".to_owned(),
             confirmed: Some("gemini-4-hydrogen-high".to_owned()),
             session: Some("s1".to_owned()),
+            cwd: None,
         })?;
         let p1 = s.publish(Draft {
             formation: "f1".to_owned(),
@@ -102,6 +103,7 @@ fn bindings() {
             entry: "agy-acp".to_owned(),
             confirmed: None,
             session: Some("sess-a".to_owned()),
+            cwd: None,
         })?;
         let stale = s.stale("f2", "author", old.id)?;
         assert_eq!(stale.lifecycle, Lifecycle::Stale);
@@ -118,6 +120,7 @@ fn bindings() {
             entry: "codex-app".to_owned(),
             confirmed: Some("gpt-6.2-sol".to_owned()),
             session: Some("sess-b".to_owned()),
+            cwd: None,
         })?;
         assert_eq!(next.snapshot.vendor, Vendor::Codex);
         assert_eq!(
@@ -174,6 +177,7 @@ fn verification() {
             entry: "agy-acp".to_owned(),
             confirmed: Some("gemini-4-hydrogen-high".to_owned()),
             session: None,
+            cwd: None,
         })?;
         let first = s.assign(Task {
             formation: "f3".to_owned(),
@@ -210,6 +214,7 @@ fn verification() {
                 entry: "agy-acp".to_owned(),
                 confirmed: None,
                 session: None,
+                cwd: None,
             })
             .expect_err("self review");
         assert_eq!(denied.class, Class::Policy);
@@ -224,6 +229,7 @@ fn verification() {
             entry: "codex-app".to_owned(),
             confirmed: Some("gpt-6.2-astra".to_owned()),
             session: None,
+            cwd: None,
         })?;
         assert_eq!(verifier.snapshot.vendor, Vendor::Codex);
 

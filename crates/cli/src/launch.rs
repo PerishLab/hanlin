@@ -2,8 +2,9 @@ use crate::command::Command;
 use crate::parse::{caller, render};
 use hanlin::board::Task;
 use hanlin::daemon::{Config, serve};
+use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Duty, View};
+use hanlin::model::{Duty, Status, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
 use std::env;
@@ -98,12 +99,14 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
 
 impl Host<'_> {
     fn launch(&self, spec: Daemon) -> Outcome<bool> {
-        self.preflight(&spec.cwd, &spec.template)?;
+        let cwd = resolve(&spec.cwd)?;
+        validcwd(&cwd)?;
+        Store::query(self.home, |s| validtpl(s, &spec.template))?;
         let exe = binary()?;
         serve(Config {
             home: self.home.to_path_buf(),
             formation: spec.formation,
-            cwd: spec.cwd,
+            cwd,
             template: spec.template,
             exe,
             idle: spec.idle,
@@ -119,92 +122,98 @@ impl Host<'_> {
         }
         let target = caller(&req.caller)?;
         let replace = req.caller != "auto";
-        self.preflight(&req.cwd, &req.template)?;
+        let cwd = resolve(&req.cwd)?;
         let exe = binary()?;
-        let errlog = self.stderrlog(&req.formation)?;
+        let mut errlog = None;
         let view = Store::mutate(self.home, |s| {
-            if !s.ledger.formations.contains_key(&req.formation) {
-                let mut seats = vec![(req.seat.clone(), "author".to_owned())];
-                if req.verify {
-                    seats.push(("verifier".to_owned(), "verifier".to_owned()));
-                }
-                s.create(&req.formation, &req.goal, seats)?;
-            } else {
-                let blocked = s
-                    .ledger
-                    .formations
-                    .get(&req.formation)
-                    .and_then(|f| f.seats.get(&req.seat))
-                    .is_some_and(|slot| slot.role == "verifier");
-                if blocked {
-                    return Err(Fault::new(
-                        Class::Policy,
-                        "cannot assign author obligation to verifier seat",
-                    ));
-                }
-                s.ensure(&req.formation, &req.seat, "author")?;
-                if req.verify {
-                    s.ensure(&req.formation, "verifier", "verifier")?;
-                }
-            }
+            self.prepare(s, &req, &cwd)?;
+            errlog = Some(self.stderrlog(&req.formation)?);
+            self.setup(s, &req, &cwd)?;
             s.attach(&req.formation, target, replace)?;
             s.assign(Task {
                 formation: req.formation.clone(),
-                seat: req.seat,
+                seat: req.seat.clone(),
                 duty: Duty::Implement,
-                summary: req.summary,
+                summary: req.summary.clone(),
                 post: None,
                 artifact: None,
                 against: None,
             })?;
             s.inspect(&req.formation)
         })?;
-        let mut cmd = Process::new(exe);
-        cmd.arg("--home")
-            .arg(self.home)
-            .args(["serve", "--formation", &req.formation, "--cwd"])
-            .arg(&req.cwd)
-            .args(["--template", &req.template, "--idle", &req.idle.to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(errlog);
-        detach(&mut cmd);
-        cmd.spawn()
-            .map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))?;
+        self.spawnserve(&req, &cwd, (&exe, errlog.expect("log")))?;
         Ok(view)
     }
 
-    fn preflight(&self, cwd: &Path, template: &str) -> Outcome<()> {
-        if !cwd.exists() {
-            return Err(Fault::new(
-                Class::Input,
-                format!("cwd does not exist: {}", cwd.display()),
-            ));
-        }
-        if !cwd.is_dir() {
-            return Err(Fault::new(
-                Class::Input,
-                format!("cwd is not a directory: {}", cwd.display()),
-            ));
-        }
-        if cwd.to_str().is_none() {
-            return Err(Fault::new(
-                Class::Input,
-                format!("cwd is not valid utf-8: {}", cwd.display()),
-            ));
-        }
-        Store::query(self.home, |s| {
-            let tpl = s.ledger.templates.get(template).ok_or_else(|| {
-                Fault::new(Class::Missing, format!("unknown template: {template}"))
-            })?;
-            if !tpl.supply.iter().any(|c| c.healthy) {
+    fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
+        if let Some(form) = store.ledger.formations.get(&req.formation) {
+            let blocked = form
+                .seats
+                .get(&req.seat)
+                .is_some_and(|slot| slot.role == "verifier");
+            if blocked {
                 return Err(Fault::new(
                     Class::Policy,
-                    format!("no healthy candidate in template: {template}"),
+                    "cannot assign author obligation to verifier seat",
                 ));
             }
-            Ok(())
-        })
+            if form.status == Status::Closed {
+                return Err(Fault::new(
+                    Class::Policy,
+                    format!("formation is closed: {}", req.formation),
+                ));
+            }
+            let has = form.seats.contains_key(&req.seat);
+            if has {
+                store.configure(Profile {
+                    formation: &req.formation,
+                    seat: &req.seat,
+                    template: &req.template,
+                    cwd,
+                })?;
+            }
+        }
+        validcwd(cwd)?;
+        validtpl(store, &req.template)
+    }
+
+    fn setup(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
+        let prof = Profile {
+            formation: &req.formation,
+            seat: &req.seat,
+            template: &req.template,
+            cwd,
+        };
+        if !store.ledger.formations.contains_key(&req.formation) {
+            let mut seats = vec![(req.seat.clone(), "author".to_owned())];
+            if req.verify {
+                seats.push(("verifier".to_owned(), "verifier".to_owned()));
+            }
+            store.create(&req.formation, &req.goal, seats)?;
+            return store.configure(prof);
+        }
+        store.ensure(&req.formation, &req.seat, "author")?;
+        store.configure(prof)?;
+        if req.verify {
+            store.ensure(&req.formation, "verifier", "verifier")?;
+        }
+        Ok(())
+    }
+
+    fn spawnserve(&self, req: &Request, cwd: &Path, boot: (&Path, Stdio)) -> Outcome<()> {
+        let mut cmd = Process::new(boot.0);
+        cmd.arg("--home")
+            .arg(self.home)
+            .args(["serve", "--formation", &req.formation, "--cwd"])
+            .arg(cwd)
+            .args(["--template", &req.template, "--idle", &req.idle.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(boot.1);
+        detach(&mut cmd);
+        cmd.spawn()
+            .map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))?;
+        Ok(())
     }
 
     fn stderrlog(&self, formation: &str) -> Outcome<Stdio> {
@@ -219,6 +228,55 @@ impl Host<'_> {
             .map_err(|e| Fault::new(Class::State, format!("open serve log: {e}")))?;
         Ok(Stdio::from(file))
     }
+}
+
+fn resolve(cwd: &Path) -> Outcome<PathBuf> {
+    if let Ok(canon) = fs::canonicalize(cwd) {
+        return Ok(canon);
+    }
+    if cwd.is_absolute() {
+        return Ok(cwd.to_path_buf());
+    }
+    let base =
+        env::current_dir().map_err(|e| Fault::new(Class::State, format!("current_dir: {e}")))?;
+    Ok(base.join(cwd))
+}
+
+fn validcwd(cwd: &Path) -> Outcome<()> {
+    if !cwd.exists() {
+        return Err(Fault::new(
+            Class::Input,
+            format!("cwd does not exist: {}", cwd.display()),
+        ));
+    }
+    if !cwd.is_dir() {
+        return Err(Fault::new(
+            Class::Input,
+            format!("cwd is not a directory: {}", cwd.display()),
+        ));
+    }
+    if cwd.to_str().is_none() {
+        return Err(Fault::new(
+            Class::Input,
+            format!("cwd is not valid utf-8: {}", cwd.display()),
+        ));
+    }
+    Ok(())
+}
+
+fn validtpl(store: &Store, template: &str) -> Outcome<()> {
+    let tpl = store
+        .ledger
+        .templates
+        .get(template)
+        .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {template}")))?;
+    if !tpl.supply.iter().any(|c| c.healthy) {
+        return Err(Fault::new(
+            Class::Policy,
+            format!("no healthy candidate in template: {template}"),
+        ));
+    }
+    Ok(())
 }
 
 fn binary() -> Outcome<PathBuf> {
