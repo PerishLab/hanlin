@@ -12,23 +12,31 @@ and invariants are owned by [AGENTS.md](AGENTS.md).
 
 ## Entry
 
-Inspect the installed CLI surface with:
+Inspect the CLI surface and select an explicit or default state home (`--home`
+or `HANLIN_HOME`, defaulting to `~/.local/share/hanlin`):
 
 ```bash
 hanlin --help
-hanlin --version
+hanlin template --help
+hanlin formation --help
+hanlin seat --help
+hanlin obligation --help
+hanlin status --formation <ID> --json
+hanlin wait --formation <ID> --since <REV> --timeout 300 --json
 ```
-
-The current repository baseline provides only the verified workspace skeleton
-and identity check; coordination ledger and adaptor commands land in subsequent
-Issues under `PerishLab/hanlin`.
 
 ## Minimal routine flow
 
-1. Confirm current repository charter and active gaps in [AGENTS.md](AGENTS.md)
-   and live Issues on `PerishLab/hanlin`.
-2. Invoke `hanlin --help` as new subcommands ship rather than assuming
-   undocumented flags or calling disabled vendor swarm tools.
+1. Register or inspect capability templates (`hanlin template set` / `list`).
+2. Open a bounded formation with named seats (`hanlin formation create`), bind
+   worker seats from templates (`hanlin seat bind`), and assign whole-problem
+   obligations (`hanlin obligation assign`).
+3. Workers read unread board context via `hanlin inbox --ack`, publish updates
+   with idempotent keys (`hanlin post`), and submit deliverables or verdicts
+   (`hanlin obligation submit` / `judge`).
+4. Coordinating agents block without model polling via `hanlin wait --json` to
+   resume automatically when new revisions, submissions, verdicts or `unknown`
+   delivery observations arrive.
 
 ## Routing
 

@@ -1,13 +1,11 @@
+pub mod board;
+pub mod engine;
+pub mod error;
+pub mod model;
+pub mod store;
+pub mod template;
+pub mod view;
+
 pub fn name() -> &'static str {
     "hanlin"
-}
-
-#[cfg(test)]
-mod tests {
-    use super::name;
-
-    #[test]
-    fn reports() {
-        assert_eq!(name(), "hanlin");
-    }
 }

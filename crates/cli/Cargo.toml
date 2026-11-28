@@ -14,3 +14,8 @@ path = "src/main.rs"
 clap = { version = "4.5", features = ["derive"] }
 hanlin = { path = "../lib", version = "=0.0.0" }
 plumb = { version = "0", registry = "perish", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3.12"

@@ -1,24 +1,23 @@
-use std::process;
+mod command;
+mod dispatch;
+mod parse;
 
 use clap::Parser;
-
-#[derive(Parser)]
-#[command(
-    name = "hanlin",
-    version = version(),
-    about = "Harness-agnostic specialist seat and live-session coordination control plane."
-)]
-struct Cli {}
-
-fn version() -> &'static str {
-    plumb::version!("HANLIN")
-}
+use command::Cli;
+use dispatch::execute;
+use std::process;
 
 fn main() {
     if let Err(error) = plumb::identity!("HANLIN") {
         eprintln!("{error}");
         process::exit(1);
     }
-    let _ = Cli::parse();
-    println!("{}", hanlin::name());
+    let cli = Cli::parse();
+    match execute(cli) {
+        Ok(output) => println!("{output}"),
+        Err(fault) => {
+            eprintln!("{fault}");
+            process::exit(1);
+        }
+    }
 }
