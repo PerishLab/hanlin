@@ -7,6 +7,9 @@ use hanlin::model::{Duty, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
 use std::env;
+use std::fs::{self, OpenOptions};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
 
@@ -27,7 +30,12 @@ pub struct Daemon {
     pub idle: u64,
 }
 
+struct Host<'a> {
+    home: &'a Path,
+}
+
 pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
+    let host = Host { home };
     match cmd {
         Command::Wait {
             formation,
@@ -50,15 +58,12 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             template,
             idle,
         } => render(
-            &launch(
-                home,
-                Daemon {
-                    formation,
-                    cwd,
-                    template,
-                    idle,
-                },
-            )?,
+            &host.launch(Daemon {
+                formation,
+                cwd,
+                template,
+                idle,
+            })?,
             pretty,
         ),
         Command::Commission {
@@ -70,79 +75,128 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             verify,
             idle,
         } => render(
-            &commission(
-                home,
-                Request {
-                    formation,
-                    goal,
-                    cwd,
-                    template,
-                    summary,
-                    verify,
-                    idle,
-                },
-            )?,
+            &host.commission(Request {
+                formation,
+                goal,
+                cwd,
+                template,
+                summary,
+                verify,
+                idle,
+            })?,
             pretty,
         ),
         _ => unreachable!(),
     }
 }
 
-pub fn launch(home: &Path, spec: Daemon) -> Outcome<bool> {
-    let exe = binary()?;
-    serve(Config {
-        home: home.to_path_buf(),
-        formation: spec.formation,
-        cwd: spec.cwd,
-        template: spec.template,
-        exe,
-        idle: spec.idle,
-    })
-}
+impl Host<'_> {
+    fn launch(&self, spec: Daemon) -> Outcome<bool> {
+        self.preflight(&spec.cwd, &spec.template)?;
+        let exe = binary()?;
+        serve(Config {
+            home: self.home.to_path_buf(),
+            formation: spec.formation,
+            cwd: spec.cwd,
+            template: spec.template,
+            exe,
+            idle: spec.idle,
+        })
+    }
 
-pub fn commission(home: &Path, req: Request) -> Outcome<View> {
-    let view = Store::mutate(home, |s| {
-        if !s.ledger.formations.contains_key(&req.formation) {
-            let mut seats = vec![("author".to_owned(), "author".to_owned())];
-            if req.verify {
-                seats.push(("verifier".to_owned(), "verifier".to_owned()));
+    fn commission(&self, req: Request) -> Outcome<View> {
+        self.preflight(&req.cwd, &req.template)?;
+        let exe = binary()?;
+        let errlog = self.stderrlog(&req.formation)?;
+        let view = Store::mutate(self.home, |s| {
+            if !s.ledger.formations.contains_key(&req.formation) {
+                let mut seats = vec![("author".to_owned(), "author".to_owned())];
+                if req.verify {
+                    seats.push(("verifier".to_owned(), "verifier".to_owned()));
+                }
+                s.create(&req.formation, &req.goal, seats)?;
             }
-            s.create(&req.formation, &req.goal, seats)?;
-        }
-        s.assign(Task {
-            formation: req.formation.clone(),
-            seat: "author".to_owned(),
-            duty: Duty::Implement,
-            summary: req.summary,
-            post: None,
-            artifact: None,
-            against: None,
+            s.assign(Task {
+                formation: req.formation.clone(),
+                seat: "author".to_owned(),
+                duty: Duty::Implement,
+                summary: req.summary,
+                post: None,
+                artifact: None,
+                against: None,
+            })?;
+            s.inspect(&req.formation)
         })?;
-        s.inspect(&req.formation)
-    })?;
-    let exe = binary()?;
-    Process::new(exe)
-        .arg("--home")
-        .arg(home)
-        .args([
-            "serve",
-            "--formation",
-            &req.formation,
-            "--cwd",
-            &req.cwd.to_string_lossy(),
-            "--template",
-            &req.template,
-            "--idle",
-            &req.idle.to_string(),
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))?;
-    Ok(view)
+        let mut cmd = Process::new(exe);
+        cmd.arg("--home")
+            .arg(self.home)
+            .args(["serve", "--formation", &req.formation, "--cwd"])
+            .arg(&req.cwd)
+            .args(["--template", &req.template, "--idle", &req.idle.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(errlog);
+        detach(&mut cmd);
+        cmd.spawn()
+            .map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))?;
+        Ok(view)
+    }
+
+    fn preflight(&self, cwd: &Path, template: &str) -> Outcome<()> {
+        if !cwd.exists() {
+            return Err(Fault::new(
+                Class::Input,
+                format!("cwd does not exist: {}", cwd.display()),
+            ));
+        }
+        if !cwd.is_dir() {
+            return Err(Fault::new(
+                Class::Input,
+                format!("cwd is not a directory: {}", cwd.display()),
+            ));
+        }
+        if cwd.to_str().is_none() {
+            return Err(Fault::new(
+                Class::Input,
+                format!("cwd is not valid utf-8: {}", cwd.display()),
+            ));
+        }
+        Store::query(self.home, |s| {
+            let tpl = s.ledger.templates.get(template).ok_or_else(|| {
+                Fault::new(Class::Missing, format!("unknown template: {template}"))
+            })?;
+            if !tpl.supply.iter().any(|c| c.healthy) {
+                return Err(Fault::new(
+                    Class::Policy,
+                    format!("no healthy candidate in template: {template}"),
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn stderrlog(&self, formation: &str) -> Outcome<Stdio> {
+        let dir = self.home.join("logs");
+        fs::create_dir_all(&dir)
+            .map_err(|e| Fault::new(Class::State, format!("create log dir: {e}")))?;
+        let path = dir.join(format!("serve-{formation}.log"));
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| Fault::new(Class::State, format!("open serve log: {e}")))?;
+        Ok(Stdio::from(file))
+    }
 }
 
 fn binary() -> Outcome<PathBuf> {
     env::current_exe().map_err(|e| Fault::new(Class::State, format!("current_exe: {e}")))
 }
+
+#[cfg(unix)]
+fn detach(cmd: &mut Process) {
+    cmd.process_group(0);
+}
+
+#[cfg(not(unix))]
+fn detach(_: &mut Process) {}
