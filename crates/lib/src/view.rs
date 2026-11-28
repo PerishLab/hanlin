@@ -1,0 +1,105 @@
+use crate::error::{Class, Fault, Outcome};
+use crate::model::{Activity, Delivery, Observation, Slot, State, View};
+use crate::store::Store;
+use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
+
+impl Store {
+    pub fn observe(&mut self, mut item: Observation) -> Outcome<Observation> {
+        let id = self.allocate();
+        let slot = self.slot(&item.formation, &item.seat)?;
+        let Some(entry) = slot.history.iter_mut().find(|b| b.id == item.binding) else {
+            return Err(Fault::new(Class::Missing, "unknown binding"));
+        };
+        entry.activity = match item.delivery {
+            Delivery::Started => Activity::Running,
+            Delivery::Completed | Delivery::Accepted | Delivery::Queued => Activity::Idle,
+            Delivery::Limited | Delivery::Auth => Activity::Waiting,
+            Delivery::Unknown | Delivery::Failed => Activity::Unknown,
+        };
+        item.id = id;
+        self.ledger.observations.push(item.clone());
+        Ok(item)
+    }
+
+    pub fn inspect(&self, formation: &str) -> Outcome<View> {
+        let form = self
+            .ledger
+            .formations
+            .get(formation)
+            .ok_or_else(|| Fault::new(Class::Missing, "unknown formation"))?;
+        let seats = form
+            .seats
+            .values()
+            .map(|s| {
+                let active = s
+                    .current
+                    .and_then(|id| s.history.iter().find(|b| b.id == id))
+                    .cloned();
+                Slot {
+                    seat: s.name.clone(),
+                    role: s.role.clone(),
+                    active,
+                }
+            })
+            .collect();
+        let waiting = self
+            .ledger
+            .obligations
+            .values()
+            .filter(|o| o.formation == formation && o.state == State::Pending)
+            .cloned()
+            .collect();
+        let reviews = self
+            .ledger
+            .obligations
+            .values()
+            .filter(|o| o.formation == formation && o.state != State::Pending)
+            .cloned()
+            .collect();
+        let unknowns = self
+            .ledger
+            .observations
+            .iter()
+            .filter(|o| o.formation == formation && abnormal(o.delivery))
+            .cloned()
+            .collect();
+        Ok(View {
+            revision: self.ledger.revision,
+            formation: form.id.clone(),
+            goal: form.goal.clone(),
+            status: form.status,
+            sequence: form.sequence,
+            seats,
+            waiting,
+            reviews,
+            unknowns,
+        })
+    }
+}
+
+fn abnormal(delivery: Delivery) -> bool {
+    matches!(
+        delivery,
+        Delivery::Unknown | Delivery::Failed | Delivery::Limited | Delivery::Auth
+    )
+}
+
+pub fn wait(home: &Path, formation: &str, since: u64, timeout: u64) -> Outcome<View> {
+    let start = Instant::now();
+    let limit = Duration::from_secs(timeout);
+    loop {
+        let view = Store::query(home, |store| store.inspect(formation))?;
+        if view.revision > since {
+            return Ok(view);
+        }
+        if start.elapsed() >= limit {
+            return Err(Fault::new(
+                Class::Timeout,
+                "wait timed out without new revision",
+            ));
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}

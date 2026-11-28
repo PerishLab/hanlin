@@ -1,0 +1,247 @@
+use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(
+    name = "hanlin",
+    version = version(),
+    about = "Harness-agnostic specialist seat and live-session coordination control plane."
+)]
+pub struct Cli {
+    #[arg(long, global = true)]
+    pub home: Option<PathBuf>,
+    #[arg(long, global = true)]
+    pub json: bool,
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    Template {
+        #[command(subcommand)]
+        action: Preset,
+    },
+    Formation {
+        #[command(subcommand)]
+        action: Team,
+    },
+    Seat {
+        #[command(subcommand)]
+        action: Roster,
+    },
+    Post {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        author: String,
+        #[arg(long)]
+        binding: Option<u64>,
+        #[arg(long)]
+        key: String,
+        #[arg(long)]
+        body: String,
+        #[arg(long)]
+        mention: Vec<String>,
+    },
+    Inbox {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        reader: String,
+        #[arg(long)]
+        ack: bool,
+    },
+    Obligation {
+        #[command(subcommand)]
+        action: Work,
+    },
+    Observe {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+        #[arg(long)]
+        binding: u64,
+        #[arg(long)]
+        obligation: Option<u64>,
+        #[arg(long)]
+        delivery: Signal,
+        #[arg(long)]
+        detail: String,
+    },
+    Status {
+        #[arg(long)]
+        formation: String,
+    },
+    Wait {
+        #[arg(long)]
+        formation: String,
+        #[arg(long, default_value_t = 0)]
+        since: u64,
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Preset {
+    Set {
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "")]
+        summary: String,
+        #[arg(long, required = true)]
+        supply: Vec<String>,
+    },
+    Remove {
+        #[arg(long)]
+        name: String,
+    },
+    Health {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        vendor: Runtime,
+        #[arg(long, action = ArgAction::Set)]
+        healthy: bool,
+    },
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum Team {
+    Create {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        goal: String,
+        #[arg(long, required = true)]
+        seat: Vec<String>,
+    },
+    Close {
+        #[arg(long)]
+        id: String,
+    },
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum Roster {
+    Bind {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+        #[arg(long)]
+        worker: String,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        template: String,
+        #[arg(long)]
+        pin: Option<String>,
+        #[arg(long, default_value = "default")]
+        entry: String,
+        #[arg(long)]
+        confirmed: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+    },
+    Release {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+        #[arg(long)]
+        binding: u64,
+    },
+    Stale {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+        #[arg(long)]
+        binding: u64,
+    },
+    Revoke {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Work {
+    Assign {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+        #[arg(long)]
+        duty: Kind,
+        #[arg(long)]
+        summary: String,
+        #[arg(long)]
+        post: Option<u64>,
+        #[arg(long)]
+        artifact: Option<String>,
+        #[arg(long)]
+        against: Option<u64>,
+    },
+    Submit {
+        #[arg(long)]
+        obligation: u64,
+        #[arg(long)]
+        binding: u64,
+        #[arg(long)]
+        artifact: String,
+        #[arg(long)]
+        post: Option<u64>,
+    },
+    Judge {
+        #[arg(long)]
+        obligation: u64,
+        #[arg(long)]
+        binding: Option<u64>,
+        #[arg(long, action = ArgAction::Set)]
+        approved: bool,
+        #[arg(long)]
+        detail: String,
+        #[arg(long)]
+        repair: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Runtime {
+    Agy,
+    Codex,
+    Claude,
+    Grok,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Kind {
+    Implement,
+    Repair,
+    Verify,
+    Decide,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Signal {
+    Queued,
+    Accepted,
+    Started,
+    Completed,
+    Unknown,
+    Failed,
+    Limited,
+    Auth,
+}
+
+pub fn version() -> &'static str {
+    plumb::version!("HANLIN")
+}

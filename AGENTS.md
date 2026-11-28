@@ -22,8 +22,8 @@ trapped collaboration inside a non-interoperable black box.
 Hanlin is a local, self-contained, harness-agnostic coordination control plane
 for multi-agent engineering work. It owns formation membership and seats, worker
 registration and monotonic seat bindings, template supply selection, ordered
-shared posts with read cursors, explicit obligations and review handoffs, and
-durable recording of adaptor delivery and execution observations.
+shared posts with per-reader cursors, explicit obligations and review handoffs,
+and durable recording of adaptor delivery and execution observations.
 
 The historical metaphor stops at the product name `hanlin`. Internal objects
 use direct engineering vocabulary so any taking-over agent can operate the
@@ -31,11 +31,14 @@ model on a first read.
 
 ## Current baseline
 
-Hanlin currently ships only the governed Rust workspace skeleton (`crates/lib`
-and `crates/cli`, with dependency direction `cli -> lib`) wired with Plumb
-identity verification and the baseline crate entrypoint. It does not yet
-implement local ledger persistence, template CRUD, seat scheduling or live
-harness adaptors; those capabilities remain tracked under `## Gaps`.
+Hanlin ships the governed Rust workspace (`crates/lib` and `crates/cli`, with
+dependency direction `cli -> lib`) providing the locked atomic local
+coordination ledger (`Store` over `radicula-lock`), template CRUD and
+cross-vendor supply selection, monotonic `Seat`/`Binding` lifecycle guards,
+idempotent `Post` sequence advancement with independent per-reader `Cursor`
+acknowledgement, `Obligation` and anti-self-review enforcement, `Observation`
+recording, three-axis `View` inspection and zero-token blocking `hanlin wait`.
+Resident harness subprocess adaptors remain tracked under `## Gaps`.
 
 ## Core objects
 
@@ -49,21 +52,22 @@ harness adaptors; those capabilities remain tracked under `## Gaps`.
   authority revocation are distinct events; superseded bindings cannot speak
   for, close or release the seat.
 - **Template**: A mutable capability preset naming a verified supply pool of
-  `(vendor, model)` execution candidates (with optional `model` and `harness`
-  overrides defaulting to runtime defaults) calibrated for bounded
-  whole-problem work. Routine dispatch names a template and task brief while
-  Hanlin selects the candidate and snapshots the requested, invoked and
-  backend-confirmed identity (`unknown` when unconfirmed).
-- **Post**: An idempotent, ordered board entry separating read visibility
-  (cursor subscription) from addressee mention and required response.
+  `(vendor, model)` execution candidates calibrated for bounded whole-problem
+  work. Routine dispatch names a template and task brief while Hanlin selects a
+  healthy candidate (preferring a distinct vendor when binding an independent
+  verifier) and snapshots the requested, entrypoint and backend-confirmed
+  identity (`None` when unconfirmed).
+- **Post**: An idempotent, ordered board entry separating board sequence
+  advancement from addressee mention, reader cursor acknowledgement and
+  required response.
 - **Obligation**: An explicit pending responsibility (implementation, repair,
-  independent verification or adjudication) owed by a target `Seat` against a
+  independent verification or decision) owed by a target `Seat` against a
   specific post or artifact, driving on-demand wakeup without waking passive
   subscribers.
 - **Observation**: A source-attributed delivery or execution fact reported by a
-  harness adaptor (`accepted`, `started`, `queued`, `completed`, `interrupted`,
-  `limited`, `auth_required`, `failed` or `unknown`), kept separate from
-  Hanlin's own recorded obligations and review verdicts.
+  harness adaptor (`queued`, `accepted`, `started`, `completed`, `unknown`,
+  `failed`, `limited` or `auth`), kept separate from Hanlin's own recorded
+  obligations and review verdicts.
 
 ## Invariants
 
@@ -76,20 +80,21 @@ harness adaptors; those capabilities remain tracked under `## Gaps`.
   pending obligation ownership and artifact review status independently; never
   collapse them into a single `working/waiting/done` label.
 - **Monotonic seat bindings and independent verification**: Every mutation or
-  completion claim checks the active `Binding` identity so delayed messages
-  from a replaced worker are recorded with provenance rather than mutating live
-  seat state. Independent verification binds to the specific artifact and its
-  authoring worker binding, refusing self-review across role switches.
-- **Subscription, mention, obligation and wakeup stay distinct**: Publishing a
-  progress `Post` advances cursors without waking idle workers; only an active
-  `Obligation` triggers adaptor delivery (`busy_append` or `idle_wake`) to the
-  holding `Binding`.
+  completion claim checks the active `Binding` identity so delayed requests
+  from a replaced worker are refused rather than mutating live seat state.
+  Independent verification binds to the specific artifact and its authoring
+  worker and binding, refusing self-review across role switches.
+- **Board sequence, reader cursor, obligation and wakeup stay distinct**:
+  Publishing a `Post` advances the formation's latest board sequence without
+  advancing other readers' read cursors or waking idle workers; a reader's
+  cursor advances only when that reader explicitly acknowledges read progress,
+  and only an active `Obligation` triggers adaptor wakeup.
 - **Recorded collaboration fact vs. observed execution (`unknown` freeze)**:
   Recording a `Post` and `Obligation` settles collaboration intent, whereas
   pipe write, input echo or backend `queued` status never proves model
   consumption. When a disconnect leaves delivery or turn startup unconfirmed,
-  preserve `unknown` on that attempt, halt blind retries and reconcile against
-  the binding and native session state first.
+  preserve `unknown` on that observation, halt blind retries and reconcile
+  against the binding and native session state first.
 - **Single-session core harnesses only**: Workers run with vendor multi-agent
   and native swarm features disabled; each adaptor enforces and verifies single
   leaf-session execution under existing operator-custodied subscription logins.
@@ -114,8 +119,9 @@ harness adaptors; those capabilities remain tracked under `## Gaps`.
   (`PerishLab/15`); bounded work, decisions, probe evidence and acceptance live
   in `PerishLab/hanlin` Issues and pull requests.
 - Local code payload, Claims and Boundaries live in Concord's managed Space.
-- Once local runtime state ships, Hanlin's self-contained coordination ledger
-  lives under its declared local data home while underlying harness transcripts
+- Hanlin's self-contained coordination ledger (`ledger.json` and `ledger.lock`)
+  lives under its declared local data home (`--home` or `HANLIN_HOME`,
+  defaulting to `~/.local/share/hanlin`) while underlying harness transcripts
   stay in each vendor CLI's own state directory.
 
 ## Verification
@@ -138,7 +144,7 @@ harness adaptors; those capabilities remain tracked under `## Gaps`.
 
 ## Gaps
 
-- Local self-contained ledger, `Formation`/`Seat`/`Binding`/`Template` state
-  machine, board CLI verbs and live resident-session adaptors (`agy`, `codex`,
-  `claude`, `grok`) are not yet implemented; tracked under
+- Live resident-session process adaptors (`agy acp --stdio` and
+  `codex app-server --stdio` first, followed by `claude` and `grok`) are not
+  yet wired into automatic `Obligation` dispatch; tracked under
   [PerishLab/hanlin#1](https://github.com/PerishLab/hanlin/issues/1).
