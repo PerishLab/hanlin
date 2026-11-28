@@ -1,6 +1,7 @@
 use crate::command::{Kind, Runtime, Signal};
+use hanlin::adaptor::caller::{resolve, supported};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Delivery, Duty, Vendor};
+use hanlin::model::{Caller, Delivery, Duty, Vendor};
 use serde::Serialize;
 use std::env;
 use std::path::PathBuf;
@@ -49,6 +50,14 @@ pub fn split(raw: &str) -> Outcome<(String, String)> {
         return Err(Fault::new(Class::Input, "expected seat:role"));
     };
     Ok((left.to_owned(), right.to_owned()))
+}
+
+pub fn caller(spec: &str) -> Outcome<Option<Caller>> {
+    let resolved = resolve(spec)?;
+    if let Some(ref item) = resolved {
+        supported(item)?;
+    }
+    Ok(resolved)
 }
 
 pub fn runtime(val: Runtime) -> Vendor {

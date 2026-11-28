@@ -1,0 +1,188 @@
+use super::Runner;
+use crate::adaptor::caller::deliver;
+use crate::error::Outcome;
+use crate::model::{Caller, Post, View};
+use crate::store::Store;
+use crate::view::settled;
+use std::fmt::Write;
+use std::path::Path;
+
+impl Runner {
+    pub(super) fn notify(&mut self) -> bool {
+        let m = self.mentions();
+        let q = self.quiescent();
+        m || q
+    }
+
+    fn mentions(&mut self) -> bool {
+        let mut sent = false;
+        loop {
+            let Ok((caller, post)) = Store::query(&self.cfg.home, |s| {
+                let caller = current(s, &self.cfg.formation);
+                let post = caller.as_ref().and_then(|c| self.nextpost(s, c));
+                Ok((caller, post))
+            }) else {
+                return sent;
+            };
+            let (Some(caller), Some(post)) = (caller, post) else {
+                return sent;
+            };
+            let title = format!("Hanlin · {}", self.cfg.formation);
+            let body = format!(
+                "Formation `{}` post #{} from `{}`: {}",
+                self.cfg.formation, post.sequence, post.author, post.body
+            );
+            if let Err(err) = deliver(&caller, &title, &body) {
+                eprintln!("caller notify post #{}: {err}", post.sequence);
+                self.failedposts
+                    .insert((caller.vendor, caller.target, post.sequence));
+                return sent;
+            }
+            sent = true;
+            if let Err(err) = Store::mutate(&self.cfg.home, |s| {
+                s.advance(&self.cfg.formation, &caller, post.sequence)
+            }) {
+                eprintln!("caller advance cursor: {err}");
+                return sent;
+            }
+        }
+    }
+
+    fn quiescent(&mut self) -> bool {
+        let Ok((view, caller)) = Store::query(&self.cfg.home, |s| {
+            Ok((
+                s.inspect(&self.cfg.formation)?,
+                current(s, &self.cfg.formation),
+            ))
+        }) else {
+            return false;
+        };
+        let Some(caller) = caller else {
+            return false;
+        };
+        if !settled(&view) {
+            return false;
+        }
+        let digest = fingerprint(&view);
+        if caller.digest.as_deref() == Some(digest.as_str()) {
+            return false;
+        }
+        if self
+            .faileddigests
+            .contains(&(caller.vendor, caller.target.clone(), digest.clone()))
+        {
+            return false;
+        }
+        let (title, body) = summary(&view, &self.cfg.home);
+        if let Err(err) = deliver(&caller, &title, &body) {
+            eprintln!("caller notify settlement: {err}");
+            self.faileddigests
+                .insert((caller.vendor, caller.target, digest));
+            return false;
+        }
+        if let Err(err) = Store::mutate(&self.cfg.home, |s| {
+            s.stamped(&self.cfg.formation, &caller, &digest)
+        }) {
+            eprintln!("caller stamp digest: {err}");
+        }
+        true
+    }
+
+    pub(super) fn unnotified(&self, store: &Store) -> Outcome<bool> {
+        let Some(caller) = current(store, &self.cfg.formation) else {
+            return Ok(false);
+        };
+        if self.nextpost(store, &caller).is_some() {
+            return Ok(true);
+        }
+        let view = store.inspect(&self.cfg.formation)?;
+        if !settled(&view) {
+            return Ok(false);
+        }
+        let digest = fingerprint(&view);
+        if caller.digest.as_deref() == Some(digest.as_str()) {
+            return Ok(false);
+        }
+        Ok(!self
+            .faileddigests
+            .contains(&(caller.vendor, caller.target, digest)))
+    }
+
+    fn nextpost(&self, store: &Store, caller: &Caller) -> Option<Post> {
+        let post = store
+            .ledger
+            .posts
+            .iter()
+            .find(|p| relevant(p, &self.cfg.formation, caller.cursor))?;
+        if self
+            .failedposts
+            .contains(&(caller.vendor, caller.target.clone(), post.sequence))
+        {
+            return None;
+        }
+        Some(post.clone())
+    }
+}
+
+fn current(store: &Store, formation: &str) -> Option<Caller> {
+    store
+        .ledger
+        .formations
+        .get(formation)
+        .and_then(|f| f.caller.clone())
+}
+
+fn relevant(post: &Post, formation: &str, cursor: u64) -> bool {
+    if post.formation != formation || post.sequence <= cursor || post.author == "coordinator" {
+        return false;
+    }
+    post.mentions.iter().any(|m| m == "coordinator")
+}
+
+fn fingerprint(view: &View) -> String {
+    let mut out = String::new();
+    for u in &view.unknowns {
+        let _ = write!(out, "u:{}:{:?};", u.id, u.delivery);
+    }
+    for w in &view.waiting {
+        let _ = write!(out, "w:{}:{:?};", w.id, w.state);
+    }
+    for r in &view.reviews {
+        let verdict = r.verdict.as_deref().unwrap_or("");
+        let _ = write!(out, "r:{}:{:?}:{verdict};", r.id, r.state);
+    }
+    out
+}
+
+fn summary(view: &View, home: &Path) -> (String, String) {
+    let tag = if view.unknowns.is_empty() {
+        "settled"
+    } else {
+        "attention"
+    };
+    let title = format!("Hanlin · {} · {tag}", view.formation);
+    let mut lines = vec![format!(
+        "Formation `{}` ({tag}): {}",
+        view.formation, view.goal
+    )];
+    for u in &view.unknowns {
+        lines.push(format!(
+            "- Unresolved {:?} on seat `{}` (binding {}): {}",
+            u.delivery, u.seat, u.binding, u.detail
+        ));
+    }
+    for r in &view.reviews {
+        let verdict = r.verdict.as_deref().unwrap_or("");
+        lines.push(format!(
+            "- Obligation #{} ({} / {:?}): {:?} {verdict}",
+            r.id, r.seat, r.duty, r.state
+        ));
+    }
+    lines.push(format!(
+        "Inspect: hanlin --home {} status --formation {} --json (or hanlin status --formation {} --json)",
+        home.display(),
+        view.formation,
+        view.formation
+    ));
+    (title, lines.join("\n"))
+}

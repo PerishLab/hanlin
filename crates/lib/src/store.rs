@@ -1,5 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::Ledger;
+use crate::model::{Caller, Formation, Ledger};
 use radicula_lock::file::Gate;
 use radicula_lock::{Policy, Wait};
 use std::fmt::Display;
@@ -59,6 +59,42 @@ impl Store {
         named(home, name, Policy::EXCLUSIVE)
     }
 
+    pub fn attach(
+        &mut self,
+        formation: &str,
+        caller: Option<Caller>,
+        replace: bool,
+    ) -> Outcome<Formation> {
+        let form = self.open(formation)?;
+        match (&mut form.caller, caller) {
+            (_, None) if replace => form.caller = None,
+            (None, Some(next)) => form.caller = Some(next),
+            (Some(cur), Some(next)) if replace && !samecaller(cur, &next) => *cur = next,
+            _ => {}
+        }
+        Ok(form.clone())
+    }
+
+    pub fn advance(&mut self, formation: &str, target: &Caller, sequence: u64) -> Outcome<()> {
+        if let Some(form) = self.ledger.formations.get_mut(formation)
+            && let Some(caller) = &mut form.caller
+            && samecaller(caller, target)
+        {
+            caller.cursor = caller.cursor.max(sequence);
+        }
+        Ok(())
+    }
+
+    pub fn stamped(&mut self, formation: &str, target: &Caller, digest: &str) -> Outcome<()> {
+        if let Some(form) = self.ledger.formations.get_mut(formation)
+            && let Some(caller) = &mut form.caller
+            && samecaller(caller, target)
+        {
+            caller.digest = Some(digest.to_owned());
+        }
+        Ok(())
+    }
+
     fn save(&self) -> Outcome<()> {
         let body = serde_json::to_vec_pretty(&self.ledger)
             .map_err(|err| Fault::new(Class::State, format!("encode ledger: {err}")))?;
@@ -85,6 +121,10 @@ fn named(home: &Path, name: &str, policy: Policy) -> Outcome<Gate> {
         .open(home.join(name))
         .map_err(state)?;
     Gate::new(file, policy).map_err(state)
+}
+
+fn samecaller(left: &Caller, right: &Caller) -> bool {
+    left.vendor == right.vendor && left.target == right.target
 }
 
 fn state(error: impl Display) -> Fault {

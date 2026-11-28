@@ -18,6 +18,8 @@ to `~/.local/share/hanlin`):
 ```bash
 hanlin template set --name scholar --supply agy:gemini-4-hydrogen-high --supply codex:gpt-6.2-sol --json
 hanlin commission --formation <ID> --goal "<GOAL>" --cwd <PATH> --template scholar --verify --summary "<TASK>" --json
+# Inside agy sessions (`--caller auto`), end your turn after `commission` to be woken natively.
+# For non-callback scripts or raw TUIs, wait explicitly:
 hanlin wait --formation <ID> --settled --timeout 600 --json
 hanlin status --formation <ID> --json
 ```
@@ -31,13 +33,18 @@ hanlin status --formation <ID> --json
    `--seat <SEAT>` to run parallel seats inside one open formation under the
    wave barrier before verification) and steer a running seat when needed via
    `hanlin post ... --mention <seat>`.
-3. Block without model polling via `hanlin wait --formation <ID> --settled
-   --json` (run asynchronously so your session wakes automatically once all
-   obligations settle and active seats return to `idle`, or an unresolved
-   `unknown`/error observation halts).
-4. Inspect `reviews` and `unknowns` in the returned view. On an unresolved
-   failure, recover with `hanlin seat revoke` plus `hanlin serve` (or
-   `commission`), verify any remaining host gates, and close the formation
+3. Inside an `agy` coordinator session, `commission` (`--caller auto` by
+   default, override with `--caller agy:<ID>` or `--caller none`) binds your
+   session automatically via `ANTIGRAVITY_CONVERSATION_ID` and returns
+   immediately: end your turn without calling `hanlin wait` and Hanlin's
+   `Caller Adaptor` (`agentapi send-message`) will wake you natively on
+   `@coordinator` mentions, quiescent settlement, or abnormal `unknown`/failure
+   halts. In scripts or raw TUIs without callback binding, block without model
+   polling via `hanlin wait --formation <ID> --settled --json`.
+4. Inspect `reviews` and `unknowns` in `hanlin status --formation <ID> --json`
+   (or the wake message / `wait` view). On an unresolved failure, recover with
+   `hanlin seat revoke` plus `hanlin serve` (or `commission`), verify any
+   remaining host gates, and close the formation
    (`hanlin formation close --id <ID>`).
 
 ## Routing
