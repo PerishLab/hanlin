@@ -1,7 +1,8 @@
+use crate::adaptor::{Event, classify};
 use crate::board::Task;
 use crate::engine::Assign;
-use crate::error::Outcome;
-use crate::model::{Binding, Duty, Lifecycle, Obligation, Post, State, Status};
+use crate::error::{Fault, Outcome};
+use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
 use crate::store::Store;
 use std::collections::BTreeMap;
 
@@ -160,4 +161,13 @@ pub fn fresh(post: &Post, seat: &str, steered: u64) -> bool {
         return false;
     }
     post.mentions.iter().any(|m| m == seat)
+}
+
+pub fn failure(err: &Fault) -> (Delivery, String) {
+    match classify(err.to_string()) {
+        Event::Limited(d) => (Delivery::Limited, d),
+        Event::Auth(d) => (Delivery::Auth, d),
+        Event::Failed(d) | Event::Unknown(d) => (Delivery::Failed, d),
+        Event::Completed | Event::Closed => (Delivery::Failed, err.to_string()),
+    }
 }

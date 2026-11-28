@@ -1,13 +1,14 @@
 use serde_json::Value;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::thread;
-use std::time::Duration;
-use tempfile::tempdir;
+use std::time::{Duration, Instant};
+use tempfile::{TempDir, tempdir};
 
-const AGY: &str = r#"import json, re, subprocess, sys, time
+const AGY: &str = r#"import json, os, re, subprocess, sys
 
+mode = os.environ.get("HANLIN_MOCK_MODE", "loop")
 pending = None
 turn = 0
 
@@ -20,12 +21,20 @@ for raw in sys.stdin:
     rid = msg.get("id")
     method = msg.get("method")
     if method == "initialize":
+        if mode == "initfail":
+            send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "init boom"}})
+            continue
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
     elif method in ("session/new", "session/load"):
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-sess-1"}})
     elif method == "session/set_model":
         send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif method == "session/prompt":
+        if mode == "crash":
+            sys.exit(1)
+        if mode == "promptfail":
+            send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32001, "message": "prompt boom"}})
+            continue
         text = msg["params"]["prompt"][0]["text"]
         if pending is not None:
             old_id, cmd = pending
@@ -39,7 +48,7 @@ for raw in sys.stdin:
         turn += 1
         art = "artifact:v1" if turn == 1 else "artifact:v2"
         cmd = m.group(1).replace("<concise-result-or-path>", art)
-        if turn == 1:
+        if mode == "loop" and turn == 1:
             pending = (rid, cmd)
         else:
             subprocess.run(cmd, shell=True, check=True)
@@ -79,127 +88,152 @@ for raw in sys.stdin:
         send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"threadId": "codex-th-1", "turn": {"id": tid, "status": "completed"}}})
 "#;
 
-const CRASH: &str = r#"import json, sys
+struct Env {
+    dir: TempDir,
+    home: PathBuf,
+    work: PathBuf,
+    agy: PathBuf,
+    codex: PathBuf,
+    mode: String,
+}
 
-def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
+impl Env {
+    fn new(mode: &str) -> Self {
+        let dir = tempdir().expect("tempdir");
+        let (home, work) = (dir.path().join("state"), dir.path().join("work"));
+        let (agy, codex) = (dir.path().join("agy.py"), dir.path().join("codex.py"));
+        fs::create_dir_all(&work).expect("work");
+        fs::write(&agy, AGY).expect("write agy");
+        fs::write(&codex, CODEX).expect("write codex");
+        Self {
+            dir,
+            home,
+            work,
+            agy,
+            codex,
+            mode: mode.to_owned(),
+        }
+    }
 
-for raw in sys.stdin:
-    msg = json.loads(raw)
-    rid = msg.get("id")
-    method = msg.get("method")
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
-    elif method == "session/new":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "crash-sess"}})
-    elif method == "session/set_model":
-        send({"jsonrpc": "2.0", "id": rid, "result": {}})
-    elif method == "session/prompt":
-        sys.exit(1)
-"#;
+    fn call(&self, args: &[&str]) -> Output {
+        let bin = env!("CARGO_BIN_EXE_hanlin");
+        Command::new(bin)
+            .env("HANLIN_MOCK_AGY", &self.agy)
+            .env("HANLIN_MOCK_CODEX", &self.codex)
+            .env("HANLIN_MOCK_MODE", &self.mode)
+            .args(["--home", self.home.to_str().expect("utf8"), "--json"])
+            .args(args)
+            .output()
+            .expect("run hanlin")
+    }
 
-fn invoke(home: &Path, agy: &Path, codex: &Path, args: &[&str]) -> Value {
-    let bin = env!("CARGO_BIN_EXE_hanlin");
-    let out = Command::new(bin)
-        .env("HANLIN_MOCK_AGY", agy)
-        .env("HANLIN_MOCK_CODEX", codex)
-        .arg("--home")
-        .arg(home)
-        .arg("--json")
-        .args(args)
-        .output()
-        .expect("run hanlin");
+    fn invoke(&self, args: &[&str]) -> Value {
+        let out = self.call(args);
+        assert!(out.status.success(), "stderr: {}", stderr(&out));
+        serde_json::from_slice(&out.stdout).expect("json")
+    }
+
+    fn template(&self, name: &str, supplies: &[&str]) {
+        let mut args = vec!["template", "set", "--name", name];
+        for s in supplies {
+            args.extend(["--supply", s]);
+        }
+        self.invoke(&args);
+    }
+
+    fn commission(&self, form: &str, cwd: &Path, tpl: &str, verify: bool) -> Output {
+        let path = cwd.to_str().expect("utf8");
+        let mut args = vec![
+            "commission",
+            "--formation",
+            form,
+            "--goal",
+            "ship",
+            "--cwd",
+            path,
+            "--template",
+            tpl,
+            "--summary",
+            "work",
+            "--idle",
+            "5",
+        ];
+        if verify {
+            args.push("--verify");
+        }
+        self.call(&args)
+    }
+
+    fn launch(&self, form: &str, tpl: &str, verify: bool) {
+        assert!(
+            self.commission(form, &self.work, tpl, verify)
+                .status
+                .success()
+        );
+    }
+
+    fn wait(&self, form: &str, timeout: &str) -> Value {
+        self.invoke(&[
+            "wait",
+            "--formation",
+            form,
+            "--settled",
+            "--timeout",
+            timeout,
+        ])
+    }
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn ledger(home: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(home.join("ledger.json")).expect("read"))
+        .expect("json")
+}
+
+fn stalled(view: &Value, delivery: &str, needle: &str) {
+    let unknowns = view["unknowns"].as_array().expect("unknowns");
+    let waiting = view["waiting"].as_array().expect("waiting");
+    assert_eq!((unknowns.len(), waiting.len()), (1, 1));
+    assert_eq!(unknowns[0]["delivery"], delivery);
+    assert_eq!(unknowns[0]["seat"], "author");
+    assert_eq!(unknowns[0]["obligation"], waiting[0]["id"]);
     assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+        unknowns[0]["detail"]
+            .as_str()
+            .expect("detail")
+            .contains(needle)
     );
-    serde_json::from_slice(&out.stdout).expect("json")
+    assert_eq!(view["seats"][0]["active"]["lifecycle"], "stale");
+    assert_eq!(view["seats"][0]["active"]["id"], unknowns[0]["binding"]);
+    assert_eq!(waiting[0]["state"], "pending");
 }
 
 #[test]
 fn closedloop() {
-    let dir = tempdir().expect("tempdir");
-    let home = dir.path().join("state");
-    let work = dir.path().join("work");
-    fs::create_dir_all(&work).expect("work");
-    let agy = dir.path().join("agy.py");
-    let codex = dir.path().join("codex.py");
-    fs::write(&agy, AGY).expect("write agy");
-    fs::write(&codex, CODEX).expect("write codex");
-
-    invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "template",
-            "set",
-            "--name",
-            "scholar",
-            "--supply",
-            "agy:gemini-4-argon-medium",
-            "--supply",
-            "codex:gpt-6.2-sol",
-        ],
+    let env = Env::new("loop");
+    env.template(
+        "scholar",
+        &["agy:gemini-4-argon-medium", "codex:gpt-6.2-sol"],
     );
-
-    invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "commission",
-            "--formation",
-            "f-live",
-            "--goal",
-            "ship widget",
-            "--cwd",
-            work.to_str().expect("utf8"),
-            "--template",
-            "scholar",
-            "--summary",
-            "implement widget",
-            "--verify",
-            "--idle",
-            "5",
-        ],
-    );
-
+    env.launch("f-live", "scholar", true);
     thread::sleep(Duration::from_millis(300));
-    invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "post",
-            "--formation",
-            "f-live",
-            "--author",
-            "coordinator",
-            "--key",
-            "steer-1",
-            "--body",
-            "keep implementation minimal",
-            "--mention",
-            "author",
-        ],
-    );
-
-    let view = invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "wait",
-            "--formation",
-            "f-live",
-            "--settled",
-            "--timeout",
-            "15",
-        ],
-    );
+    env.invoke(&[
+        "post",
+        "--formation",
+        "f-live",
+        "--author",
+        "coordinator",
+        "--key",
+        "steer-1",
+        "--body",
+        "keep minimal",
+        "--mention",
+        "author",
+    ]);
+    let view = env.wait("f-live", "15");
     assert!(view["waiting"].as_array().expect("waiting").is_empty());
     assert!(view["unknowns"].as_array().expect("unknowns").is_empty());
     let reviews = view["reviews"].as_array().expect("reviews");
@@ -209,65 +243,58 @@ fn closedloop() {
 
 #[test]
 fn disconnect() {
-    let dir = tempdir().expect("tempdir");
-    let home = dir.path().join("state");
-    let work = dir.path().join("work");
-    fs::create_dir_all(&work).expect("work");
-    let agy = dir.path().join("crash.py");
-    let codex = dir.path().join("codex.py");
-    fs::write(&agy, CRASH).expect("write crash");
-    fs::write(&codex, CODEX).expect("write codex");
+    let env = Env::new("crash");
+    env.template("fragile", &["agy:gemini-4-carbon-low"]);
+    env.launch("f-drop", "fragile", false);
+    let view = env.wait("f-drop", "10");
+    stalled(&view, "unknown", "closed");
+}
 
-    invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "template",
-            "set",
-            "--name",
-            "fragile",
-            "--supply",
-            "agy:gemini-4-carbon-low",
-        ],
-    );
+#[test]
+fn badcwd() {
+    let env = Env::new("solo");
+    let missing = env.dir.path().join("missing");
+    let file = env.dir.path().join("notdir");
+    fs::write(&file, "x").expect("write file");
+    env.template("solo", &["agy:gemini-4-argon-medium"]);
+    for (bad, msg) in [(&missing, "does not exist"), (&file, "not a directory")] {
+        let out = env.commission("f-cwd", bad, "solo", false);
+        assert!(!out.status.success());
+        assert!(stderr(&out).contains(msg));
+        assert!(
+            ledger(&env.home)["obligations"]
+                .as_object()
+                .expect("obs")
+                .is_empty()
+        );
+    }
+    env.launch("f-cwd", "solo", false);
+    let view = env.wait("f-cwd", "10");
+    assert!(view["waiting"].as_array().expect("waiting").is_empty());
+    assert!(view["unknowns"].as_array().expect("unknowns").is_empty());
+    let reviews = view["reviews"].as_array().expect("reviews");
+    assert_eq!(reviews.len(), 1);
+    assert_eq!(reviews[0]["state"], "submitted");
+    assert!(env.home.join("logs/serve-f-cwd.log").exists());
+}
 
-    invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "commission",
-            "--formation",
-            "f-drop",
-            "--goal",
-            "test drop",
-            "--cwd",
-            work.to_str().expect("utf8"),
-            "--template",
-            "fragile",
-            "--summary",
-            "trigger mid-turn eof",
-            "--idle",
-            "3",
-        ],
-    );
+fn checkfail(mode: &str, form: &str, needle: &str) {
+    let env = Env::new(mode);
+    env.template("broken", &["agy:gemini-4-carbon-low"]);
+    env.launch(form, "broken", false);
+    let start = Instant::now();
+    let view = env.wait(form, "10");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    stalled(&view, "failed", needle);
+    assert!(env.home.join(format!("logs/serve-{form}.log")).exists());
+}
 
-    let view = invoke(
-        &home,
-        &agy,
-        &codex,
-        &[
-            "wait",
-            "--formation",
-            "f-drop",
-            "--settled",
-            "--timeout",
-            "10",
-        ],
-    );
-    assert_eq!(view["unknowns"].as_array().expect("unknowns").len(), 1);
-    assert_eq!(view["unknowns"][0]["delivery"], "unknown");
-    assert_eq!(view["waiting"].as_array().expect("waiting").len(), 1);
-    assert_eq!(view["seats"][0]["active"]["lifecycle"], "stale");
+#[test]
+fn initfail() {
+    checkfail("initfail", "f-init", "initialize");
+}
+
+#[test]
+fn promptfail() {
+    checkfail("promptfail", "f-prompt", "prompt boom");
 }
