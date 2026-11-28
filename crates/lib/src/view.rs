@@ -22,7 +22,8 @@ impl Store {
         };
         entry.activity = match item.delivery {
             Delivery::Started => Activity::Running,
-            Delivery::Completed | Delivery::Accepted | Delivery::Queued => Activity::Idle,
+            Delivery::Completed => Activity::Idle,
+            Delivery::Queued | Delivery::Accepted => entry.activity,
             Delivery::Limited | Delivery::Auth => Activity::Waiting,
             Delivery::Unknown | Delivery::Failed => Activity::Unknown,
         };

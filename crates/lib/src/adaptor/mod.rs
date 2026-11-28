@@ -18,6 +18,7 @@ pub struct Boot {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Event {
+    Accepted(String),
     Completed,
     Unknown(String),
     Failed(String),

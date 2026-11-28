@@ -15,6 +15,7 @@ impl Runner {
             return Ok(());
         };
         match event {
+            Event::Accepted(d) => self.accept(seat, (binding, current), d),
             Event::Completed => self.finish(seat, binding, current),
             Event::Unknown(d) => self.halt(seat, (Delivery::Unknown, d)),
             Event::Limited(d) => self.halt(seat, (Delivery::Limited, d)),
@@ -25,6 +26,12 @@ impl Runner {
                 Ok(())
             }
         }
+    }
+
+    fn accept(&mut self, seat: &str, pair: (u64, Option<u64>), detail: String) -> Outcome<()> {
+        let item = self.note(seat, pair.0, pair.1, (Delivery::Accepted, detail));
+        Store::mutate(&self.cfg.home, |s| s.observe(item))?;
+        Ok(())
     }
 
     fn finish(&mut self, seat: &str, binding: u64, current: Option<u64>) -> Outcome<()> {

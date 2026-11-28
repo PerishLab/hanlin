@@ -80,7 +80,7 @@ impl Runner {
     fn poll(&mut self) -> Outcome<()> {
         let keys: Vec<String> = self.workers.keys().cloned().collect();
         for seat in keys {
-            if let Some(ev) = self.workers.get_mut(&seat).and_then(|w| w.session.poll()) {
+            while let Some(ev) = self.workers.get_mut(&seat).and_then(|w| w.session.poll()) {
                 self.settle(&seat, ev)?;
             }
         }
