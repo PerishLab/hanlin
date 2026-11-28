@@ -1,5 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Delivery, Observation, Slot, State, View};
+use crate::model::{Activity, Delivery, Formation, Observation, Slot, State, View};
 use crate::store::Store;
 use std::path::Path;
 use std::thread;
@@ -71,7 +71,7 @@ impl Store {
             .ledger
             .observations
             .iter()
-            .filter(|o| o.formation == formation && abnormal(o.delivery))
+            .filter(|o| self.unresolved(form, o))
             .cloned()
             .collect();
         Ok(View {
@@ -85,6 +85,27 @@ impl Store {
             reviews,
             unknowns,
         })
+    }
+
+    fn unresolved(&self, form: &Formation, obs: &Observation) -> bool {
+        if obs.formation != form.id || !abnormal(obs.delivery) {
+            return false;
+        }
+        let active = form
+            .seats
+            .get(&obs.seat)
+            .is_some_and(|s| s.current == Some(obs.binding));
+        if !active {
+            return false;
+        }
+        match obs.obligation {
+            None => true,
+            Some(id) => self
+                .ledger
+                .obligations
+                .get(&id)
+                .is_some_and(|ob| ob.state == State::Pending),
+        }
     }
 }
 
@@ -100,6 +121,13 @@ fn settled(view: &View) -> bool {
         return true;
     }
     if !view.waiting.is_empty() || view.reviews.is_empty() {
+        return false;
+    }
+    if view.seats.iter().any(|s| {
+        s.active
+            .as_ref()
+            .is_some_and(|b| b.activity == Activity::Running)
+    }) {
         return false;
     }
     let verifier = view.seats.iter().any(|s| s.seat == "verifier");
@@ -124,8 +152,9 @@ pub fn block(spec: &Waiter<'_>) -> Outcome<View> {
     let limit = Duration::from_secs(spec.timeout);
     loop {
         let view = Store::query(spec.home, |store| store.inspect(spec.formation))?;
+        let fresh = spec.since == 0 || view.revision > spec.since;
         let ready = if spec.settled {
-            settled(&view)
+            fresh && settled(&view)
         } else {
             view.revision > spec.since
         };
