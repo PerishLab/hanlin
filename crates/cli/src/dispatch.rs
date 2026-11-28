@@ -1,6 +1,7 @@
 use crate::command::{Cli, Command, Preset, Roster, Team, Work};
 use crate::launch::control;
 use crate::parse::{caller, home, kind, pair, render, runtime, signal, split};
+use crate::post::{Notice, publish};
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Outcome;
@@ -40,17 +41,27 @@ impl Context {
                 key,
                 body,
                 mention,
-            } => {
-                let draft = Draft {
-                    formation,
-                    author,
-                    binding,
-                    key,
-                    body,
-                    mentions: mention,
-                };
-                self.emit(&Store::mutate(&self.dir, |s| s.publish(draft))?)
-            }
+                reply,
+                cwd,
+                template,
+                idle,
+            } => self.emit(&publish(
+                &self.dir,
+                Notice {
+                    draft: Draft {
+                        formation,
+                        author,
+                        binding,
+                        key,
+                        body,
+                        mentions: mention,
+                        reply,
+                    },
+                    cwd,
+                    template,
+                    idle,
+                },
+            )?),
             Command::Inbox {
                 formation,
                 reader,

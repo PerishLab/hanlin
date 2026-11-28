@@ -1,5 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Delivery, Formation, Observation, Slot, State, View};
+use crate::model::{Activity, Delivery, Duty, Formation, Observation, Slot, State, View};
 use crate::store::Store;
 use std::path::Path;
 use std::thread;
@@ -132,10 +132,9 @@ pub fn settled(view: &View) -> bool {
         return false;
     }
     let verifier = view.seats.iter().any(|s| s.seat == "verifier");
-    !view
-        .reviews
-        .iter()
-        .any(|o| o.state == State::Submitted && verifier)
+    !view.reviews.iter().any(|o| {
+        verifier && o.state == State::Submitted && matches!(o.duty, Duty::Implement | Duty::Repair)
+    })
 }
 
 pub fn wait(home: &Path, formation: &str, since: u64, timeout: u64) -> Outcome<View> {

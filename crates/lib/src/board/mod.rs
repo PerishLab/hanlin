@@ -1,6 +1,10 @@
+mod reply;
+
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Duty, Inbox, Lifecycle, Obligation, Post, State};
 use crate::store::Store;
+
+pub use reply::targets;
 
 pub struct Draft {
     pub formation: String,
@@ -9,6 +13,7 @@ pub struct Draft {
     pub key: String,
     pub body: String,
     pub mentions: Vec<String>,
+    pub reply: bool,
 }
 
 pub struct Task {
@@ -38,7 +43,7 @@ pub struct Review {
 
 impl Store {
     pub fn publish(&mut self, draft: Draft) -> Outcome<Post> {
-        if draft.key.trim().is_empty() || draft.body.trim().is_empty() {
+        if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
         if let Some(existing) = self
@@ -49,8 +54,14 @@ impl Store {
         {
             return Ok(existing.clone());
         }
+        if draft.body.trim().is_empty() {
+            return Err(Fault::new(Class::Input, "post key and body required"));
+        }
         if let Some(bid) = draft.binding {
             self.verify(&draft.formation, &draft.author, bid)?;
+        }
+        if draft.reply {
+            self.preflight(&draft)?;
         }
         let id = self.allocate();
         let form = self
@@ -68,8 +79,14 @@ impl Store {
             key: draft.key,
             body: draft.body,
             mentions: draft.mentions,
+            reply: draft.reply,
         };
         self.ledger.posts.push(post.clone());
+        if post.reply {
+            self.route(&post)?;
+        } else {
+            self.quiesce(&post);
+        }
         Ok(post)
     }
 
@@ -249,7 +266,7 @@ impl Store {
         Ok(updated)
     }
 
-    pub(crate) fn verify(&self, formation: &str, seat: &str, binding: u64) -> Outcome<String> {
+    pub fn verify(&self, formation: &str, seat: &str, binding: u64) -> Outcome<String> {
         let form = self
             .ledger
             .formations
@@ -275,10 +292,7 @@ impl Store {
 }
 
 fn due(ob: &Obligation, formation: &str, reader: &str) -> bool {
-    if ob.formation != formation {
-        return false;
-    }
-    ob.seat == reader && ob.state == State::Pending
+    ob.formation == formation && ob.seat == reader && ob.state == State::Pending
 }
 
 fn authored(origin: &Obligation, binding: u64, worker: &str) -> bool {

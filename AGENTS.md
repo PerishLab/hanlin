@@ -49,7 +49,9 @@ dependency direction `cli -> lib`) providing:
   `ANTIGRAVITY_CONVERSATION_ID`, forwarding `@coordinator` mentions and
   idempotent quiescent settlement or abnormal halt wakeups).
 - Formation daemon (`hanlin serve`), one-command delegation
-  (`hanlin commission`), automatic `Author -> Verifier -> Repair` promotion,
+  (`hanlin commission`), reply-required seat wakeup/steer
+  (`hanlin post ... --mention <seat> --reply`), automatic
+  `Author -> Verifier -> Repair` promotion,
   native upstream caller wakeups, and zero-token blocking
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
   that wakes immediately on full settlement or any
@@ -105,8 +107,10 @@ dependency direction `cli -> lib`) providing:
   Publishing a `Post` advances the formation's latest board sequence without
   advancing other readers' read cursors or waking idle workers; a reader's
   cursor advances only when that reader explicitly acknowledges read progress,
-  an active `Obligation` triggers `idle_wake`, and a fresh `@seat` mention to a
-  busy worker triggers `busy_append`.
+  an active `Obligation` triggers `idle_wake`, a fresh `@seat` mention to a
+  busy worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
+  routes to `busy_append` when running or assigns a `Decide` `Obligation`
+  (without triggering `verifier` promotion) to wake an idle seat.
 - **Recorded collaboration fact vs. observed execution (`unknown` freeze)**:
   Recording a `Post` and `Obligation` settles collaboration intent, whereas
   pipe write, input echo or backend `queued` status never proves model

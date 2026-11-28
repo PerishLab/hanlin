@@ -5,7 +5,7 @@ mod work;
 
 use crate::adaptor::Session;
 use crate::error::{Fault, Outcome};
-use crate::model::{Delivery, Obligation, Observation, Vendor};
+use crate::model::{Delivery, Obligation, Observation, State, Vendor};
 use crate::store::Store;
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,7 +29,8 @@ struct Worker {
     session: Session,
     current: Option<u64>,
     reminded: BTreeSet<u64>,
-    steered: u64,
+    steered: BTreeSet<u64>,
+    watermark: u64,
 }
 
 struct Runner {
@@ -80,7 +81,7 @@ impl Runner {
         let mut quiet = Instant::now();
         let limit = Duration::from_secs(self.cfg.idle);
         loop {
-            self.poll()?;
+            let polled = self.poll()?;
             let done = self.step()?;
             if self.notify() {
                 quiet = Instant::now();
@@ -90,7 +91,7 @@ impl Runner {
             if done && !busy {
                 return Ok(());
             }
-            if busy {
+            if busy || polled {
                 quiet = Instant::now();
             } else if quiet.elapsed() >= limit {
                 return Ok(());
@@ -114,14 +115,16 @@ impl Runner {
         .unwrap_or(false)
     }
 
-    fn poll(&mut self) -> Outcome<()> {
+    fn poll(&mut self) -> Outcome<bool> {
+        let mut seen = false;
         let keys: Vec<String> = self.workers.keys().cloned().collect();
         for seat in keys {
             while let Some(ev) = self.workers.get_mut(&seat).and_then(|w| w.session.poll()) {
+                seen = true;
                 self.settle(&seat, ev)?;
             }
         }
-        Ok(())
+        Ok(seen)
     }
 
     fn step(&mut self) -> Outcome<bool> {
@@ -134,11 +137,7 @@ impl Runner {
             return Ok(true);
         }
         for ob in &snap.pending {
-            if let Some(b) = snap.bindings.get(&ob.seat)
-                && !self.halted.contains(&(ob.id, b.id))
-            {
-                self.dispatch(b, ob, snap.latest)?;
-            }
+            self.dispatch(&snap, ob)?;
         }
         let seats: Vec<String> = self.workers.keys().cloned().collect();
         for seat in seats {
@@ -146,7 +145,12 @@ impl Runner {
                 self.push(&seat, post)?;
             }
         }
-        Ok(self.blocked(&snap) || (snap.total > 0 && snap.pending.is_empty()))
+        if self.rescue(&snap)? {
+            return Ok(false);
+        }
+        let stalled = !self.staled.is_empty() && snap.pending.is_empty() && self.workers.is_empty();
+        let callerfailed = !self.faileddigests.is_empty() || !self.failedposts.is_empty();
+        Ok(self.blocked(&snap) || stalled || callerfailed)
     }
 
     fn blocked(&self, snap: &Frame) -> bool {
@@ -179,9 +183,10 @@ impl Runner {
             self.halted.insert((oid, binding));
         }
         self.staled.insert(binding);
-        let item = self.note(seat, binding, obligation, pair);
+        let mut item = self.note(seat, binding, obligation, pair);
         Store::mutate(&self.cfg.home, |s| {
             let _ = s.stale(&self.cfg.formation, seat, binding);
+            item.obligation = pendingob(s, item.obligation);
             s.observe(item)
         })?;
         Ok(())
@@ -204,4 +209,14 @@ impl Runner {
             detail: pair.1,
         }
     }
+}
+
+fn pendingob(store: &Store, obligation: Option<u64>) -> Option<u64> {
+    obligation.filter(|id| {
+        store
+            .ledger
+            .obligations
+            .get(id)
+            .is_some_and(|ob| ob.state == State::Pending)
+    })
 }

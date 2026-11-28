@@ -3,7 +3,7 @@ use super::{Boot, Event, classify};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::Delivery;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::env;
 use std::mem;
 use std::path::Path;
@@ -21,6 +21,8 @@ pub struct Codex {
     pending: Option<u64>,
     buffered: Vec<String>,
     steers: BTreeMap<u64, String>,
+    settled: Option<Event>,
+    ready: VecDeque<Event>,
 }
 
 impl Codex {
@@ -45,13 +47,15 @@ impl Codex {
             pending: None,
             buffered: Vec::new(),
             steers: BTreeMap::new(),
+            settled: None,
+            ready: VecDeque::new(),
         };
         client.handshake(boot)?;
         Ok(client)
     }
 
     pub fn busy(&self) -> bool {
-        self.turn.is_some() || self.pending.is_some()
+        self.turn.is_some() || self.pending.is_some() || !self.steers.is_empty()
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
@@ -67,6 +71,9 @@ impl Codex {
     }
 
     pub fn poll(&mut self) -> Option<Event> {
+        if let Some(ev) = self.ready.pop_front() {
+            return Some(ev);
+        }
         while let Ok(frame) = self.rx.try_recv() {
             if let Some(ev) = self.step(frame) {
                 return Some(ev);
@@ -93,6 +100,8 @@ impl Codex {
             self.pending = None;
             self.buffered.clear();
             self.steers.clear();
+            self.settled = None;
+            self.ready.clear();
             return Event::Unknown("codex closed while turn active".to_owned());
         }
         Event::Closed
@@ -127,29 +136,20 @@ impl Codex {
             &mut self.stdin,
             &json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
         )?;
+        let mut params = json!({
+            "cwd": boot.cwd,
+            "model": boot.model,
+            "approvalPolicy": "never",
+            "sandbox": "danger-full-access",
+            "developerInstructions": boot.primer
+        });
         let opened = match boot.resume {
-            Some(tid) => self.request(
-                "thread/resume",
-                json!({
-                    "threadId": tid,
-                    "cwd": boot.cwd,
-                    "model": boot.model,
-                    "approvalPolicy": "never",
-                    "sandbox": "danger-full-access",
-                    "developerInstructions": boot.primer,
-                    "excludeTurns": true
-                }),
-            )?,
-            None => self.request(
-                "thread/start",
-                json!({
-                    "cwd": boot.cwd,
-                    "model": boot.model,
-                    "approvalPolicy": "never",
-                    "sandbox": "danger-full-access",
-                    "developerInstructions": boot.primer
-                }),
-            )?,
+            Some(tid) => {
+                params["threadId"] = json!(tid);
+                params["excludeTurns"] = json!(true);
+                self.request("thread/resume", params)?
+            }
+            None => self.request("thread/start", params)?,
         };
         let tid = opened
             .pointer("/result/thread/id")
@@ -181,48 +181,55 @@ impl Codex {
             return None;
         }
         self.turn = None;
-        let status = msg
-            .pointer("/params/turn/status")
-            .and_then(Value::as_str)
-            .unwrap_or("completed");
-        if status == "completed" {
-            return self.pending.is_none().then_some(Event::Completed);
+        let st = msg.pointer("/params/turn/status").and_then(Value::as_str);
+        let status = st.unwrap_or("completed");
+        if status != "completed" {
+            let err = msg
+                .pointer("/params/turn/error/message")
+                .and_then(Value::as_str);
+            self.pending = None;
+            self.buffered.clear();
+            self.steers.clear();
+            self.settled = None;
+            return Some(classify(err.unwrap_or(status).to_owned()));
         }
-        let err = msg
-            .pointer("/params/turn/error/message")
-            .and_then(Value::as_str)
-            .unwrap_or(status)
-            .to_owned();
-        Some(classify(err))
+        if self.pending.is_some() || !self.steers.is_empty() {
+            self.settled = Some(Event::Completed);
+            return None;
+        }
+        Some(Event::Completed)
     }
 
     fn reply(&mut self, id: u64, msg: &Value) -> Option<Event> {
         if Some(id) == self.pending {
             self.pending = None;
+            self.settled = None;
             if let Some(err) = msg.get("error") {
                 self.buffered.clear();
                 return Some(classify(err.to_string()));
             }
-            self.turn = msg
-                .pointer("/result/turn/id")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let tid = msg.pointer("/result/turn/id").and_then(Value::as_str);
+            self.turn = tid.map(str::to_owned);
             return self.flush();
         }
-        if let Some(saved) = self.steers.remove(&id) {
-            if msg.get("error").is_some() {
-                if self.pending.is_some() {
-                    self.buffered.push(saved);
-                    return None;
-                }
-                return self
-                    .start(&saved)
-                    .err()
-                    .map(|e| Event::Failed(e.to_string()));
+        let saved = self.steers.remove(&id)?;
+        if msg.get("error").is_some() {
+            self.settled = None;
+            if self.pending.is_some() {
+                self.buffered.push(saved);
+                return None;
             }
-            return Some(Event::Accepted("turn steered".to_owned()));
+            return self
+                .start(&saved)
+                .err()
+                .map(|e| Event::Failed(e.to_string()));
         }
-        None
+        if !self.busy()
+            && let Some(ev) = self.settled.take()
+        {
+            self.ready.push_back(ev);
+        }
+        Some(Event::Accepted("turn steered".to_owned()))
     }
 
     fn flush(&mut self) -> Option<Event> {
@@ -283,7 +290,7 @@ fn spawn(cwd: &Path) -> Outcome<Child> {
     cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    cmd.spawn()
         .map_err(|e| Fault::new(Class::State, format!("spawn codex: {e}")))
 }
