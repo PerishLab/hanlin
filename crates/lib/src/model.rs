@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,6 +33,8 @@ pub struct Snapshot {
     pub model: String,
     pub entry: String,
     pub confirmed: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -67,6 +70,10 @@ pub struct Binding {
 pub struct Seat {
     pub name: String,
     pub role: String,
+    #[serde(default)]
+    pub template: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
     pub current: Option<u64>,
     pub history: Vec<Binding>,
 }

@@ -1,0 +1,185 @@
+mod seat;
+
+use crate::error::{Class, Fault, Outcome};
+use crate::model::{Formation, Lifecycle, Seat, State, Status, Vendor};
+use crate::store::Store;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub struct Assign {
+    pub formation: String,
+    pub seat: String,
+    pub worker: String,
+    pub role: Option<String>,
+    pub template: String,
+    pub pin: Option<(Vendor, String)>,
+    pub entry: String,
+    pub confirmed: Option<String>,
+    pub session: Option<String>,
+    pub cwd: Option<PathBuf>,
+}
+
+pub struct Link {
+    pub formation: String,
+    pub seat: String,
+    pub binding: u64,
+    pub session: String,
+    pub confirmed: Option<String>,
+}
+
+pub struct Profile<'a> {
+    pub formation: &'a str,
+    pub seat: &'a str,
+    pub template: &'a str,
+    pub cwd: &'a Path,
+}
+
+impl Store {
+    pub fn create(
+        &mut self,
+        id: &str,
+        goal: &str,
+        specs: Vec<(String, String)>,
+    ) -> Outcome<Formation> {
+        if id.trim().is_empty() || goal.trim().is_empty() {
+            return Err(Fault::new(Class::Input, "formation id and goal required"));
+        }
+        if self.ledger.formations.contains_key(id) {
+            return Err(Fault::new(
+                Class::Conflict,
+                format!("formation exists: {id}"),
+            ));
+        }
+        let mut seats = BTreeMap::new();
+        for (name, role) in specs {
+            if name.trim().is_empty() || role.trim().is_empty() {
+                return Err(Fault::new(Class::Input, "seat name and role required"));
+            }
+            seats.insert(
+                name.clone(),
+                Seat {
+                    name,
+                    role,
+                    template: None,
+                    cwd: None,
+                    current: None,
+                    history: Vec::new(),
+                },
+            );
+        }
+        let formation = Formation {
+            id: id.to_owned(),
+            goal: goal.to_owned(),
+            status: Status::Open,
+            sequence: 0,
+            seats,
+            caller: None,
+        };
+        self.ledger
+            .formations
+            .insert(id.to_owned(), formation.clone());
+        Ok(formation)
+    }
+
+    pub fn close(&mut self, formation: &str) -> Outcome<Formation> {
+        let open = self
+            .ledger
+            .obligations
+            .values()
+            .any(|ob| ob.formation == formation && unset(&ob.state));
+        if open {
+            return Err(Fault::new(
+                Class::Policy,
+                "unresolved obligations block close",
+            ));
+        }
+        let item = self
+            .ledger
+            .formations
+            .get_mut(formation)
+            .ok_or_else(|| missing("formation", formation))?;
+        item.status = Status::Closed;
+        Ok(item.clone())
+    }
+
+    pub fn ensure(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {
+        if name.trim().is_empty() || role.trim().is_empty() {
+            return Err(Fault::new(Class::Input, "seat name and role required"));
+        }
+        let form = self.open(formation)?;
+        form.seats.entry(name.to_owned()).or_insert_with(|| Seat {
+            name: name.to_owned(),
+            role: role.to_owned(),
+            template: None,
+            cwd: None,
+            current: None,
+            history: Vec::new(),
+        });
+        Ok(())
+    }
+
+    pub fn configure(&mut self, spec: Profile<'_>) -> Outcome<()> {
+        let form = self.open(spec.formation)?;
+        let Some(slot) = form.seats.get_mut(spec.seat) else {
+            return Err(missing("seat", spec.seat));
+        };
+        if let Some(cur) = slot.current
+            && let Some(active) = slot
+                .history
+                .iter()
+                .find(|b| b.id == cur && b.lifecycle == Lifecycle::Active)
+        {
+            let curcwd = slot.cwd.as_deref().or(active.snapshot.cwd.as_deref());
+            let curtpl = slot
+                .template
+                .as_deref()
+                .or(Some(active.snapshot.template.as_str()));
+            if curcwd != Some(spec.cwd) || curtpl != Some(spec.template) {
+                return Err(Fault::new(
+                    Class::Conflict,
+                    format!("active seat {} has conflicting cwd or template", spec.seat),
+                ));
+            }
+            return Ok(());
+        }
+        if slot.current.is_none() {
+            slot.template = Some(spec.template.to_owned());
+            slot.cwd = Some(spec.cwd.to_owned());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn open(&mut self, formation: &str) -> Outcome<&mut Formation> {
+        let form = self
+            .ledger
+            .formations
+            .get_mut(formation)
+            .ok_or_else(|| missing("formation", formation))?;
+        if form.status == Status::Closed {
+            return Err(Fault::new(
+                Class::Policy,
+                format!("formation is closed: {formation}"),
+            ));
+        }
+        Ok(form)
+    }
+
+    pub(crate) fn slot(&mut self, formation: &str, seat: &str) -> Outcome<&mut Seat> {
+        let form = self
+            .ledger
+            .formations
+            .get_mut(formation)
+            .ok_or_else(|| missing("formation", formation))?;
+        form.seats
+            .get_mut(seat)
+            .ok_or_else(|| missing("seat", seat))
+    }
+}
+
+pub(crate) fn missing(kind: &str, name: &str) -> Fault {
+    Fault::new(Class::Missing, format!("unknown {kind}: {name}"))
+}
+
+fn unset(state: &State) -> bool {
+    matches!(state, State::Pending | State::Submitted)
+}

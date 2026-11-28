@@ -1,112 +1,10 @@
+use super::{Assign, Link, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{
-    Activity, Binding, Duty, Formation, Lifecycle, Obligation, Seat, Snapshot, State, Status,
-    Vendor,
-};
+use crate::model::{Activity, Binding, Duty, Lifecycle, Obligation, Seat, Snapshot, State, Vendor};
 use crate::store::Store;
 use crate::template::pick;
-use std::collections::BTreeMap;
-
-pub struct Assign {
-    pub formation: String,
-    pub seat: String,
-    pub worker: String,
-    pub role: Option<String>,
-    pub template: String,
-    pub pin: Option<(Vendor, String)>,
-    pub entry: String,
-    pub confirmed: Option<String>,
-    pub session: Option<String>,
-}
-
-pub struct Link {
-    pub formation: String,
-    pub seat: String,
-    pub binding: u64,
-    pub session: String,
-    pub confirmed: Option<String>,
-}
 
 impl Store {
-    pub fn create(
-        &mut self,
-        id: &str,
-        goal: &str,
-        specs: Vec<(String, String)>,
-    ) -> Outcome<Formation> {
-        if id.trim().is_empty() || goal.trim().is_empty() {
-            return Err(Fault::new(Class::Input, "formation id and goal required"));
-        }
-        if self.ledger.formations.contains_key(id) {
-            return Err(Fault::new(
-                Class::Conflict,
-                format!("formation exists: {id}"),
-            ));
-        }
-        let mut seats = BTreeMap::new();
-        for (name, role) in specs {
-            if name.trim().is_empty() || role.trim().is_empty() {
-                return Err(Fault::new(Class::Input, "seat name and role required"));
-            }
-            seats.insert(
-                name.clone(),
-                Seat {
-                    name,
-                    role,
-                    current: None,
-                    history: Vec::new(),
-                },
-            );
-        }
-        let formation = Formation {
-            id: id.to_owned(),
-            goal: goal.to_owned(),
-            status: Status::Open,
-            sequence: 0,
-            seats,
-            caller: None,
-        };
-        self.ledger
-            .formations
-            .insert(id.to_owned(), formation.clone());
-        Ok(formation)
-    }
-
-    pub fn close(&mut self, formation: &str) -> Outcome<Formation> {
-        let open = self
-            .ledger
-            .obligations
-            .values()
-            .any(|ob| ob.formation == formation && unset(&ob.state));
-        if open {
-            return Err(Fault::new(
-                Class::Policy,
-                "unresolved obligations block close",
-            ));
-        }
-        let item = self
-            .ledger
-            .formations
-            .get_mut(formation)
-            .ok_or_else(|| missing("formation", formation))?;
-        item.status = Status::Closed;
-        Ok(item.clone())
-    }
-
-    pub fn ensure(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {
-        if name.trim().is_empty() || role.trim().is_empty() {
-            return Err(Fault::new(Class::Input, "seat name and role required"));
-        }
-        let form = self.open(formation)?;
-        form.seats.entry(name.to_owned()).or_insert_with(|| Seat {
-            name: name.to_owned(),
-            role: role.to_owned(),
-            current: None,
-            history: Vec::new(),
-        });
-        Ok(())
-    }
-
     pub fn bind(&mut self, req: Assign) -> Outcome<Binding> {
         self.guard(&req.formation, &req.seat, &req.worker)?;
         let avoid = self.contrast(&req.formation, &req.seat);
@@ -182,21 +80,6 @@ impl Store {
         Ok(slot)
     }
 
-    pub(crate) fn open(&mut self, formation: &str) -> Outcome<&mut Formation> {
-        let form = self
-            .ledger
-            .formations
-            .get_mut(formation)
-            .ok_or_else(|| missing("formation", formation))?;
-        if form.status == Status::Closed {
-            return Err(Fault::new(
-                Class::Policy,
-                format!("formation is closed: {formation}"),
-            ));
-        }
-        Ok(form)
-    }
-
     fn guard(&self, formation: &str, seat: &str, worker: &str) -> Outcome<()> {
         for ob in self.ledger.obligations.values() {
             if let Some(target) = pending(ob, formation, seat)
@@ -249,23 +132,9 @@ impl Store {
             model,
             entry: req.entry.clone(),
             confirmed: req.confirmed.clone(),
+            cwd: req.cwd.clone(),
         })
     }
-
-    pub(crate) fn slot(&mut self, formation: &str, seat: &str) -> Outcome<&mut Seat> {
-        let form = self
-            .ledger
-            .formations
-            .get_mut(formation)
-            .ok_or_else(|| missing("formation", formation))?;
-        form.seats
-            .get_mut(seat)
-            .ok_or_else(|| missing("seat", seat))
-    }
-}
-
-fn missing(kind: &str, name: &str) -> Fault {
-    Fault::new(Class::Missing, format!("unknown {kind}: {name}"))
 }
 
 fn entry(slot: &mut Seat, id: u64) -> Outcome<&mut Binding> {
@@ -273,10 +142,6 @@ fn entry(slot: &mut Seat, id: u64) -> Outcome<&mut Binding> {
         .iter_mut()
         .find(|b| b.id == id)
         .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))
-}
-
-fn unset(state: &State) -> bool {
-    matches!(state, State::Pending | State::Submitted)
 }
 
 fn same(existing: &Binding, req: &Assign) -> bool {

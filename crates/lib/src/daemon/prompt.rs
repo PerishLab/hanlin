@@ -9,6 +9,11 @@ pub struct Context<'a> {
     pub binding: u64,
 }
 
+pub struct Origin<'a> {
+    pub seat: &'a str,
+    pub cwd: Option<&'a Path>,
+}
+
 pub fn primer(exe: &Path, home: &Path, formation: &str, seat: &str) -> String {
     format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
@@ -19,10 +24,14 @@ pub fn primer(exe: &Path, home: &Path, formation: &str, seat: &str) -> String {
     )
 }
 
-pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<&str>) -> String {
+pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> String {
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
     let target = ob.artifact.as_deref().unwrap_or("(none)");
-    let owner = origin.unwrap_or("author");
+    let owner = origin.as_ref().map_or("author", |o| o.seat);
+    let cwdline = match (ob.duty, origin.and_then(|o| o.cwd)) {
+        (Duty::Verify, Some(path)) => format!("\n- Target cwd: {}", path.display()),
+        _ => String::new(),
+    };
     let action = match ob.duty {
         Duty::Implement | Duty::Repair | Duty::Decide => format!(
             "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
@@ -36,7 +45,7 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<&str>) -> String
     format!(
         "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
          - Duty: {:?}\n\
-         - Target artifact: {target}\n\
+         - Target artifact: {target}{cwdline}\n\
          - Task: {}\n\n\
          Steps:\n\
          1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack`\n\
