@@ -15,7 +15,7 @@ pub struct Store {
 impl Store {
     pub fn read(home: &Path) -> Outcome<Self> {
         let path = home.join("ledger.json");
-        let ledger = match fs::read_to_string(&path) {
+        let mut ledger = match fs::read_to_string(&path) {
             Ok(raw) => serde_json::from_str(&raw)
                 .map_err(|err| Fault::new(Class::State, format!("decode ledger: {err}")))?,
             Err(err) if err.kind() == ErrorKind::NotFound => Ledger {
@@ -26,6 +26,11 @@ impl Store {
             },
             Err(err) => return Err(Fault::new(Class::State, format!("read ledger: {err}"))),
         };
+        for post in &mut ledger.posts {
+            if post.reference.trim().is_empty() {
+                post.reference = format!("#{}", post.sequence);
+            }
+        }
         Ok(Self { path, ledger })
     }
 

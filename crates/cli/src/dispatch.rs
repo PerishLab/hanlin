@@ -67,6 +67,12 @@ impl Context {
                 reader,
                 ack,
             } => self.inbox(&formation, &reader, ack),
+            Command::Read {
+                formation,
+                sequence,
+            } => self.emit(&Store::query(&self.dir, |s| {
+                s.lookup(&formation, &sequence)
+            })?),
             Command::Obligation { action } => self.work(action),
             Command::Observe {
                 formation,

@@ -1,9 +1,11 @@
+mod read;
 mod reply;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Inbox, Lifecycle, Obligation, Post, State};
+use crate::model::{Duty, Lifecycle, Obligation, Post, State};
 use crate::store::Store;
 
+pub use read::sequence;
 pub use reply::targets;
 
 pub struct Draft {
@@ -74,6 +76,7 @@ impl Store {
             id,
             formation: draft.formation,
             sequence: form.sequence,
+            reference: format!("#{}", form.sequence),
             author: draft.author,
             binding: draft.binding,
             key: draft.key,
@@ -88,46 +91,6 @@ impl Store {
             self.quiesce(&post);
         }
         Ok(post)
-    }
-
-    pub fn inbox(&mut self, formation: &str, reader: &str, ack: bool) -> Outcome<Inbox> {
-        let form = self
-            .ledger
-            .formations
-            .get(formation)
-            .ok_or_else(|| Fault::new(Class::Missing, "unknown formation"))?;
-        let sequence = form.sequence;
-        let tag = format!("{formation}:{reader}");
-        let cursor = self.ledger.cursors.get(&tag).copied().unwrap_or(0);
-        let posts = self
-            .ledger
-            .posts
-            .iter()
-            .filter(|p| p.formation == formation && p.sequence > cursor)
-            .cloned()
-            .collect();
-        let obligations = self
-            .ledger
-            .obligations
-            .values()
-            .filter(|ob| due(ob, formation, reader))
-            .cloned()
-            .collect();
-        let updated = if ack {
-            self.ledger.cursors.insert(tag, sequence);
-            sequence
-        } else {
-            cursor
-        };
-        Ok(Inbox {
-            revision: self.ledger.revision,
-            formation: formation.to_owned(),
-            reader: reader.to_owned(),
-            cursor: updated,
-            sequence,
-            posts,
-            obligations,
-        })
     }
 
     pub fn assign(&mut self, task: Task) -> Outcome<Obligation> {
@@ -289,10 +252,6 @@ impl Store {
         }
         Ok(holder.worker.clone())
     }
-}
-
-fn due(ob: &Obligation, formation: &str, reader: &str) -> bool {
-    ob.formation == formation && ob.seat == reader && ob.state == State::Pending
 }
 
 fn authored(origin: &Obligation, binding: u64, worker: &str) -> bool {

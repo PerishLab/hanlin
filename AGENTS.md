@@ -50,7 +50,8 @@ dependency direction `cli -> lib`) providing:
   idempotent quiescent settlement or abnormal halt wakeups).
 - Formation daemon (`hanlin serve`), one-command delegation
   (`hanlin commission`), reply-required seat wakeup/steer
-  (`hanlin post ... --mention <seat> --reply`), automatic
+  (`hanlin post ... --mention <seat> --reply`), read-only historical post
+  lookup (`hanlin read --formation <ID> --sequence <REF>`), automatic
   `Author -> Verifier -> Repair` promotion,
   native upstream caller wakeups, and zero-token blocking
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
@@ -104,11 +105,14 @@ dependency direction `cli -> lib`) providing:
   Independent verification binds to the specific artifact and its authoring
   worker and binding, refusing self-review across role switches.
 - **Board sequence, reader cursor, obligation and wakeup stay distinct**:
-  Publishing a `Post` advances the formation's latest board sequence without
-  advancing other readers' read cursors or waking idle workers; a reader's
-  cursor advances only when that reader explicitly acknowledges read progress,
-  an active `Obligation` triggers `idle_wake`, a fresh `@seat` mention to a
-  busy worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
+  Publishing a `Post` advances the formation's latest board sequence (exposed
+  consistently as `#<sequence>` via `post.reference`) without advancing other
+  readers' read cursors or waking idle workers; a reader's cursor advances only
+  when that reader explicitly acknowledges read progress, `hanlin read
+  --formation <ID> --sequence <REF>` re-reads any historical post `#<sequence>`
+  purely read-only without mutating cursors, revision or seat activity, an
+  active `Obligation` triggers `idle_wake`, a fresh `@seat` mention to a busy
+  worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
   routes to `busy_append` when running or assigns a `Decide` `Obligation`
   (without triggering `verifier` promotion) to wake an idle seat.
 - **Recorded collaboration fact vs. observed execution (`unknown` freeze)**:

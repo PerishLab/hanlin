@@ -111,6 +111,8 @@ pub struct Post {
     pub id: u64,
     pub formation: String,
     pub sequence: u64,
+    #[serde(default)]
+    pub reference: String,
     pub author: String,
     pub binding: Option<u64>,
     pub key: String,

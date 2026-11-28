@@ -50,6 +50,25 @@ hanlin status --formation <ID> --json
    remaining host gates, and close the formation
    (`hanlin formation close --id <ID>`).
 
+### Citing and re-reading board posts
+
+Every `hanlin post` receipt and `hanlin inbox` item exposes both the formation
+board `sequence` (e.g. `2`) and collaborator `reference` (`"#2"`). Collaborators
+always cite `#<sequence>` (never internal `post.id`). Once `inbox --ack`
+advances a reader cursor, re-read any historical post `#<seq>` strictly
+read-only (without advancing cursors, mutating revision, or waking workers) via
+`hanlin read`:
+
+```bash
+# 1. Post receipt / inbox exposes `"sequence": 2, "reference": "#2"` — cite `#2`
+hanlin post --formation <ID> --author coordinator --key p-2 --body "see #1" --json
+hanlin inbox --formation <ID> --reader coordinator --ack --json
+
+# 2. Re-read an already-acknowledged post read-only (`"#2"` or `2`)
+hanlin read --formation <ID> --sequence "#2" --json
+hanlin read --formation <ID> --sequence 2 --json
+```
+
 ## Routing
 
 - CLI grammar: `hanlin --help`

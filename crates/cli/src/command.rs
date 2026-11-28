@@ -60,6 +60,12 @@ pub enum Command {
         #[arg(long)]
         ack: bool,
     },
+    Read {
+        #[arg(long)]
+        formation: String,
+        #[arg(long, allow_hyphen_values = true)]
+        sequence: String,
+    },
     Obligation {
         #[command(subcommand)]
         action: Work,

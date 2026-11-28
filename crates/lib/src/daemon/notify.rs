@@ -29,8 +29,8 @@ impl Runner {
             };
             let title = format!("Hanlin · {}", self.cfg.formation);
             let body = format!(
-                "Formation `{}` post #{} from `{}`: {}",
-                self.cfg.formation, post.sequence, post.author, post.body
+                "Formation `{}` post {} from `{}`: {}",
+                self.cfg.formation, post.reference, post.author, post.body
             );
             if let Err(err) = deliver(&caller, &title, &body) {
                 eprintln!("caller notify post #{}: {err}", post.sequence);
