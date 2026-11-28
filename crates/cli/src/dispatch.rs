@@ -1,12 +1,12 @@
 use crate::command::{Cli, Command, Preset, Roster, Team, Work};
-use crate::parse::{home, kind, pair, runtime, signal, split};
+use crate::launch::control;
+use crate::parse::{home, kind, pair, render, runtime, signal, split};
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
-use hanlin::error::{Class, Fault, Outcome};
+use hanlin::error::Outcome;
 use hanlin::model::{Candidate, Observation};
 use hanlin::store::Store;
 use hanlin::template::Spec;
-use hanlin::view::wait;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -20,11 +20,11 @@ pub fn execute(cli: Cli) -> Outcome<String> {
     let Some(cmd) = cli.command else {
         return render(&hanlin::name(), pretty);
     };
-    let ctx = Context {
+    Context {
         dir: home(cli.home)?,
         pretty,
-    };
-    ctx.run(cmd)
+    }
+    .run(cmd)
 }
 
 impl Context {
@@ -79,11 +79,7 @@ impl Context {
             Command::Status { formation } => {
                 self.emit(&Store::query(&self.dir, |s| s.inspect(&formation))?)
             }
-            Command::Wait {
-                formation,
-                since,
-                timeout,
-            } => self.emit(&wait(&self.dir, &formation, since, timeout)?),
+            other => control(&self.dir, other, self.pretty),
         }
     }
 
@@ -94,8 +90,9 @@ impl Context {
             })?);
         }
         let dir = &self.dir;
-        let res = Store::query(dir, |_| Store::read(dir)?.inbox(formation, reader, false))?;
-        self.emit(&res)
+        self.emit(&Store::query(dir, |_| {
+            Store::read(dir)?.inbox(formation, reader, false)
+        })?)
     }
 
     fn preset(&self, action: Preset) -> Outcome<String> {
@@ -115,12 +112,13 @@ impl Context {
                         })
                     })
                     .collect();
-                let spec = Spec {
-                    name,
-                    summary,
-                    supply: items?,
-                };
-                self.emit(&Store::mutate(&self.dir, |s| s.define(spec))?)
+                self.emit(&Store::mutate(&self.dir, |s| {
+                    s.define(Spec {
+                        name,
+                        summary,
+                        supply: items?,
+                    })
+                })?)
             }
             Preset::Remove { name } => self.emit(&Store::mutate(&self.dir, |s| s.undefine(&name))?),
             Preset::Health {
@@ -168,10 +166,7 @@ impl Context {
                 confirmed,
                 session,
             } => {
-                let pinned = match pin {
-                    Some(raw) => Some(pair(&raw)?),
-                    None => None,
-                };
+                let pinned = pin.as_deref().map(pair).transpose()?;
                 let req = Assign {
                     formation,
                     seat,
@@ -232,43 +227,33 @@ impl Context {
                 binding,
                 artifact,
                 post,
-            } => {
-                let sub = Submit {
+            } => self.emit(&Store::mutate(&self.dir, |s| {
+                s.submit(Submit {
                     obligation,
                     binding,
                     artifact,
                     post,
-                };
-                self.emit(&Store::mutate(&self.dir, |s| s.submit(sub))?)
-            }
+                })
+            })?),
             Work::Judge {
                 obligation,
                 binding,
                 approved,
                 detail,
                 repair,
-            } => {
-                let rev = Review {
+            } => self.emit(&Store::mutate(&self.dir, |s| {
+                s.judge(Review {
                     obligation,
                     binding,
                     approved,
                     detail,
                     repair,
-                };
-                self.emit(&Store::mutate(&self.dir, |s| s.judge(rev))?)
-            }
+                })
+            })?),
         }
     }
 
     fn emit<T: Serialize>(&self, value: &T) -> Outcome<String> {
         render(value, self.pretty)
-    }
-}
-
-fn render<T: Serialize>(value: &T, pretty: bool) -> Outcome<String> {
-    if pretty {
-        serde_json::to_string_pretty(value).map_err(|e| Fault::new(Class::State, e.to_string()))
-    } else {
-        serde_json::to_string(value).map_err(|e| Fault::new(Class::State, e.to_string()))
     }
 }

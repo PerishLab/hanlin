@@ -1,8 +1,17 @@
 use crate::command::{Kind, Runtime, Signal};
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Delivery, Duty, Vendor};
+use serde::Serialize;
 use std::env;
 use std::path::PathBuf;
+
+pub fn render<T: Serialize>(value: &T, pretty: bool) -> Outcome<String> {
+    if pretty {
+        serde_json::to_string_pretty(value).map_err(|e| Fault::new(Class::State, e.to_string()))
+    } else {
+        serde_json::to_string(value).map_err(|e| Fault::new(Class::State, e.to_string()))
+    }
+}
 
 pub fn home(explicit: Option<PathBuf>) -> Outcome<PathBuf> {
     if let Some(path) = explicit {

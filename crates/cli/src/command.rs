@@ -81,6 +81,34 @@ pub enum Command {
         since: u64,
         #[arg(long, default_value_t = 60)]
         timeout: u64,
+        #[arg(long)]
+        settled: bool,
+    },
+    Serve {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        cwd: PathBuf,
+        #[arg(long)]
+        template: String,
+        #[arg(long, default_value_t = 120)]
+        idle: u64,
+    },
+    Commission {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        goal: String,
+        #[arg(long)]
+        cwd: PathBuf,
+        #[arg(long)]
+        template: String,
+        #[arg(long)]
+        summary: String,
+        #[arg(long)]
+        verify: bool,
+        #[arg(long, default_value_t = 180)]
+        idle: u64,
     },
 }
 

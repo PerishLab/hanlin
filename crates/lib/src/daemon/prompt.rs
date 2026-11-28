@@ -1,0 +1,80 @@
+use crate::model::{Duty, Obligation, Post};
+use std::path::Path;
+
+pub struct Context<'a> {
+    pub exe: &'a Path,
+    pub home: &'a Path,
+    pub formation: &'a str,
+    pub seat: &'a str,
+    pub binding: u64,
+}
+
+pub fn primer(exe: &Path, home: &Path, formation: &str, seat: &str) -> String {
+    format!(
+        "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
+         Never invoke vendor-native swarm or subagent tools.\n\
+         Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).",
+        exe.display(),
+        home.display(),
+    )
+}
+
+pub fn brief(ctx: &Context<'_>, ob: &Obligation) -> String {
+    let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
+    let target = ob.artifact.as_deref().unwrap_or("(none)");
+    let action = match ob.duty {
+        Duty::Implement | Duty::Repair | Duty::Decide => format!(
+            "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
+            ob.id, ctx.binding
+        ),
+        Duty::Verify => format!(
+            "{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"<findings>\" --repair author",
+            ob.id, ctx.binding
+        ),
+    };
+    format!(
+        "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
+         - Duty: {:?}\n\
+         - Target artifact: {target}\n\
+         - Task: {}\n\n\
+         Steps:\n\
+         1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack`\n\
+         2. Complete the work directly in the workspace.\n\
+         3. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
+         4. REQUIRED before ending your turn — settle the obligation:\n\
+            `{action}`\n\
+         (When approving as verifier, omit `--repair author`.)",
+        ob.id,
+        ctx.seat,
+        ctx.binding,
+        ob.duty,
+        ob.summary,
+        ctx.formation,
+        ctx.seat,
+        ctx.formation,
+        ctx.seat,
+        ctx.binding,
+        ob.id,
+    )
+}
+
+pub fn reminder(ctx: &Context<'_>, ob: &Obligation) -> String {
+    let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
+    match ob.duty {
+        Duty::Verify => format!(
+            "Obligation #{} is still pending. Run `{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"...\"` now to settle your review.",
+            ob.id, ob.id, ctx.binding
+        ),
+        _ => format!(
+            "Obligation #{} is still pending. Run `{cli} obligation submit --obligation {} --binding {} --artifact \"...\"` now to record your deliverable.",
+            ob.id, ob.id, ctx.binding
+        ),
+    }
+}
+
+pub fn nudge(post: &Post) -> String {
+    format!(
+        "Live Hanlin board update (#{} from `{}`): {}",
+        post.sequence, post.author, post.body
+    )
+}

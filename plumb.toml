@@ -25,9 +25,9 @@ note = "Hanlin agent skill promise."
 ns = "hanlin"
 
 [[ectropy.grant]]
-paths = ["crates/cli/src/**/*.rs", "crates/*/tests/**/*.rs"]
+paths = ["crates/lib/src/**/*.rs", "crates/cli/src/**/*.rs", "crates/*/tests/**/*.rs"]
 syntax = "environment"
 
 [[ectropy.grant]]
-paths = ["crates/cli/tests/**/*.rs"]
+paths = ["crates/lib/src/**/*.rs", "crates/cli/src/**/*.rs", "crates/*/tests/**/*.rs"]
 syntax = "process"
