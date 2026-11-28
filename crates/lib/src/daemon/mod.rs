@@ -4,14 +4,14 @@ mod work;
 
 use crate::adaptor::Session;
 use crate::error::{Fault, Outcome};
-use crate::model::{Delivery, Observation};
+use crate::model::{Delivery, Obligation, Observation};
 use crate::store::Store;
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
-use step::{failure, promote, provision, snapshot};
+use step::{Frame, failure, promote, provision, snapshot};
 
 pub struct Config {
     pub home: PathBuf,
@@ -34,7 +34,7 @@ struct Worker {
 struct Runner {
     cfg: Config,
     workers: BTreeMap<String, Worker>,
-    halted: BTreeSet<u64>,
+    halted: BTreeSet<(u64, u64)>,
     staled: BTreeSet<u64>,
 }
 
@@ -50,10 +50,10 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
         staled: BTreeSet::new(),
     };
     let res = runner.drive();
+    drop(held);
     for w in runner.workers.values_mut() {
         w.session.shutdown();
     }
-    drop(held);
     res.map(|()| true)
 }
 
@@ -97,8 +97,8 @@ impl Runner {
             return Ok(true);
         }
         for ob in &snap.pending {
-            if !self.halted.contains(&ob.id)
-                && let Some(b) = snap.bindings.get(&ob.seat)
+            if let Some(b) = snap.bindings.get(&ob.seat)
+                && !self.halted.contains(&(ob.id, b.id))
             {
                 self.dispatch(b, ob, snap.latest)?;
             }
@@ -109,9 +109,18 @@ impl Runner {
                 self.push(&seat, post)?;
             }
         }
-        let blocked =
-            !snap.pending.is_empty() && snap.pending.iter().all(|o| self.halted.contains(&o.id));
-        Ok(blocked || (snap.total > 0 && snap.pending.is_empty()))
+        Ok(self.blocked(&snap) || (snap.total > 0 && snap.pending.is_empty()))
+    }
+
+    fn blocked(&self, snap: &Frame) -> bool {
+        !snap.pending.is_empty() && snap.pending.iter().all(|o| self.frozen(snap, o))
+    }
+
+    fn frozen(&self, snap: &Frame, ob: &Obligation) -> bool {
+        let Some(Some(cur)) = snap.currents.get(&ob.seat) else {
+            return false;
+        };
+        self.halted.contains(&(ob.id, *cur))
     }
 
     fn abort(&mut self, seat: &str, binding: u64, info: (Option<u64>, Fault)) -> Outcome<()> {
@@ -130,7 +139,7 @@ impl Runner {
             w.session.shutdown();
         }
         if let Some(oid) = obligation {
-            self.halted.insert(oid);
+            self.halted.insert((oid, binding));
         }
         self.staled.insert(binding);
         let item = self.note(seat, binding, obligation, pair);

@@ -19,6 +19,7 @@ pub struct Request {
     pub cwd: PathBuf,
     pub template: String,
     pub summary: String,
+    pub seat: String,
     pub verify: bool,
     pub idle: u64,
 }
@@ -72,6 +73,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             cwd,
             template,
             summary,
+            seat,
             verify,
             idle,
         } => render(
@@ -81,6 +83,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 cwd,
                 template,
                 summary,
+                seat,
                 verify,
                 idle,
             })?,
@@ -105,20 +108,43 @@ impl Host<'_> {
     }
 
     fn commission(&self, req: Request) -> Outcome<View> {
+        if req.seat == "verifier" {
+            return Err(Fault::new(
+                Class::Policy,
+                "seat verifier is reserved for verification",
+            ));
+        }
         self.preflight(&req.cwd, &req.template)?;
         let exe = binary()?;
         let errlog = self.stderrlog(&req.formation)?;
         let view = Store::mutate(self.home, |s| {
             if !s.ledger.formations.contains_key(&req.formation) {
-                let mut seats = vec![("author".to_owned(), "author".to_owned())];
+                let mut seats = vec![(req.seat.clone(), "author".to_owned())];
                 if req.verify {
                     seats.push(("verifier".to_owned(), "verifier".to_owned()));
                 }
                 s.create(&req.formation, &req.goal, seats)?;
+            } else {
+                let blocked = s
+                    .ledger
+                    .formations
+                    .get(&req.formation)
+                    .and_then(|f| f.seats.get(&req.seat))
+                    .is_some_and(|slot| slot.role == "verifier");
+                if blocked {
+                    return Err(Fault::new(
+                        Class::Policy,
+                        "cannot assign author obligation to verifier seat",
+                    ));
+                }
+                s.ensure(&req.formation, &req.seat, "author")?;
+                if req.verify {
+                    s.ensure(&req.formation, "verifier", "verifier")?;
+                }
             }
             s.assign(Task {
                 formation: req.formation.clone(),
-                seat: "author".to_owned(),
+                seat: req.seat,
                 duty: Duty::Implement,
                 summary: req.summary,
                 post: None,

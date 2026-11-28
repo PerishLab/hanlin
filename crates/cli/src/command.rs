@@ -105,6 +105,8 @@ pub enum Command {
         template: String,
         #[arg(long)]
         summary: String,
+        #[arg(long, default_value = "author")]
+        seat: String,
         #[arg(long)]
         verify: bool,
         #[arg(long, default_value_t = 180)]

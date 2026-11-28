@@ -19,16 +19,17 @@ pub fn primer(exe: &Path, home: &Path, formation: &str, seat: &str) -> String {
     )
 }
 
-pub fn brief(ctx: &Context<'_>, ob: &Obligation) -> String {
+pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<&str>) -> String {
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
     let target = ob.artifact.as_deref().unwrap_or("(none)");
+    let owner = origin.unwrap_or("author");
     let action = match ob.duty {
         Duty::Implement | Duty::Repair | Duty::Decide => format!(
             "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
             ob.id, ctx.binding
         ),
         Duty::Verify => format!(
-            "{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"<findings>\" --repair author",
+            "{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"<findings>\" --repair {owner}",
             ob.id, ctx.binding
         ),
     };
@@ -43,7 +44,7 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation) -> String {
          3. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
          4. REQUIRED before ending your turn — settle the obligation:\n\
             `{action}`\n\
-         (When approving as verifier, omit `--repair author`.)",
+         (When approving as verifier, omit `--repair {owner}`.)",
         ob.id,
         ctx.seat,
         ctx.binding,

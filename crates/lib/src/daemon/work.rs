@@ -4,7 +4,7 @@ use super::{Runner, Worker};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Binding, Delivery, Obligation, Post, State};
+use crate::model::{Binding, Delivery, Duty, Obligation, Post, State};
 use crate::store::Store;
 use std::collections::BTreeSet;
 
@@ -96,11 +96,22 @@ impl Runner {
             return Ok(());
         }
         let seat = ob.seat.as_str();
+        if self.workers.get(seat).is_some_and(|w| w.binding != b.id)
+            && let Some(mut old) = self.workers.remove(seat)
+        {
+            old.session.shutdown();
+        }
         if !self.workers.contains_key(seat)
             && let Err(err) = self.connect(b, seat, latest)
         {
             return self.abort(seat, b.id, (Some(ob.id), err));
         }
+        let origin = match (ob.duty, ob.against) {
+            (Duty::Verify, Some(id)) => Store::query(&self.cfg.home, |s| {
+                Ok(s.ledger.obligations.get(&id).map(|o| o.seat.clone()))
+            })?,
+            _ => None,
+        };
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
@@ -114,7 +125,7 @@ impl Runner {
             seat,
             binding: b.id,
         };
-        match w.session.send(&brief(&ctx, ob)) {
+        match w.session.send(&brief(&ctx, ob, origin.as_deref())) {
             Ok(delivery) => {
                 w.current = Some(ob.id);
                 w.steered = latest;

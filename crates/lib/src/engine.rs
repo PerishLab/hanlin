@@ -91,6 +91,29 @@ impl Store {
         Ok(item.clone())
     }
 
+    pub fn ensure(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {
+        if name.trim().is_empty() || role.trim().is_empty() {
+            return Err(Fault::new(Class::Input, "seat name and role required"));
+        }
+        let form =
+            self.ledger.formations.get_mut(formation).ok_or_else(|| {
+                Fault::new(Class::Missing, format!("unknown formation: {formation}"))
+            })?;
+        if form.status == Status::Closed {
+            return Err(Fault::new(
+                Class::Policy,
+                format!("formation is closed: {formation}"),
+            ));
+        }
+        form.seats.entry(name.to_owned()).or_insert_with(|| Seat {
+            name: name.to_owned(),
+            role: role.to_owned(),
+            current: None,
+            history: Vec::new(),
+        });
+        Ok(())
+    }
+
     pub fn bind(&mut self, req: Assign) -> Outcome<Binding> {
         self.guard(&req.formation, &req.seat, &req.worker)?;
         let avoid = self.contrast(&req.formation, &req.seat);

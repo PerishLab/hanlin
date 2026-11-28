@@ -11,6 +11,7 @@ pub struct Frame {
     pub pending: Vec<Obligation>,
     pub posts: Vec<Post>,
     pub bindings: BTreeMap<String, Binding>,
+    pub currents: BTreeMap<String, Option<u64>>,
     pub total: usize,
     pub latest: u64,
 }
@@ -22,6 +23,13 @@ pub fn promote(store: &mut Store, formation: &str) -> Outcome<()> {
         .get(formation)
         .is_some_and(|f| f.seats.contains_key("verifier"));
     if !verifier {
+        return Ok(());
+    }
+    let waiting =
+        store.ledger.obligations.values().any(|o| {
+            o.formation == formation && o.duty != Duty::Verify && o.state == State::Pending
+        });
+    if waiting {
         return Ok(());
     }
     let ready: Vec<Obligation> = store
@@ -124,7 +132,9 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         .collect();
     let latest = posts.last().map_or(0, |p| p.sequence);
     let mut bindings = BTreeMap::new();
+    let mut currents = BTreeMap::new();
     for (name, seat) in &form.seats {
+        currents.insert(name.clone(), seat.current);
         if let Some(cur) = seat.current
             && let Some(b) = seat.history.iter().find(|x| active(x, cur))
         {
@@ -136,6 +146,7 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         pending,
         posts,
         bindings,
+        currents,
         total,
         latest,
     })
@@ -151,6 +162,7 @@ fn empty() -> Frame {
         pending: Vec::new(),
         posts: Vec::new(),
         bindings: BTreeMap::new(),
+        currents: BTreeMap::new(),
         total: 0,
         latest: 0,
     }
