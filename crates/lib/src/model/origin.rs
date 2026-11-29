@@ -25,4 +25,20 @@ impl Origin {
             session: session.to_owned(),
         })
     }
+
+    pub fn runtime(&self) -> &str {
+        &self.runtime
+    }
+
+    pub fn namespace(&self) -> &str {
+        &self.namespace
+    }
+
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    pub fn valid(&self) -> Outcome<()> {
+        Self::new(&self.runtime, &self.namespace, &self.session).map(|_| ())
+    }
 }

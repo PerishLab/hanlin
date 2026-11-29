@@ -71,6 +71,16 @@ formations, including closed ones, and leaves the ledger untouched.
 hanlin formation list --origin codex workstation-cli <THREAD_ID> --json
 ```
 
+For read-only mount consumers (e.g. Bagua v1), query origin-scoped summary,
+formations, seats, obligations, reviews and `#<seq>` raw posts over stdio via
+`hanlin [--home DIR] mount read` (one UTF-8 JSON request on stdin, one JSON
+response `<= 32` rows and `<= 64 KiB` on stdout, zero ledger writes or wakes):
+
+```bash
+printf '{"version":1,"origin":{"runtime":"codex","namespace":"lab","session":"A"},"page":"root","cursor":null}\n' \
+  | hanlin --home <DIR> mount read
+```
+
 An open formation accepts further commissions with its recorded origin or
 with origin omitted. A different origin returns a conflict. Existing untagged
 formations stay untagged when commissioned from a Codex shell with automatic

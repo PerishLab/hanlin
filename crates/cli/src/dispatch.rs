@@ -1,5 +1,7 @@
-use crate::command::{Cli, Command, Preset, Roster, Team, Work};
+use crate::action::{Mount, Preset, Roster, Team, Work};
+use crate::command::{Cli, Command};
 use crate::launch::control;
+use crate::mount::read;
 use crate::parse::{
     caller, candidates, home, kind, level, origin, pair, policy, render, runtime, signal, split,
 };
@@ -78,6 +80,9 @@ impl Context {
             } => self.emit(&Store::query(&self.dir, |s| {
                 s.lookup(&formation, &sequence)
             })?),
+            Command::Mount { action } => match action {
+                Mount::Read => read(&self.dir),
+            },
             Command::Obligation { action } => self.work(action),
             Command::Observe {
                 formation,

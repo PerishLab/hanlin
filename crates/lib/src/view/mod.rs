@@ -1,3 +1,12 @@
+mod detail;
+mod entry;
+mod format;
+mod hash;
+pub mod mount;
+mod root;
+mod text;
+mod token;
+
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Activity, Delivery, Duty, Formation, Obligation, Observation, Origin, Slot, State, View,

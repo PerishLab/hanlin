@@ -8,6 +8,8 @@ pub mod store;
 pub mod template;
 pub mod view;
 
+pub use view::mount;
+
 pub fn name() -> &'static str {
     "hanlin"
 }
