@@ -126,7 +126,7 @@ impl Agy {
             json!({"sessionId": sid, "modelId": boot.model}),
         )?;
         self.session = sid;
-        self.confirmed = modelid(&setres).or_else(|| modelid(&opened));
+        self.confirmed = modelid(&setres);
         Ok(())
     }
 

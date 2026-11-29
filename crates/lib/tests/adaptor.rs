@@ -1,7 +1,7 @@
 use hanlin::adaptor::{Boot, Event, Session};
 use hanlin::error::Class;
 use hanlin::model::{Policy, Vendor};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -133,7 +133,7 @@ for raw in sys.stdin:
         std::env::set_var("HANLIN_TEST_REC", &rec);
     }
     let mut sa = Session::connect(boot(Vendor::Agy, "m1", Policy::Autonomous)).expect("agy");
-    assert_eq!(sa.identity().1, Some("from-open"));
+    assert_eq!(sa.identity().1, None);
     let arec: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
     assert_eq!(arec["policy"], "autonomous");
     sa.shutdown();
@@ -150,6 +150,55 @@ for raw in sys.stdin:
         std::env::remove_var("HANLIN_MOCK_CODEX");
         std::env::remove_var("HANLIN_TEST_REC");
     }
+}
+
+#[test]
+fn modelconfirmation() {
+    let _guard = lockenv();
+    let dir = tempdir().expect("tempdir");
+    let agy = dir.path().join("agy.py");
+    let src = r#"import json, sys
+with open("case.json") as source: case = json.load(source)
+steps = iter(["initialize", case["open"], "session/set_model", "session/prompt"])
+for raw in sys.stdin:
+    m = json.loads(raw)
+    meth = m["method"]
+    assert meth == next(steps), m
+    params = m["params"]
+    if meth == "initialize":
+        result = {"protocolVersion": 1}
+    elif meth in ("session/new", "session/load"):
+        assert params.get("sessionId") == case["resume"], params
+        result = {"sessionId": "a3", "models": {"currentModelId": "gemini-4-neon-high"}}
+    elif meth == "session/set_model":
+        assert params == {"sessionId": "a3", "modelId": case["model"]}, params
+        result = {} if case["confirmed"] is None else {"modelId": case["confirmed"]}
+    else:
+        assert params == {"sessionId": "a3", "prompt": [{"type": "text", "text": "hi"}]}, params
+        result = {"stopReason": "end_turn"}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
+"#;
+    fs::write(&agy, src).expect("agy");
+    unsafe { std::env::set_var("HANLIN_MOCK_AGY", &agy) };
+    let medium = "gemini-4-neon-medium";
+    let high = "gemini-4-neon-high";
+    for (open, resume) in [("session/new", None), ("session/load", Some("a3"))] {
+        for (model, confirmed) in [(medium, None), (high, None), (medium, Some(medium))] {
+            let case =
+                json!({"open": open, "resume": resume, "model": model, "confirmed": confirmed});
+            fs::write(dir.path().join("case.json"), case.to_string()).expect("case");
+            let mut config = boot(Vendor::Agy, model, Policy::Autonomous);
+            config.cwd = dir.path().to_path_buf();
+            config.resume = resume.map(str::to_owned);
+            let mut session = Session::connect(config).expect("agy");
+            assert_eq!(session.identity(), ("a3", confirmed), "{open} {model}");
+            session.send("hi").expect("send");
+            assert!(matches!(nextevent(&mut session), Event::Completed));
+            assert!(!session.busy());
+            session.shutdown();
+        }
+    }
+    unsafe { std::env::remove_var("HANLIN_MOCK_AGY") };
 }
 
 #[test]
