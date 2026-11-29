@@ -33,10 +33,10 @@ hanlin status --formation <ID> --json
 
 ## Resident domain x tier routing
 
-1. **Domain selects lead harness affinity; fixed tier (`light` | `standard` | `heavy`) selects complexity headroom**:
-   - **`craft`** (`agy` lead -> `codex` verify -> `grok` backup): Bounded multi-file feature delivery, CLI/service control planes, workflow wiring, and UI/frontend work. Use `light` for `<= 3`-file local fixes/config sync, default `standard` for clear multi-module features, and `heavy` for cross-subsystem refactors. Keep reviewer reasoning effort `>=` author effort to avoid multi-round piecemeal rejections.
-   - **`kernel`** (`codex` lead -> `agy` verify -> `grok` backup): Compiler type/borrow fixed points, concurrency/lock invariants, security/auth boundaries, binary ABI/relocation layouts, and standalone deep code audits. Route invariant-dense slices here directly rather than iterating patches in `craft`.
-   - **`scout`** (`grok` lead -> `agy` verify -> `codex` backup): Read-only codebase reconnaissance, AST/line-budget mapping, cross-repo dependency surveys, and build/ops log forensics. Explicitly pass `--tier light` for single-repo scouting; use `standard` for cross-repo tracing and `heavy` for estate-wide root-cause analysis.
+1. **Domain selects the problem type.** Fixed tiers (`light`, `standard`, `heavy`) select complexity headroom. Candidates in each (domain, tier) pool are equally qualified for authoring and verification, and selection rotates through the pool using its round-robin cursor.
+   - **`craft`** covers bounded multi-file feature delivery, CLI/service control planes, workflow wiring, and UI/frontend work. Use `light` for `<= 3`-file local fixes/config sync, default `standard` for clear multi-module features, and `heavy` for cross-subsystem refactors. Keep reviewer reasoning effort `>=` author effort to avoid multi-round piecemeal rejections.
+   - **`kernel`** covers compiler type/borrow fixed points, concurrency/lock invariants, security/auth boundaries, binary ABI/relocation layouts, and standalone deep code audits. Route invariant-dense work directly to this domain.
+   - **`scout`** covers read-only codebase reconnaissance, AST/line-budget mapping, cross-repo dependency surveys, and build/ops log forensics. Explicitly pass `--tier light` for single-repo scouting, `standard` for cross-repo tracing, and `heavy` for estate-wide root-cause analysis.
 2. **Actionable `summary` cards**: When defining steady-state templates with `hanlin template set --summary "..."`, write decision criteria (target problem traits, `light`/`standard`/`heavy` cutoffs, and escalation boundary to sibling domains) rather than generic slogans so cold-start coordinators pick the right cell on the first try.
 
 ## Minimal routine flow
