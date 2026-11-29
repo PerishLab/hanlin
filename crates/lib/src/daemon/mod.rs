@@ -5,13 +5,14 @@ mod work;
 
 use crate::adaptor::Session;
 use crate::error::{Fault, Outcome};
-use crate::model::{Delivery, Obligation, Observation, State, Vendor};
+use crate::model::{Activity, Delivery, Obligation, Observation, State, Vendor};
 use crate::store::Store;
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
+pub use step::fresh;
 use step::{Frame, failure, promote, provision, snapshot};
 
 pub struct Config {
@@ -27,7 +28,7 @@ struct Worker {
     seat: String,
     binding: u64,
     session: Session,
-    current: Option<u64>,
+    inflight: BTreeSet<u64>,
     reminded: BTreeSet<u64>,
     steered: BTreeSet<u64>,
     watermark: u64,
@@ -136,17 +137,19 @@ impl Runner {
         if snap.closed {
             return Ok(true);
         }
+        let snap = if self.recover(&snap)? {
+            Store::query(&self.cfg.home, |s| snapshot(s, &self.cfg.formation))?
+        } else {
+            snap
+        };
         for ob in &snap.pending {
             self.dispatch(&snap, ob)?;
         }
         let seats: Vec<String> = self.workers.keys().cloned().collect();
         for seat in seats {
             for post in &snap.posts {
-                self.push(&seat, post)?;
+                self.push(&seat, post, &snap.pending)?;
             }
-        }
-        if self.rescue(&snap)? {
-            return Ok(false);
         }
         let stalled = !self.staled.is_empty() && snap.pending.is_empty() && self.workers.is_empty();
         let callerfailed = !self.faileddigests.is_empty() || !self.failedposts.is_empty();
@@ -208,6 +211,31 @@ impl Runner {
             delivery: pair.0,
             detail: pair.1,
         }
+    }
+
+    fn recover(&mut self, snap: &Frame) -> Outcome<bool> {
+        let mut tripped = false;
+        for (seat, b) in &snap.bindings {
+            let live = self.workers.get(seat).is_some_and(|w| w.binding == b.id);
+            if !live && (!b.inflight.is_empty() || b.activity == Activity::Running) {
+                let ob = b
+                    .inflight
+                    .iter()
+                    .copied()
+                    .find(|id| snap.pending.iter().any(|p| p.id == *id))
+                    .or_else(|| b.inflight.iter().next().copied());
+                let info = (
+                    ob,
+                    (
+                        Delivery::Unknown,
+                        "daemon restarted while turn in flight".to_owned(),
+                    ),
+                );
+                self.freeze(seat, b.id, info)?;
+                tripped = true;
+            }
+        }
+        Ok(tripped)
     }
 }
 

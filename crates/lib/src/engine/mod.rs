@@ -151,6 +151,32 @@ impl Store {
         Ok(())
     }
 
+    pub fn seed(&mut self, spec: Profile<'_>) -> Outcome<()> {
+        let slot = self.slot(spec.formation, spec.seat)?;
+        if slot.cwd.is_none() {
+            slot.cwd = Some(spec.cwd.to_owned());
+        }
+        if slot.template.is_none() {
+            slot.template = Some(spec.template.to_owned());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn checkopen(&self, formation: &str) -> Outcome<&Formation> {
+        let form = self
+            .ledger
+            .formations
+            .get(formation)
+            .ok_or_else(|| missing("formation", formation))?;
+        if form.status == Status::Closed {
+            return Err(Fault::new(
+                Class::Policy,
+                format!("formation is closed: {formation}"),
+            ));
+        }
+        Ok(form)
+    }
+
     pub(crate) fn open(&mut self, formation: &str) -> Outcome<&mut Formation> {
         let form = self
             .ledger

@@ -141,7 +141,7 @@ impl Host<'_> {
     }
 
     fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
-        if let Some(form) = store.ledger.formations.get(&req.formation) {
+        if let Some(form) = store.ledger().formations.get(&req.formation) {
             let blocked = form
                 .seats
                 .get(&req.seat)
@@ -179,7 +179,7 @@ impl Host<'_> {
             template: &req.template,
             cwd,
         };
-        if !store.ledger.formations.contains_key(&req.formation) {
+        if !store.ledger().formations.contains_key(&req.formation) {
             let mut seats = vec![(req.seat.clone(), "author".to_owned())];
             if req.verify {
                 seats.push(("verifier".to_owned(), "verifier".to_owned()));

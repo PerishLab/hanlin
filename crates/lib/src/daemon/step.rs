@@ -204,10 +204,10 @@ fn empty() -> Frame {
 }
 
 pub fn fresh(post: &Post, seat: &str, watermark: u64, steered: &BTreeSet<u64>) -> bool {
-    if post.author == seat || steered.contains(&post.sequence) {
+    if steered.contains(&post.sequence) {
         return false;
     }
-    if !post.reply && post.sequence <= watermark {
+    if !post.reply && (post.author == seat || post.sequence <= watermark) {
         return false;
     }
     post.mentions.iter().any(|m| m == seat)
@@ -221,5 +221,50 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
         Event::Accepted(_) | Event::Completed | Event::Closed => {
             (Delivery::Failed, err.to_string())
         }
+    }
+}
+
+impl Store {
+    pub(super) fn firstpending(
+        &self,
+        formation: &str,
+        seat: &str,
+        ids: &[u64],
+    ) -> Option<Obligation> {
+        for id in ids {
+            if let Some(ob) = self.ledger.obligations.get(id)
+                && ob.state == State::Pending
+            {
+                return Some(ob.clone());
+            }
+        }
+        let slot = self.ledger.formations.get(formation)?.seats.get(seat)?;
+        let bid = slot.current?;
+        let binding = slot.history.iter().find(|b| b.id == bid)?;
+        for id in &binding.inflight {
+            if let Some(ob) = self.ledger.obligations.get(id)
+                && ob.state == State::Pending
+            {
+                return Some(ob.clone());
+            }
+        }
+        None
+    }
+
+    pub(super) fn origintarget(
+        &self,
+        formation: &str,
+        id: u64,
+    ) -> Option<(String, Option<PathBuf>)> {
+        let ob = self.ledger.obligations.get(&id)?;
+        let seat = self.ledger.formations.get(formation)?.seats.get(&ob.seat)?;
+        let hist = ob
+            .author
+            .and_then(|bid| seat.history.iter().find(|b| b.id == bid));
+        Some((
+            ob.seat.clone(),
+            hist.and_then(|b| b.snapshot.cwd.clone())
+                .or_else(|| seat.cwd.clone()),
+        ))
     }
 }

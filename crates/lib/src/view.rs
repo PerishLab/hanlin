@@ -15,6 +15,12 @@ pub struct Waiter<'a> {
 
 impl Store {
     pub fn observe(&mut self, mut item: Observation) -> Outcome<Observation> {
+        let pending = item.obligation.is_some_and(|oid| {
+            self.ledger
+                .obligations
+                .get(&oid)
+                .is_some_and(|o| o.state == State::Pending)
+        });
         let id = self.allocate();
         let slot = self.slot(&item.formation, &item.seat)?;
         let Some(entry) = slot.history.iter_mut().find(|b| b.id == item.binding) else {
@@ -27,6 +33,15 @@ impl Store {
             Delivery::Limited | Delivery::Auth => Activity::Waiting,
             Delivery::Unknown | Delivery::Failed => Activity::Unknown,
         };
+        match item.delivery {
+            Delivery::Started | Delivery::Queued if pending => {
+                if let Some(oid) = item.obligation {
+                    entry.inflight.insert(oid);
+                }
+            }
+            Delivery::Completed => entry.inflight.clear(),
+            _ => {}
+        }
         item.id = id;
         self.ledger.observations.push(item.clone());
         Ok(item)

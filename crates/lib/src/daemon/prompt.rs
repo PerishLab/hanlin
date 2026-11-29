@@ -112,7 +112,7 @@ pub fn reminder(ctx: &Context<'_>, ob: &Obligation) -> String {
     }
 }
 
-pub fn nudge(ctx: &Context<'_>, post: &Post) -> String {
+pub fn nudge(ctx: &Context<'_>, post: &Post, obligation: Option<u64>) -> String {
     if !post.reply {
         return format!(
             "Live Hanlin board update (#{} from `{}`): {}",
@@ -120,9 +120,16 @@ pub fn nudge(ctx: &Context<'_>, post: &Post) -> String {
         );
     }
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
+    let settle = match obligation {
+        Some(oid) => format!(
+            "\nREQUIRED before ending your turn — settle obligation #{oid}: `{cli} obligation submit --obligation {oid} --binding {} --artifact \"<concise-answer>\"`",
+            ctx.binding
+        ),
+        None => String::new(),
+    };
     format!(
         "Live Hanlin board question (#{} from `{}` requiring a reply): {}\n\
-         Before ending your turn, publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key reply-{}-{} --body \"<answer>\"`",
+         Before ending your turn, publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key reply-{}-{} --body \"<answer>\"`{settle}",
         post.sequence,
         post.author,
         post.body,

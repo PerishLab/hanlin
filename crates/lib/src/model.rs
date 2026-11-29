@@ -63,6 +63,8 @@ pub struct Binding {
     pub session: Option<String>,
     pub lifecycle: Lifecycle,
     pub activity: Activity,
+    #[serde(default)]
+    pub inflight: BTreeSet<u64>,
     pub snapshot: Snapshot,
 }
 

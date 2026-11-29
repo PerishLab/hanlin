@@ -1,141 +1,124 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
-const RECOVER: &str = r#"import json, os, re, subprocess, sys, time
-
-def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-
+const AGY: &str = r#"import json, os, re, subprocess, sys, time
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
-    msg = json.loads(raw)
-    rid = msg.get("id")
-    method = msg.get("method")
-    if method == "initialize":
-        if not os.path.exists("gate.healthy"):
-            send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "init boom"}})
-            continue
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize":
+        if os.path.exists("fail.init"): send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "init boom"}}); continue
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
-    elif method in ("session/new", "session/load"):
-        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-rec-1"}})
-    elif method == "session/set_model":
-        send({"jsonrpc": "2.0", "id": rid, "result": {}})
-    elif method == "session/prompt":
-        text = msg["params"]["prompt"][0]["text"]
-        m = re.search(r"`([^`]+obligation submit[^`]+)`", text)
-        assert m, text
-        time.sleep(0.25)
-        cmd = m.group(1).replace("<concise-result-or-path>", "artifact:recovered")
-        subprocess.run(cmd, shell=True, check=True)
-        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
-"#;
-
-const QUIET: &str = r#"import json, os, re, subprocess, sys, time
-
-def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-
-def touch(name):
-    open(name + ".t", "w").write("ok")
-    os.replace(name + ".t", name)
-
-for raw in sys.stdin:
-    msg = json.loads(raw)
-    rid = msg.get("id")
-    method = msg.get("method")
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
-    elif method in ("session/new", "session/load"):
-        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-quiet-1"}})
-    elif method == "session/set_model":
-        send({"jsonrpc": "2.0", "id": rid, "result": {}})
-    elif method == "session/prompt":
-        text = msg["params"]["prompt"][0]["text"]
-        open("prompts.seen", "a").write(text + "\n---\n")
-        pm = re.search(r"`([^`]+post --formation [^`]+)`", text)
-        if pm and "requiring a reply" in text:
+    elif meth in ("session/new", "session/load"): send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-rec-1"}})
+    elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif meth == "session/prompt":
+        t = m["params"]["prompt"][0]["text"]; open("prompts.log", "a").write("1\n"); open("prompts.seen", "a").write(t + "\n---\n")
+        if os.path.exists("hold.turn"):
+            open("hold.seen", "w").write("1")
+            while os.path.exists("hold.turn"): time.sleep(0.05)
+        pm = re.search(r"`([^`]+post --formation [^`]+)`", t)
+        if pm and "requiring a reply" in t:
             subprocess.run(pm.group(1).replace("<answer>", "pending_ok"), shell=True, check=True)
-            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
-            continue
-        m = re.search(r"`([^`]+obligation submit[^`]+)`", text)
-        assert m, text
-        cmd = m.group(1).replace("<concise-result-or-path>", "artifact:quiet")
-        subprocess.run(cmd, shell=True, check=True)
-        touch("submitted.seen")
-        time.sleep(0.25)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
+        cmd = re.search(r"`([^`]+obligation submit[^`]+)`", t).group(1).replace("<concise-result-or-path>", "artifact:ok")
+        subprocess.run(cmd, shell=True, check=True); open("submitted.seen", "w").write("ok"); time.sleep(0.25)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
-struct Env {
-    dir: TempDir,
-    home: PathBuf,
-    work: PathBuf,
-    agy: PathBuf,
+const PTRACE: &str = r#"import ctypes, os, sys, time
+lc = ctypes.CDLL(None); lc.ptrace.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]; lc.ptrace.restype = ctypes.c_long
+pid = os.fork()
+if pid == 0: lc.ptrace(0, 0, 0, 0); os.execvp(sys.argv[2], sys.argv[2:])
+_, st = os.waitpid(pid, 0); lc.ptrace(0x4200, pid, 0, 1); ent, rc, sig = False, 0, 0
+while True:
+    lc.ptrace(24, pid, 0, sig); _, st = os.waitpid(pid, 0); sig = 0
+    if os.WIFEXITED(st) or os.WIFSIGNALED(st): break
+    if not os.WIFSTOPPED(st): continue
+    s = os.WSTOPSIG(st)
+    if s != 0x85:
+        if s != 5: sig = s
+        continue
+    ent = not ent
+    if not (ent and lc.ptrace(3, pid, 120, 0) in (82, 264, 316)): continue
+    rc += 1
+    if rc < 4: continue
+    p = sys.argv[1]; open(p + ".t", "w").write(str(pid)); os.replace(p + ".t", p); t = time.time()
+    while time.time() - t < 5 and os.waitpid(pid, os.WNOHANG)[0] == 0: time.sleep(0.02)
+    break
+"#;
+
+struct Env(TempDir, PathBuf, PathBuf, PathBuf);
+
+fn s(p: &Path) -> &str {
+    p.to_str().expect("u")
 }
 
 impl Env {
-    fn new(script: &str) -> Self {
-        let dir = tempdir().expect("tempdir");
-        let (home, work) = (dir.path().join("state"), dir.path().join("work"));
-        let agy = dir.path().join("agy.py");
-        fs::create_dir_all(&work).expect("work");
-        fs::write(&agy, script).expect("write agy");
-        Self {
-            dir,
-            home,
-            work,
-            agy,
-        }
-    }
-
-    fn call(&self, args: &[&str]) -> Output {
-        let bin = env!("CARGO_BIN_EXE_hanlin");
-        Command::new(bin)
-            .env("HANLIN_MOCK_AGY", &self.agy)
-            .args(["--home", self.home.to_str().expect("utf8"), "--json"])
-            .args(args)
-            .output()
-            .expect("run hanlin")
-    }
-
-    fn invoke(&self, args: &[&str]) -> Value {
-        let out = self.call(args);
-        assert!(
-            out.status.success(),
-            "stderr: {}",
-            String::from_utf8_lossy(&out.stderr)
+    fn new() -> Self {
+        let d = tempdir().expect("tempdir");
+        let (h, w, a) = (
+            d.path().join("state"),
+            d.path().join("work"),
+            d.path().join("agy.py"),
         );
-        serde_json::from_slice(&out.stdout).expect("json")
+        fs::create_dir_all(&w).expect("work");
+        fs::write(&a, AGY).expect("write agy");
+        Self(d, h, w, a)
     }
 
-    fn spawn(&self, args: &[&str]) -> Child {
+    fn exec(&self, line: &str) -> std::process::Output {
+        let line = line.replace("CWD", s(&self.2));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        c.env("HANLIN_MOCK_AGY", &self.3)
+            .args(["--home", s(&self.1), "--json"])
+            .args(line.split('|'));
+        c.output().expect("run")
+    }
+
+    fn spawnline(&self, line: &str, paused: Option<&Path>) -> Child {
+        let line = line.replace("CWD", s(&self.2));
+        let pt = self.0.path().join("ptrace.py");
+        let mut args = vec!["--home", s(&self.1), "--json"];
+        args.extend(line.split('|'));
         let bin = env!("CARGO_BIN_EXE_hanlin");
-        Command::new(bin)
-            .env("HANLIN_MOCK_AGY", &self.agy)
-            .args(["--home", self.home.to_str().expect("utf8"), "--json"])
-            .args(args)
-            .stdout(std::process::Stdio::null())
+        let prog = if let Some(flag) = paused {
+            fs::write(&pt, PTRACE).expect("write ptrace");
+            args.splice(0..0, ["-u", s(&pt), s(flag), bin]);
+            "python3"
+        } else {
+            bin
+        };
+        let mut c = Command::new(prog);
+        c.env("HANLIN_MOCK_AGY", &self.3).args(&args);
+        c.stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
-            .expect("spawn hanlin")
+            .expect("spawn")
+    }
+
+    fn deny(&self, line: &str, needle: &str) {
+        let out = self.exec(line);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(needle));
     }
 
     fn launch(&self, form: &str, tpl: &str) {
-        self.run(&format!(
-            "template|set|--name|{tpl}|--supply|agy:gemini-4-argon-medium"
-        ));
+        let t = format!("template|set|--name|{tpl}|--supply|agy:gemini-4-argon-medium");
+        self.run(&t);
         self.run(&format!("commission|--formation|{form}|--goal|ship|--cwd|CWD|--template|{tpl}|--summary|work|--idle|1"));
     }
 
     fn run(&self, line: &str) -> Value {
-        let line = line.replace("CWD", self.work.to_str().expect("utf8"));
-        let args: Vec<&str> = line.split('|').collect();
-        self.invoke(&args)
+        let out = self.exec(line);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("json")
     }
 
     fn wait(&self, form: &str) -> Value {
@@ -156,131 +139,158 @@ fn ledger(home: &Path) -> Value {
         .expect("json")
 }
 
+fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
+    v[k].as_array().expect(k)
+}
+
 #[test]
 fn recovery() {
-    let env = Env::new(RECOVER);
+    let env = Env::new();
+    fs::write(env.2.join("fail.init"), "1").expect("fail");
     env.launch("f-rec", "rec");
     let first = env.wait("f-rec");
-    assert_eq!(first["unknowns"].as_array().expect("unknowns").len(), 1);
+    assert_eq!(arr(&first, "unknowns").len(), 1);
     assert_eq!(first["unknowns"][0]["delivery"], "failed");
 
     env.run("seat|revoke|--formation|f-rec|--seat|author");
-    fs::write(env.work.join("gate.healthy"), "go").expect("gate");
-    let cwd = env.work.to_str().expect("utf8");
-    let mut daemon = env.spawn(&[
-        "serve",
-        "--formation",
-        "f-rec",
-        "--cwd",
-        cwd,
-        "--template",
-        "rec",
-        "--idle",
-        "1",
-    ]);
-
+    fs::remove_file(env.2.join("fail.init")).expect("heal");
+    let line = "serve|--formation|f-rec|--cwd|CWD|--template|rec|--idle|1";
+    let mut daemon = env.spawnline(line, None);
     let start = Instant::now();
     let done = env.wait("f-rec");
-    let elapsed = start.elapsed();
-    let status = daemon.wait().expect("wait serve");
-    assert!(status.success());
-    assert!(elapsed >= Duration::from_millis(200));
-    assert!(done["unknowns"].as_array().expect("unknowns").is_empty());
-    assert!(done["waiting"].as_array().expect("waiting").is_empty());
+    assert!(daemon.wait().expect("w").success() && start.elapsed() >= Duration::from_millis(200));
+    assert!(arr(&done, "unknowns").is_empty() && arr(&done, "waiting").is_empty());
     assert_eq!(done["reviews"][0]["state"], "submitted");
     assert_eq!(done["seats"][0]["active"]["activity"], "idle");
-
-    let raw = ledger(&env.home);
-    let obs = raw["observations"].as_array().expect("obs");
-    assert!(obs.iter().any(|o| o["delivery"] == "failed"));
-    assert!(obs.iter().any(|o| o["delivery"] == "completed"));
-    let _ = env.dir.path();
+    let raw = ledger(&env.1);
+    let obs = arr(&raw, "observations");
+    let has = |d: &str| obs.iter().any(|o| o["delivery"] == d);
+    assert!(has("failed") && has("completed"));
 }
 
 #[test]
 fn quiescence() {
-    let env = Env::new(QUIET);
+    let env = Env::new();
     env.launch("f-quiet", "quiet");
-    until(|| env.work.join("submitted.seen").exists());
+    until(|| env.2.join("submitted.seen").exists());
     let start = Instant::now();
     let done = env.wait("f-quiet");
-    let elapsed = start.elapsed();
-    assert!(elapsed >= Duration::from_millis(200));
-    assert!(done["waiting"].as_array().expect("waiting").is_empty());
+    assert!(start.elapsed() >= Duration::from_millis(200));
+    assert!(arr(&done, "waiting").is_empty());
     assert_eq!(done["reviews"][0]["state"], "submitted");
     assert_eq!(done["seats"][0]["active"]["activity"], "idle");
-    let _ = env.dir.path();
 }
 
 #[test]
 fn pendingdispatch() {
-    let env = Env::new(QUIET);
+    let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     env.run("formation|create|--id|f-pend|--goal|pend|--seat|author:author");
     env.run("obligation|assign|--formation|f-pend|--seat|author|--duty|implement|--summary|work");
-    let bad = env.call(&[
-        "post",
-        "--formation",
-        "f-pend",
-        "--author",
-        "coordinator",
-        "--key",
-        "p1",
-        "--body",
-        "q?",
-        "--mention",
-        "author",
-        "--reply",
-    ]);
-    assert!(!bad.status.success() && String::from_utf8_lossy(&bad.stderr).contains("input:"));
-    assert!(
-        ledger(&env.home)["posts"]
-            .as_array()
-            .expect("posts")
-            .is_empty()
-    );
-
-    env.run("post|--formation|f-pend|--author|coordinator|--key|p1|--body|q?|--mention|author|--reply|--cwd|CWD|--template|solo|--idle|5");
+    let p =
+        "post|--formation|f-pend|--author|coordinator|--key|p1|--body|q?|--mention|author|--reply";
+    env.deny(p, "input:");
+    assert!(arr(&ledger(&env.1), "posts").is_empty());
+    env.run(&format!("{p}|--cwd|CWD|--template|solo|--idle|5"));
     let done = env.wait("f-pend");
-    assert!(done["waiting"].as_array().expect("w").is_empty());
+    assert!(arr(&done, "waiting").is_empty());
     assert_eq!(done["reviews"][0]["state"], "submitted");
     let inbox = env.run("inbox|--formation|f-pend|--reader|coordinator|--ack");
+    let got = arr(&inbox, "posts");
     assert!(
-        inbox["posts"]
-            .as_array()
-            .expect("p")
-            .iter()
-            .any(|p| p["author"] == "author" && p["body"] == "pending_ok")
+        got.iter()
+            .any(|x| x["author"] == "author" && x["body"] == "pending_ok")
     );
 }
 
 #[test]
 fn passivecompat() {
-    let env = Env::new(QUIET);
+    let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     env.run("formation|create|--id|f-old|--goal|old|--seat|author:author");
-    env.run(
-        "post|--formation|f-old|--author|coordinator|--key|k1|--body|old passive|--mention|author",
-    );
-    env.run(
-        "post|--formation|f-old|--author|coordinator|--key|k2|--body|future passive|--mention|beta",
-    );
-    let mut raw = ledger(&env.home);
+    for (k, m) in [
+        ("k1", "old passive|--mention|author"),
+        ("k2", "future passive|--mention|beta"),
+    ] {
+        env.run(&format!(
+            "post|--formation|f-old|--author|coordinator|--key|{k}|--body|{m}"
+        ));
+    }
+    let mut raw = ledger(&env.1);
     raw["posts"][0].as_object_mut().expect("o").remove("reply");
-    raw["formations"]["f-old"]["seats"]["author"]
-        .as_object_mut()
-        .expect("s")
-        .remove("delivered");
-    fs::write(
-        env.home.join("ledger.json"),
-        serde_json::to_string(&raw).expect("j"),
-    )
-    .expect("w");
-
+    let s = &mut raw["formations"]["f-old"]["seats"];
+    let a = s["author"].as_object_mut().expect("s");
+    a.remove("delivered");
+    fs::write(env.1.join("ledger.json"), raw.to_string()).expect("w");
     env.run("commission|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|author|--summary|a|--idle|1");
     env.wait("f-old");
     env.run("commission|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|1");
     env.wait("f-old");
-    let seen = fs::read_to_string(env.work.join("prompts.seen")).expect("seen");
+    let seen = fs::read_to_string(env.2.join("prompts.seen")).expect("seen");
     assert!(!seen.contains("old passive") && !seen.contains("future passive"));
+}
+
+fn killserve(mut daemon: Child, paused: Option<&Path>) {
+    if let Some(p) = paused {
+        let pid = fs::read_to_string(p).expect("serve pid");
+        let _ = Command::new("kill").args(["-KILL", pid.trim()]).status();
+    } else {
+        daemon.kill().expect("kill serve");
+    }
+    let _ = daemon.wait();
+}
+
+fn prompts(work: &Path) -> usize {
+    fs::read_to_string(work.join("prompts.log"))
+        .expect("p")
+        .lines()
+        .count()
+}
+
+fn checkcrash(form: &str, holdobs: bool) {
+    let env = Env::new();
+    let f = |t: &str| t.replace("F", form);
+    fs::write(env.2.join("hold.turn"), "1").expect("hold");
+    env.run("template|set|--name|rec|--supply|agy:gemini-4-argon-medium");
+    env.run(&f(
+        "formation|create|--id|F|--goal|crash|--seat|author:author",
+    ));
+    let ob = env.run(&f(
+        "obligation|assign|--formation|F|--seat|author|--duty|implement|--summary|work",
+    ));
+    let obs = env.2.join("obs.paused");
+    let flag = holdobs.then_some(obs.as_path());
+    let s = f("serve|--formation|F|--cwd|CWD|--template|rec|--idle|10");
+    let daemon = env.spawnline(&s, flag);
+    until(|| env.2.join("hold.seen").exists());
+    until(|| {
+        if holdobs {
+            obs.exists()
+        } else {
+            env.run(&f("status|--formation|F"))["seats"][0]["active"]["activity"] == "running"
+        }
+    });
+    if holdobs {
+        let raw = ledger(&env.1);
+        let b = &raw["formations"][form]["seats"]["author"]["history"][0];
+        assert!(arr(&raw, "observations").is_empty() && b["activity"] == "idle");
+        assert_eq!(b["inflight"], serde_json::json!([ob["id"]]));
+    }
+    assert_eq!(prompts(&env.2), 1);
+    killserve(daemon, flag);
+    let wake = f("serve|--formation|F|--cwd|CWD|--template|rec|--idle|1");
+    assert_eq!(env.run(&wake), true);
+    let view = env.wait(form);
+    assert_eq!(prompts(&env.2), 1);
+    assert_eq!(view["seats"][0]["active"]["lifecycle"], "stale");
+    let u = arr(&view, "unknowns");
+    assert_eq!(u.len(), 1);
+    assert!(u[0]["delivery"] == "unknown" && u[0]["seat"] == "author");
+    assert_eq!(u[0]["obligation"], ob["id"]);
+}
+
+#[test]
+fn restartcrash() {
+    checkcrash("f-crash", false);
+    checkcrash("f-pre", true);
 }
