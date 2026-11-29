@@ -68,7 +68,9 @@ dependency direction `cli -> lib`) providing:
   required seats, delegation topology, completion authority, optional
   `distinct` cross-vendor verification enforcement, and optional upstream
   `Caller` callback target (`vendor`, `target`, mention `cursor`, idempotent
-  settlement `digest` and latest callback `error`).
+  settlement `digest` and latest callback `error`). An optional `Origin`
+  identifies the session that commissioned the formation by runtime, instance
+  namespace and native session ID, independently of its callback target.
 - **Seat**: A named responsibility slot within a `Formation` (such as author or
   verifier) that may exist vacant before a worker binds, hold one active
   binding, or await reassignment while preserving pending obligations.
@@ -115,6 +117,10 @@ dependency direction `cli -> lib`) providing:
 - **Three orthogonal state dimensions**: Query worker execution activity,
   pending obligation ownership and artifact review status independently; never
   collapse them into a single `working/waiting/done` label.
+- **Formation origin**. Commission records the optional origin with formation
+  creation and the initial obligation in the same ledger transaction. Multiple
+  formations can share one origin. The stored origin is immutable, and
+  `formation list --origin` matches all three components in a read-only query.
 - **Monotonic seat bindings and independent verification**: Every mutation or
   completion claim checks the active `Binding` identity so delayed requests
   from a replaced worker are refused rather than mutating live seat state.

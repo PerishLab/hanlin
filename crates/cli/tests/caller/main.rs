@@ -5,6 +5,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
+mod origin;
 
 const AGY: &str = r#"import json, os, re, subprocess, sys
 mode = os.environ.get("HANLIN_MOCK_MODE", "normal")

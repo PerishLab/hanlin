@@ -3,7 +3,9 @@ mod guard;
 mod seat;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Formation, Lifecycle, Obligation, Seat, State, Status, Tier, Vendor};
+use crate::model::{
+    Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier, Vendor,
+};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -48,6 +50,16 @@ impl Store {
         goal: &str,
         specs: Vec<(String, String)>,
     ) -> Outcome<Formation> {
+        self.establish(id, goal, specs, None)
+    }
+
+    pub fn establish(
+        &mut self,
+        id: &str,
+        goal: &str,
+        specs: Vec<(String, String)>,
+        origin: Option<Origin>,
+    ) -> Outcome<Formation> {
         if id.trim().is_empty() || goal.trim().is_empty() {
             return Err(Fault::new(Class::Input, "formation id and goal required"));
         }
@@ -83,6 +95,7 @@ impl Store {
             sequence: 0,
             seats,
             caller: None,
+            origin,
             distinct: false,
         };
         self.ledger

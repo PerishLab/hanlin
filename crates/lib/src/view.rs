@@ -1,6 +1,6 @@
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Activity, Delivery, Duty, Formation, Obligation, Observation, Slot, State, View,
+    Activity, Delivery, Duty, Formation, Obligation, Observation, Origin, Slot, State, View,
 };
 use crate::store::Store;
 use std::path::Path;
@@ -16,6 +16,15 @@ pub struct Waiter<'a> {
 }
 
 impl Store {
+    pub fn formations(&self, origin: Option<&Origin>) -> Vec<Formation> {
+        self.ledger
+            .formations
+            .values()
+            .filter(|form| origin.is_none_or(|source| form.origin.as_ref() == Some(source)))
+            .cloned()
+            .collect()
+    }
+
     pub fn observe(&mut self, mut item: Observation) -> Outcome<Observation> {
         let pending = item.obligation.is_some_and(|oid| {
             self.ledger
@@ -108,6 +117,7 @@ impl Store {
             status: form.status,
             sequence: form.sequence,
             caller: form.caller.clone(),
+            origin: form.origin.clone(),
             seats,
             waiting,
             reviews,

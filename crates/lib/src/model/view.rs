@@ -1,4 +1,4 @@
-use super::{Binding, Caller, Obligation, Observation, Post, Status};
+use super::{Binding, Caller, Obligation, Observation, Origin, Post, Status};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -16,6 +16,8 @@ pub struct View {
     pub status: Status,
     pub sequence: u64,
     pub caller: Option<Caller>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     pub seats: Vec<Slot>,
     pub waiting: Vec<Obligation>,
     pub reviews: Vec<Obligation>,

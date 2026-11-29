@@ -2,7 +2,7 @@ use clap::ValueEnum;
 use hanlin::adaptor::caller::{resolve, supported};
 use hanlin::engine::Pin;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Caller, Candidate, Delivery, Duty, Policy, Tier, Vendor};
+use hanlin::model::{Caller, Candidate, Delivery, Duty, Origin, Policy, Tier, Vendor};
 use serde::Serialize;
 use std::env;
 use std::path::PathBuf;
@@ -126,6 +126,23 @@ pub fn caller(spec: &str) -> Outcome<Option<Caller>> {
         supported(item)?;
     }
     Ok(resolved)
+}
+
+pub fn origin(parts: &[String]) -> Outcome<Option<Origin>> {
+    match parts {
+        [] => Ok(None),
+        [runtime, namespace, session] => Origin::new(runtime, namespace, session).map(Some),
+        _ => Err(Fault::new(
+            Class::Input,
+            "--origin requires a runtime, namespace and session",
+        )),
+    }
+}
+
+pub fn codex() -> Option<Origin> {
+    let session = env::var("CODEX_THREAD_ID").ok()?;
+    let namespace = env::var("HANLIN_CODEX_NAMESPACE").ok()?;
+    Origin::new("codex", &namespace, &session).ok()
 }
 
 pub fn runtime(val: Runtime) -> Vendor {

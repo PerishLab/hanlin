@@ -55,6 +55,27 @@ Only the root coordinator delegates. Inside a worker seat, post findings to
 answer with `obligation submit --artifact <ANSWER>` to settle the obligation
 and record its board reply in one step.
 
+### Finding formations by originating session
+
+Pass `--origin <RUNTIME> <NAMESPACE> <SESSION>` to the first `commission` for
+a formation. The three fields identify the origin independently of `--caller`.
+For local Codex shells, set `HANLIN_CODEX_NAMESPACE` to a stable, distinct value
+for each runtime instance. Hanlin combines it with `CODEX_THREAD_ID` when both
+are set. Use an explicit tuple for a remote runtime and `--no-origin` to skip
+automatic recording. A thread ID alone yields an untagged formation.
+
+Use the same tuple after resuming the session. The query returns all matching
+formations, including closed ones, and leaves the ledger untouched.
+
+```bash
+hanlin formation list --origin codex workstation-cli <THREAD_ID> --json
+```
+
+An open formation accepts further commissions with its recorded origin or
+with origin omitted. A different origin returns a conflict. Existing untagged
+formations stay untagged when commissioned from a Codex shell with automatic
+origin enabled. Explicit origin on an existing untagged formation conflicts.
+
 ### Citing and re-reading board posts
 
 Every `hanlin post` receipt and `hanlin inbox` item exposes both the formation board `sequence` (e.g. `2`) and collaborator `reference` (`"#2"`). Collaborators always cite `#<sequence>` (never internal `post.id`). Once `inbox --ack` advances a reader cursor, re-read any historical post `#<seq>` strictly read-only (without advancing cursors, mutating revision, or waking workers) via `hanlin read`:
