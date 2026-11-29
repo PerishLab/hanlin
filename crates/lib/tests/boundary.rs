@@ -2,7 +2,7 @@ use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
 use hanlin::model::{
-    Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, State, Vendor,
+    Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, State, Tier, Vendor,
 };
 use hanlin::store::Store;
 use hanlin::template::Spec;
@@ -13,7 +13,25 @@ fn cand(vendor: Vendor, model: &str) -> Candidate {
     Candidate {
         vendor,
         model: model.to_owned(),
+        effort: None,
         healthy: true,
+    }
+}
+
+fn assign(form: &str, seat: &str, worker: &str, entry: &str) -> Assign {
+    Assign {
+        formation: form.to_owned(),
+        seat: seat.to_owned(),
+        worker: worker.to_owned(),
+        role: None,
+        template: "core".to_owned(),
+        tier: None,
+        pin: None,
+        entry: entry.to_owned(),
+        confirmed: None,
+        session: None,
+        cwd: None,
+        distinct: false,
     }
 }
 
@@ -23,11 +41,12 @@ fn setup(store: &mut Store, form: &str) -> u64 {
             .define(Spec {
                 name: "core".to_owned(),
                 summary: "coding".to_owned(),
+                tier: Tier::Standard,
                 supply: vec![
                     cand(Vendor::Agy, "gemini-4-hydrogen-high"),
                     cand(Vendor::Codex, "gpt-6.2-sol"),
                 ],
-                policy: Policy::Autonomous,
+                policy: Some(Policy::Autonomous),
             })
             .expect("tpl");
     }
@@ -42,19 +61,7 @@ fn setup(store: &mut Store, form: &str) -> u64 {
         )
         .expect("create");
     store
-        .bind(Assign {
-            formation: form.to_owned(),
-            seat: "author".to_owned(),
-            worker: format!("w-{form}"),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: None,
-            cwd: None,
-            distinct: false,
-        })
+        .bind(assign(form, "author", &format!("w-{form}"), "agy-acp"))
         .expect("bind")
         .id
 }
@@ -174,21 +181,7 @@ fn boundaries() {
             artifact: None,
             against: Some(o1.id),
         })?;
-        let bv1 = s
-            .bind(Assign {
-                formation: "f1".to_owned(),
-                seat: "verifier".to_owned(),
-                worker: "v-f1".to_owned(),
-                role: None,
-                template: "core".to_owned(),
-                pin: None,
-                entry: "codex-app".to_owned(),
-                confirmed: None,
-                session: None,
-                cwd: None,
-                distinct: false,
-            })?
-            .id;
+        let bv1 = s.bind(assign("f1", "verifier", "v-f1", "codex-app"))?.id;
         s.judge(Review {
             obligation: v1.id,
             binding: Some(bv1),
@@ -224,19 +217,7 @@ fn boundaries() {
         assert_eq!(erra.class, Class::Policy);
         s.revoke("f1", "author")?;
         let errb = s
-            .bind(Assign {
-                formation: "f1".to_owned(),
-                seat: "author".to_owned(),
-                worker: "w-new".to_owned(),
-                role: None,
-                template: "core".to_owned(),
-                pin: None,
-                entry: "agy-acp".to_owned(),
-                confirmed: None,
-                session: None,
-                cwd: None,
-                distinct: false,
-            })
+            .bind(assign("f1", "author", "w-new", "agy-acp"))
             .expect_err("closed bind");
         assert_eq!(errb.class, Class::Policy);
         let errs = s

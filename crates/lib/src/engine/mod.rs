@@ -2,10 +2,12 @@ mod guard;
 mod seat;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Formation, Lifecycle, Obligation, Seat, State, Status, Vendor};
+use crate::model::{Duty, Formation, Lifecycle, Obligation, Seat, State, Status, Tier, Vendor};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+pub type Pin = (Vendor, String, Option<String>);
 
 pub struct Assign {
     pub formation: String,
@@ -13,7 +15,8 @@ pub struct Assign {
     pub worker: String,
     pub role: Option<String>,
     pub template: String,
-    pub pin: Option<(Vendor, String)>,
+    pub tier: Option<Tier>,
+    pub pin: Option<Pin>,
     pub entry: String,
     pub confirmed: Option<String>,
     pub session: Option<String>,
@@ -33,6 +36,7 @@ pub struct Profile<'a> {
     pub formation: &'a str,
     pub seat: &'a str,
     pub template: &'a str,
+    pub tier: Option<Tier>,
     pub cwd: &'a Path,
 }
 
@@ -63,6 +67,7 @@ impl Store {
                     name,
                     role,
                     template: None,
+                    tier: None,
                     cwd: None,
                     delivered: BTreeSet::new(),
                     current: None,
@@ -123,6 +128,7 @@ impl Store {
             name: name.to_owned(),
             role: role.to_owned(),
             template: None,
+            tier: None,
             cwd: None,
             delivered: BTreeSet::new(),
             current: None,
@@ -147,16 +153,22 @@ impl Store {
                 .template
                 .as_deref()
                 .or(Some(active.snapshot.template.as_str()));
-            if curcwd != Some(spec.cwd) || curtpl != Some(spec.template) {
+            let curtier = slot.tier.unwrap_or(active.snapshot.tier);
+            let badtier = spec.tier.is_some_and(|want| want != curtier);
+            if curcwd != Some(spec.cwd) || curtpl != Some(spec.template) || badtier {
                 return Err(Fault::new(
                     Class::Conflict,
-                    format!("active seat {} has conflicting cwd or template", spec.seat),
+                    format!(
+                        "active seat {} has conflicting cwd, template or tier",
+                        spec.seat
+                    ),
                 ));
             }
             return Ok(());
         }
         if slot.current.is_none() {
             slot.template = Some(spec.template.to_owned());
+            slot.tier = Some(spec.tier.or(slot.tier).unwrap_or(Tier::Standard));
             slot.cwd = Some(spec.cwd.to_owned());
         }
         Ok(())
@@ -169,6 +181,9 @@ impl Store {
         }
         if slot.template.is_none() {
             slot.template = Some(spec.template.to_owned());
+        }
+        if slot.tier.is_none() || (slot.current.is_none() && spec.tier.is_some()) {
+            slot.tier = Some(spec.tier.unwrap_or(Tier::Standard));
         }
         Ok(())
     }

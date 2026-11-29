@@ -1,7 +1,8 @@
 use clap::ValueEnum;
 use hanlin::adaptor::caller::{resolve, supported};
+use hanlin::engine::Pin;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Caller, Delivery, Duty, Policy, Vendor};
+use hanlin::model::{Caller, Candidate, Delivery, Duty, Policy, Tier, Vendor};
 use serde::Serialize;
 use std::env;
 use std::path::PathBuf;
@@ -41,6 +42,14 @@ pub enum Access {
     Inherit,
 }
 
+#[derive(Clone, Copy, Default, ValueEnum)]
+pub enum Level {
+    Light,
+    #[default]
+    Standard,
+    Heavy,
+}
+
 pub fn render<T: Serialize>(value: &T, pretty: bool) -> Outcome<String> {
     if pretty {
         serde_json::to_string_pretty(value).map_err(|e| Fault::new(Class::State, e.to_string()))
@@ -63,7 +72,7 @@ pub fn home(explicit: Option<PathBuf>) -> Outcome<PathBuf> {
     Ok(PathBuf::from(root).join(".local/share/hanlin"))
 }
 
-pub fn pair(raw: &str) -> Outcome<(Vendor, String)> {
+pub fn pair(raw: &str) -> Outcome<Pin> {
     let Some((left, right)) = raw.split_once(':') else {
         return Err(Fault::new(Class::Input, "expected vendor:model"));
     };
@@ -74,10 +83,35 @@ pub fn pair(raw: &str) -> Outcome<(Vendor, String)> {
         "grok" => Vendor::Grok,
         _ => return Err(Fault::new(Class::Input, format!("unknown vendor: {left}"))),
     };
-    if right.trim().is_empty() {
+    let (model, effort) = match right.split_once('@') {
+        Some((m, e)) => (m, Some(effort(e)?)),
+        None => (right, None),
+    };
+    if model.trim().is_empty() {
         return Err(Fault::new(Class::Input, "model must not be empty"));
     }
-    Ok((vendor, right.to_owned()))
+    Ok((vendor, model.to_owned(), effort))
+}
+
+pub fn candidates(supply: &[String]) -> Outcome<Vec<Candidate>> {
+    supply
+        .iter()
+        .map(|s| {
+            pair(s).map(|(vendor, model, effort)| Candidate {
+                vendor,
+                model,
+                effort,
+                healthy: true,
+            })
+        })
+        .collect()
+}
+
+fn effort(raw: &str) -> Outcome<String> {
+    if matches!(raw, "low" | "medium" | "high" | "xhigh") {
+        return Ok(raw.to_owned());
+    }
+    Err(Fault::new(Class::Input, format!("unknown effort: {raw}")))
 }
 
 pub fn split(raw: &str) -> Outcome<(String, String)> {
@@ -130,5 +164,13 @@ pub fn policy(val: Access) -> Policy {
     match val {
         Access::Autonomous => Policy::Autonomous,
         Access::Inherit => Policy::Inherit,
+    }
+}
+
+pub fn level(val: Level) -> Tier {
+    match val {
+        Level::Light => Tier::Light,
+        Level::Standard => Tier::Standard,
+        Level::Heavy => Tier::Heavy,
     }
 }

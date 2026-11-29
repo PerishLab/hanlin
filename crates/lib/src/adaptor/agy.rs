@@ -24,7 +24,7 @@ impl Agy {
             "HANLIN_MOCK_AGY",
             "agy",
             args(boot.policy),
-            (&boot.cwd, boot.policy),
+            (&boot.cwd, boot.policy, boot.effort.as_deref()),
         )?;
         let stdin = child
             .stdin

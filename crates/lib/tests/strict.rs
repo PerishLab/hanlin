@@ -1,7 +1,7 @@
 use hanlin::board::{Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Candidate, Duty, Policy, Vendor};
+use hanlin::model::{Candidate, Duty, Policy, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use tempfile::tempdir;
@@ -10,6 +10,7 @@ fn cand(vendor: Vendor, model: &str, healthy: bool) -> Candidate {
     Candidate {
         vendor,
         model: model.to_owned(),
+        effort: None,
         healthy,
     }
 }
@@ -21,6 +22,7 @@ fn assign(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
         worker: worker.to_owned(),
         role: None,
         template: tpl.to_owned(),
+        tier: None,
         pin: None,
         entry: "resident".to_owned(),
         confirmed: None,
@@ -50,11 +52,12 @@ fn unhealthyreuse() {
             s.define(Spec {
                 name: name.to_owned(),
                 summary: "two".to_owned(),
+                tier: Tier::Standard,
                 supply: vec![
                     cand(Vendor::Agy, "m1", true),
                     cand(Vendor::Codex, "m2", true),
                 ],
-                policy: Policy::Autonomous,
+                policy: Some(Policy::Autonomous),
             })?;
         }
         s.create(

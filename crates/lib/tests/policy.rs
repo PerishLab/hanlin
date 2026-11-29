@@ -1,7 +1,7 @@
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Candidate, Duty, Policy, State, Vendor};
+use hanlin::model::{Candidate, Duty, Policy, State, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use std::fs;
@@ -11,7 +11,18 @@ fn cand(vendor: Vendor, model: &str, healthy: bool) -> Candidate {
     Candidate {
         vendor,
         model: model.to_owned(),
+        effort: None,
         healthy,
+    }
+}
+
+fn spec(name: &str, summary: &str, supply: Vec<Candidate>, policy: Policy) -> Spec {
+    Spec {
+        name: name.to_owned(),
+        summary: summary.to_owned(),
+        tier: Tier::Standard,
+        supply,
+        policy: Some(policy),
     }
 }
 
@@ -22,6 +33,7 @@ fn assign(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
         worker: worker.to_owned(),
         role: None,
         template: tpl.to_owned(),
+        tier: None,
         pin: None,
         entry: "resident".to_owned(),
         confirmed: None,
@@ -52,6 +64,19 @@ fn sub(oid: u64, bid: u64, art: &str) -> Submit {
     }
 }
 
+fn form2(store: &mut Store, id: &str, goal: &str) {
+    store
+        .create(
+            id,
+            goal,
+            vec![
+                ("author".to_owned(), "author".to_owned()),
+                ("verifier".to_owned(), "verifier".to_owned()),
+            ],
+        )
+        .expect("form");
+}
+
 #[test]
 fn legacydefaults() {
     let dir = tempdir().expect("tempdir");
@@ -74,12 +99,12 @@ fn legacydefaults() {
 fn closableanddecide() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "solo".to_owned(),
-            summary: "s".to_owned(),
-            supply: vec![cand(Vendor::Agy, "m1", true)],
-            policy: Policy::Autonomous,
-        })?;
+        s.define(spec(
+            "solo",
+            "s",
+            vec![cand(Vendor::Agy, "m1", true)],
+            Policy::Autonomous,
+        ))?;
         s.create(
             "f1",
             "goal",
@@ -130,33 +155,34 @@ fn closableanddecide() {
     .expect("closable");
 }
 
+fn pools(store: &mut Store, dualpolicy: Policy) {
+    store
+        .define(spec(
+            "mono",
+            "one",
+            vec![cand(Vendor::Agy, "m1", true)],
+            Policy::Autonomous,
+        ))
+        .expect("mono");
+    store
+        .define(spec(
+            "dual",
+            "two",
+            vec![
+                cand(Vendor::Agy, "m1", true),
+                cand(Vendor::Codex, "m2", true),
+            ],
+            dualpolicy,
+        ))
+        .expect("dual");
+}
+
 #[test]
 fn distinctsupply() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "mono".to_owned(),
-            summary: "one".to_owned(),
-            supply: vec![cand(Vendor::Agy, "m1", true)],
-            policy: Policy::Autonomous,
-        })?;
-        s.define(Spec {
-            name: "dual".to_owned(),
-            summary: "two".to_owned(),
-            supply: vec![
-                cand(Vendor::Agy, "m1", true),
-                cand(Vendor::Codex, "m2", true),
-            ],
-            policy: Policy::Inherit,
-        })?;
-        s.create(
-            "f1",
-            "d",
-            vec![
-                ("author".to_owned(), "author".to_owned()),
-                ("verifier".to_owned(), "verifier".to_owned()),
-            ],
-        )?;
+        pools(s, Policy::Inherit);
+        form2(s, "f1", "d");
         let ab = s.bind(assign("f1", "author", "w1", "mono"))?;
         let ob = s.assign(task("f1", "author", Duty::Implement, None))?;
         s.submit(sub(ob.id, ab.id, "a"))?;
@@ -185,21 +211,7 @@ fn distinctsupply() {
 fn strictregressions() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "mono".to_owned(),
-            summary: "one".to_owned(),
-            supply: vec![cand(Vendor::Agy, "m1", true)],
-            policy: Policy::Autonomous,
-        })?;
-        s.define(Spec {
-            name: "dual".to_owned(),
-            summary: "two".to_owned(),
-            supply: vec![
-                cand(Vendor::Agy, "m1", true),
-                cand(Vendor::Codex, "m2", true),
-            ],
-            policy: Policy::Autonomous,
-        })?;
+        pools(s, Policy::Autonomous);
         s.create(
             "f1",
             "strict",
@@ -210,7 +222,7 @@ fn strictregressions() {
             ],
         )?;
         let mut badpin = assign("f1", "verifier", "w0", "mono");
-        badpin.pin = Some((Vendor::Codex, "m2".to_owned()));
+        badpin.pin = Some((Vendor::Codex, "m2".to_owned(), None));
         badpin.distinct = true;
         assert_eq!(
             s.bind(badpin).expect_err("out of tpl pin").class,
@@ -244,27 +256,20 @@ fn strictregressions() {
         let dv2 = s.bind(assign("f1", "verifier", "w5", "dual"))?;
         assert_eq!(dv2.snapshot.vendor, Vendor::Codex);
         let mut bc = assign("f1", "beta", "w6", "dual");
-        bc.pin = Some((Vendor::Codex, "m2".to_owned()));
+        bc.pin = Some((Vendor::Codex, "m2".to_owned(), None));
         assert_eq!(
             s.bind(bc).expect_err("beta matches verifier").class,
             Class::Policy
         );
 
-        s.create(
-            "f2",
-            "reuse",
-            vec![
-                ("author".to_owned(), "author".to_owned()),
-                ("verifier".to_owned(), "verifier".to_owned()),
-            ],
-        )?;
+        form2(s, "f2", "reuse");
         let mut ap = assign("f2", "author", "wa", "dual");
-        ap.pin = Some((Vendor::Codex, "m2".to_owned()));
+        ap.pin = Some((Vendor::Codex, "m2".to_owned(), None));
         let ba = s.bind(ap)?;
         let ob = s.assign(task("f2", "author", Duty::Implement, None))?;
         s.submit(sub(ob.id, ba.id, "art"))?;
         let mut vp = assign("f2", "verifier", "wv", "dual");
-        vp.pin = Some((Vendor::Codex, "m2".to_owned()));
+        vp.pin = Some((Vendor::Codex, "m2".to_owned(), None));
         let bv = s.bind(vp)?;
         let vo = s.assign(task("f2", "verifier", Duty::Verify, Some(ob.id)))?;
         s.setdistinct("f2", true)?;

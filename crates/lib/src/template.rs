@@ -1,12 +1,14 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Policy, Template, Vendor};
+use crate::model::{Candidate, Policy, Template, Tier, Vendor};
 use crate::store::Store;
+use std::collections::BTreeMap;
 
 pub struct Spec {
     pub name: String,
     pub summary: String,
+    pub tier: Tier,
     pub supply: Vec<Candidate>,
-    pub policy: Policy,
+    pub policy: Option<Policy>,
 }
 
 impl Store {
@@ -17,18 +19,35 @@ impl Store {
                 "template name and supply required",
             ));
         }
-        let cursor = self
-            .ledger
-            .templates
-            .get(&spec.name)
-            .map_or(0, |old| old.cursor % spec.supply.len());
-        let item = Template {
-            name: spec.name.clone(),
-            summary: spec.summary,
-            supply: spec.supply,
-            cursor,
-            policy: spec.policy,
+        let mut item = match self.ledger.templates.get(&spec.name).cloned() {
+            Some(mut old) => {
+                if !spec.summary.trim().is_empty() {
+                    old.summary = spec.summary;
+                }
+                if let Some(mode) = spec.policy {
+                    old.policy = mode;
+                }
+                migrate(&mut old);
+                old
+            }
+            None => Template {
+                name: spec.name.clone(),
+                summary: spec.summary,
+                supply: Vec::new(),
+                cursor: 0,
+                tiers: BTreeMap::new(),
+                cursors: BTreeMap::new(),
+                policy: spec.policy.unwrap_or(Policy::Autonomous),
+            },
         };
+        let prev = cursorof(&item, spec.tier);
+        let cursor = prev % spec.supply.len();
+        item.tiers.insert(spec.tier, spec.supply.clone());
+        item.cursors.insert(spec.tier, cursor);
+        if spec.tier == Tier::Standard {
+            item.supply = spec.supply;
+            item.cursor = cursor;
+        }
         self.ledger.templates.insert(spec.name, item.clone());
         Ok(item)
     }
@@ -52,6 +71,14 @@ impl Store {
                 matched = true;
             }
         }
+        for list in item.tiers.values_mut() {
+            for cand in list {
+                if cand.vendor == vendor {
+                    cand.healthy = healthy;
+                    matched = true;
+                }
+            }
+        }
         if !matched {
             return Err(Fault::new(Class::Missing, "vendor not present in template"));
         }
@@ -59,30 +86,34 @@ impl Store {
     }
 }
 
+pub(crate) type Choice = (Vendor, String, Option<String>);
+
 pub(crate) fn pick(
     tpl: &mut Template,
+    tier: Tier,
     avoid: &[Vendor],
     distinct: bool,
-) -> Outcome<(Vendor, String)> {
-    let sets: Vec<&[Vendor]> = if distinct && !avoid.is_empty() {
-        vec![avoid]
-    } else if avoid.len() > 1 {
-        vec![avoid, &avoid[..1], &[]]
-    } else if !avoid.is_empty() {
-        vec![avoid, &[]]
-    } else {
-        vec![&[]]
-    };
-    let total = tpl.supply.len();
-    for blocked in sets {
-        for offset in 0..total {
-            let idx = (tpl.cursor + offset) % total;
-            let cand = &tpl.supply[idx];
-            if !cand.healthy || blocked.contains(&cand.vendor) {
-                continue;
+) -> Outcome<Choice> {
+    let total = tpl.pool(tier).len();
+    if total == 0 {
+        return Err(Fault::new(
+            Class::Policy,
+            format!(
+                "tier {} not configured in template: {}",
+                tier.tag(),
+                tpl.name
+            ),
+        ));
+    }
+    let start = cursorof(tpl, tier) % total;
+    for blocked in rules(avoid, distinct) {
+        if let Some((idx, chosen)) = scan(tpl.pool(tier), start, blocked) {
+            let next = (idx + 1) % total;
+            tpl.cursors.insert(tier, next);
+            if tier == Tier::Standard {
+                tpl.cursor = next;
             }
-            tpl.cursor = (idx + 1) % total;
-            return Ok((cand.vendor, cand.model.clone()));
+            return Ok(chosen);
         }
     }
     let msg = if distinct && !avoid.is_empty() {
@@ -94,4 +125,47 @@ pub(crate) fn pick(
         "no healthy candidate in template".to_owned()
     };
     Err(Fault::new(Class::Policy, msg))
+}
+
+fn migrate(old: &mut Template) {
+    if !old.supply.is_empty() && !old.tiers.contains_key(&Tier::Standard) {
+        old.tiers.insert(Tier::Standard, old.supply.clone());
+        old.cursors.insert(Tier::Standard, old.cursor);
+    }
+}
+
+fn cursorof(tpl: &Template, tier: Tier) -> usize {
+    if let Some(pos) = tpl.cursors.get(&tier).copied() {
+        return pos;
+    }
+    if tier == Tier::Standard {
+        return tpl.cursor;
+    }
+    0
+}
+
+fn rules(avoid: &[Vendor], distinct: bool) -> Vec<&[Vendor]> {
+    if distinct && !avoid.is_empty() {
+        return vec![avoid];
+    }
+    if avoid.len() > 1 {
+        return vec![avoid, &avoid[..1], &[]];
+    }
+    if !avoid.is_empty() {
+        return vec![avoid, &[]];
+    }
+    vec![&[]]
+}
+
+fn scan(pool: &[Candidate], start: usize, blocked: &[Vendor]) -> Option<(usize, Choice)> {
+    let total = pool.len();
+    for offset in 0..total {
+        let idx = (start + offset) % total;
+        let cand = &pool[idx];
+        if !cand.healthy || blocked.contains(&cand.vendor) {
+            continue;
+        }
+        return Some((idx, (cand.vendor, cand.model.clone(), cand.effort.clone())));
+    }
+    None
 }

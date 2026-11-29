@@ -1,7 +1,9 @@
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Activity, Candidate, Delivery, Duty, Observation, Policy, State, Vendor};
+use hanlin::model::{
+    Activity, Candidate, Delivery, Duty, Observation, Policy, State, Tier, Vendor,
+};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use hanlin::view::{Waiter, block};
@@ -13,7 +15,35 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
     Candidate {
         vendor,
         model: model.to_owned(),
+        effort: None,
         healthy: true,
+    }
+}
+
+fn corespec() -> Spec {
+    Spec {
+        name: "core".to_owned(),
+        summary: "coding".to_owned(),
+        tier: Tier::Standard,
+        supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+        policy: Some(Policy::Autonomous),
+    }
+}
+
+fn assign(form: &str) -> Assign {
+    Assign {
+        formation: form.to_owned(),
+        seat: "author".to_owned(),
+        worker: "w1".to_owned(),
+        role: None,
+        template: "core".to_owned(),
+        tier: None,
+        pin: None,
+        entry: "agy-acp".to_owned(),
+        confirmed: None,
+        session: None,
+        cwd: None,
+        distinct: false,
     }
 }
 
@@ -21,30 +51,13 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
 fn unknowns() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "core".to_owned(),
-            summary: "coding".to_owned(),
-            supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
-            policy: Policy::Autonomous,
-        })?;
+        s.define(corespec())?;
         s.create(
             "f1",
             "unknown separation",
             vec![("author".to_owned(), "author".to_owned())],
         )?;
-        let b1 = s.bind(Assign {
-            formation: "f1".to_owned(),
-            seat: "author".to_owned(),
-            worker: "w1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: None,
-            cwd: None,
-            distinct: false,
-        })?;
+        let b1 = s.bind(assign("f1"))?;
         let ob = s.assign(Task {
             formation: "f1".to_owned(),
             seat: "author".to_owned(),
@@ -96,30 +109,13 @@ fn since() {
     let dir = tempdir().expect("tempdir");
     let home = dir.path().to_path_buf();
     let rev = Store::mutate(&home, |s| {
-        s.define(Spec {
-            name: "core".to_owned(),
-            summary: "coding".to_owned(),
-            supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
-            policy: Policy::Autonomous,
-        })?;
+        s.define(corespec())?;
         s.create(
             "f2",
             "since barrier",
             vec![("author".to_owned(), "author".to_owned())],
         )?;
-        let b1 = s.bind(Assign {
-            formation: "f2".to_owned(),
-            seat: "author".to_owned(),
-            worker: "w1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: None,
-            cwd: None,
-            distinct: false,
-        })?;
+        let b1 = s.bind(assign("f2"))?;
         let ob = s.assign(Task {
             formation: "f2".to_owned(),
             seat: "author".to_owned(),
@@ -199,30 +195,13 @@ fn quiesce() {
     let dir = tempdir().expect("tempdir");
     let home = dir.path().to_path_buf();
     let bid = Store::mutate(&home, |s| {
-        s.define(Spec {
-            name: "core".to_owned(),
-            summary: "coding".to_owned(),
-            supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
-            policy: Policy::Autonomous,
-        })?;
+        s.define(corespec())?;
         s.create(
             "f4",
             "quiesce",
             vec![("author".to_owned(), "author".to_owned())],
         )?;
-        let b1 = s.bind(Assign {
-            formation: "f4".to_owned(),
-            seat: "author".to_owned(),
-            worker: "w1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: None,
-            cwd: None,
-            distinct: false,
-        })?;
+        let b1 = s.bind(assign("f4"))?;
         let ob = s.assign(Task {
             formation: "f4".to_owned(),
             seat: "author".to_owned(),

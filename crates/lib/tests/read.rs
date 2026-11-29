@@ -3,7 +3,7 @@ use hanlin::daemon::fresh;
 use hanlin::daemon::prompt::{Context, brief, nudge, primer};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Candidate, Duty, Policy, Post, Vendor};
+use hanlin::model::{Candidate, Duty, Policy, Post, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use std::collections::BTreeSet;
@@ -14,7 +14,25 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
     Candidate {
         vendor,
         model: model.to_owned(),
+        effort: None,
         healthy: true,
+    }
+}
+
+fn assign(form: &str, worker: &str) -> Assign {
+    Assign {
+        formation: form.to_owned(),
+        seat: "author".to_owned(),
+        worker: worker.to_owned(),
+        role: None,
+        template: "core".to_owned(),
+        tier: None,
+        pin: None,
+        entry: "agy-acp".to_owned(),
+        confirmed: None,
+        session: None,
+        cwd: None,
+        distinct: false,
     }
 }
 
@@ -78,8 +96,9 @@ fn lookup() {
         s.define(Spec {
             name: "core".to_owned(),
             summary: "coding".to_owned(),
+            tier: Tier::Standard,
             supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
-            policy: Policy::Autonomous,
+            policy: Some(Policy::Autonomous),
         })?;
         s.create(
             "f1",
@@ -94,32 +113,8 @@ fn lookup() {
             "secondary",
             vec![("author".to_owned(), "author".to_owned())],
         )?;
-        let b1 = s.bind(Assign {
-            formation: "f1".to_owned(),
-            seat: "author".to_owned(),
-            worker: "w1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: None,
-            cwd: None,
-            distinct: false,
-        })?;
-        let b2 = s.bind(Assign {
-            formation: "f2".to_owned(),
-            seat: "author".to_owned(),
-            worker: "w2".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: None,
-            cwd: None,
-            distinct: false,
-        })?;
+        let b1 = s.bind(assign("f1", "w1"))?;
+        let b2 = s.bind(assign("f2", "w2"))?;
         for idx in 0..8 {
             s.allocate();
             let _ = idx;

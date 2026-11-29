@@ -1,5 +1,5 @@
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Duty, State, Vendor};
+use hanlin::model::{Candidate, Duty, Snapshot, State, Tier, Vendor};
 use hanlin::store::Store;
 use std::collections::BTreeSet;
 use std::env;
@@ -13,6 +13,7 @@ pub struct Boot {
     pub formation: String,
     pub cwd: PathBuf,
     pub template: String,
+    pub tier: Tier,
     pub idle: u64,
 }
 
@@ -50,13 +51,20 @@ pub fn validcwd(cwd: &Path) -> Outcome<()> {
     Ok(())
 }
 
-pub fn validtpl(store: &Store, template: &str) -> Outcome<()> {
+pub fn validtpl(store: &Store, template: &str, tier: Tier) -> Outcome<()> {
     let tpl = store
         .ledger()
         .templates
         .get(template)
         .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {template}")))?;
-    if !tpl.supply.iter().any(|c| c.healthy) {
+    let pool = tpl.pool(tier);
+    if pool.is_empty() {
+        return Err(Fault::new(
+            Class::Policy,
+            format!("tier {} not configured in template: {template}", tier.tag()),
+        ));
+    }
+    if !pool.iter().any(|c| c.healthy) {
         return Err(Fault::new(
             Class::Policy,
             format!("no healthy candidate in template: {template}"),
@@ -65,14 +73,49 @@ pub fn validtpl(store: &Store, template: &str) -> Outcome<()> {
     Ok(())
 }
 
-pub fn validdistinct(store: &Store, formation: &str, template: &str) -> Outcome<()> {
+pub fn validserve(
+    store: &Store,
+    formation: &str,
+    template: &str,
+    explicit: Option<Tier>,
+) -> Outcome<()> {
+    if let Some(t) = explicit {
+        return validtpl(store, template, t);
+    }
     let tpl = store
         .ledger()
         .templates
         .get(template)
         .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {template}")))?;
-    let vendors: BTreeSet<Vendor> = tpl
-        .supply
+    if tpl.pool(Tier::Standard).iter().any(|c| c.healthy) {
+        return Ok(());
+    }
+    if let Some(form) = store.ledger().formations.get(formation)
+        && form
+            .seats
+            .values()
+            .filter_map(|s| s.tier)
+            .any(|t| tpl.pool(t).iter().any(|c| c.healthy))
+    {
+        return Ok(());
+    }
+    validtpl(store, template, Tier::Standard)
+}
+
+pub fn validdistinct(store: &Store, formation: &str, template: &str, tier: Tier) -> Outcome<()> {
+    let tpl = store
+        .ledger()
+        .templates
+        .get(template)
+        .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {template}")))?;
+    let pool = tpl.pool(tier);
+    if pool.is_empty() {
+        return Err(Fault::new(
+            Class::Policy,
+            format!("tier {} not configured in template: {template}", tier.tag()),
+        ));
+    }
+    let vendors: BTreeSet<Vendor> = pool
         .iter()
         .filter(|c| c.healthy)
         .map(|c| c.vendor)
@@ -97,11 +140,7 @@ pub fn validdistinct(store: &Store, formation: &str, template: &str) -> Outcome<
         .ledger()
         .templates
         .get(&snap.template)
-        .is_some_and(|t| {
-            t.supply
-                .iter()
-                .any(|c| c.healthy && c.vendor == snap.vendor && c.model == snap.model)
-        });
+        .is_some_and(|t| t.pool(snap.tier).iter().any(|c| samecand(c, snap)));
     if !healthy {
         return Err(Fault::new(
             Class::Policy,
@@ -111,11 +150,7 @@ pub fn validdistinct(store: &Store, formation: &str, template: &str) -> Outcome<
             ),
         ));
     }
-    if !tpl
-        .supply
-        .iter()
-        .any(|c| c.healthy && c.vendor != snap.vendor)
-    {
+    if !pool.iter().any(|c| c.healthy && c.vendor != snap.vendor) {
         return Err(Fault::new(
             Class::Policy,
             format!("no distinct-vendor healthy candidate in template: {template}"),
@@ -152,6 +187,13 @@ pub fn validdistinct(store: &Store, formation: &str, template: &str) -> Outcome<
     Ok(())
 }
 
+fn samecand(cand: &Candidate, snap: &Snapshot) -> bool {
+    if !cand.healthy || cand.vendor != snap.vendor {
+        return false;
+    }
+    cand.model == snap.model && cand.effort == snap.effort
+}
+
 pub fn binary() -> Outcome<PathBuf> {
     env::current_exe().map_err(|e| Fault::new(Class::State, format!("current_exe: {e}")))
 }
@@ -178,6 +220,8 @@ pub fn spawnserve(home: &Path, boot: &Boot, exe: &Path, log: Stdio) -> Outcome<(
         .args([
             "--template",
             &boot.template,
+            "--tier",
+            boot.tier.tag(),
             "--idle",
             &boot.idle.to_string(),
         ])

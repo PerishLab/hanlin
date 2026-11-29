@@ -19,10 +19,31 @@ pub enum Policy {
     Inherit,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tier {
+    Light,
+    #[default]
+    Standard,
+    Heavy,
+}
+
+impl Tier {
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Standard => "standard",
+            Self::Heavy => "heavy",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     pub vendor: Vendor,
     pub model: String,
+    #[serde(default)]
+    pub effort: Option<String>,
     pub healthy: bool,
 }
 
@@ -33,14 +54,34 @@ pub struct Template {
     pub supply: Vec<Candidate>,
     pub cursor: usize,
     #[serde(default)]
+    pub tiers: BTreeMap<Tier, Vec<Candidate>>,
+    #[serde(default)]
+    pub cursors: BTreeMap<Tier, usize>,
+    #[serde(default)]
     pub policy: Policy,
+}
+
+impl Template {
+    pub fn pool(&self, tier: Tier) -> &[Candidate] {
+        if let Some(list) = self.tiers.get(&tier) {
+            return list;
+        }
+        if tier == Tier::Standard && !self.supply.is_empty() {
+            return &self.supply;
+        }
+        &[]
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub template: String,
+    #[serde(default)]
+    pub tier: Tier,
     pub vendor: Vendor,
     pub model: String,
+    #[serde(default)]
+    pub effort: Option<String>,
     pub entry: String,
     pub confirmed: Option<String>,
     #[serde(default)]
@@ -86,6 +127,8 @@ pub struct Seat {
     pub role: String,
     #[serde(default)]
     pub template: Option<String>,
+    #[serde(default)]
+    pub tier: Option<Tier>,
     #[serde(default)]
     pub cwd: Option<PathBuf>,
     #[serde(default)]

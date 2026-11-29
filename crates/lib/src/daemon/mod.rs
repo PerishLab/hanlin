@@ -5,7 +5,7 @@ mod work;
 
 use crate::adaptor::Session;
 use crate::error::{Fault, Outcome};
-use crate::model::{Activity, Delivery, Obligation, Observation, State, Vendor};
+use crate::model::{Activity, Delivery, Obligation, Observation, State, Tier, Vendor};
 use crate::store::Store;
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +20,7 @@ pub struct Config {
     pub formation: String,
     pub cwd: PathBuf,
     pub template: String,
+    pub tier: Tier,
     pub exe: PathBuf,
     pub idle: u64,
 }

@@ -3,7 +3,9 @@ use crate::adaptor::{Event, classify};
 use crate::board::Task;
 use crate::engine::Assign;
 use crate::error::{Fault, Outcome};
-use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, Seat, State, Status};
+use crate::model::{
+    Binding, Delivery, Duty, Lifecycle, Obligation, Post, Seat, State, Status, Tier,
+};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -88,7 +90,7 @@ pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<()> {
             .and_then(|f| f.seats.get(&seat))
             .filter(|s| s.current.is_none())
             .map(|s| target(store, cfg, s));
-        if let Some((template, cwd)) = spec {
+        if let Some((template, tier, cwd)) = spec {
             let tag = store.allocate();
             store.bind(Assign {
                 formation: cfg.formation.clone(),
@@ -96,6 +98,7 @@ pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<()> {
                 worker: format!("{seat}-{tag}"),
                 role: None,
                 template,
+                tier: Some(tier),
                 pin: None,
                 entry: "resident".to_owned(),
                 confirmed: None,
@@ -108,7 +111,7 @@ pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<()> {
     Ok(())
 }
 
-fn target(store: &Store, cfg: &Config, slot: &Seat) -> (String, PathBuf) {
+fn target(store: &Store, cfg: &Config, slot: &Seat) -> (String, Tier, PathBuf) {
     if slot.name == "verifier" || slot.role == "verifier" {
         let origin = verifysource(store, cfg, &slot.name);
         let tpl = origin
@@ -116,15 +119,20 @@ fn target(store: &Store, cfg: &Config, slot: &Seat) -> (String, PathBuf) {
             .or(slot.template.as_deref())
             .unwrap_or(&cfg.template)
             .to_owned();
+        let tier = origin
+            .and_then(|s| s.tier)
+            .or(slot.tier)
+            .unwrap_or(cfg.tier);
         let cwd = origin
             .and_then(|s| s.cwd.clone())
             .or_else(|| slot.cwd.clone())
             .unwrap_or_else(|| cfg.cwd.clone());
-        return (tpl, cwd);
+        return (tpl, tier, cwd);
     }
     let tpl = slot.template.as_deref().unwrap_or(&cfg.template).to_owned();
+    let tier = slot.tier.unwrap_or(cfg.tier);
     let cwd = slot.cwd.clone().unwrap_or_else(|| cfg.cwd.clone());
-    (tpl, cwd)
+    (tpl, tier, cwd)
 }
 
 fn verifysource<'a>(store: &'a Store, cfg: &Config, seat: &str) -> Option<&'a Seat> {

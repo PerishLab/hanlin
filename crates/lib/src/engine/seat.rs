@@ -1,6 +1,7 @@
+use super::guard::matches;
 use super::{Assign, Link, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Vendor};
+use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Tier, Vendor};
 use crate::store::Store;
 use crate::template::pick;
 use std::collections::BTreeSet;
@@ -21,6 +22,15 @@ impl Store {
                 return Err(Fault::new(Class::Conflict, "seat already occupied"));
             }
             self.guard(&req.formation, &req.seat, &req.worker)?;
+            let curtier = slot.tier.unwrap_or(existing.snapshot.tier);
+            if let Some(want) = req.tier
+                && want != curtier
+            {
+                return Err(Fault::new(
+                    Class::Conflict,
+                    format!("existing binding uses tier {}", curtier.tag()),
+                ));
+            }
             self.validmember(
                 &existing.snapshot.template,
                 &existing.snapshot,
@@ -49,8 +59,9 @@ impl Store {
             self.setdistinct(&req.formation, req.distinct)?;
             return Ok(out);
         }
+        let tier = req.tier.or(slot.tier).unwrap_or(Tier::Standard);
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let snapshot = self.select(&req, &avoid, strict)?;
+        let snapshot = self.select(&req, &avoid, (tier, strict))?;
         let id = self.allocate();
         self.setdistinct(&req.formation, req.distinct)?;
         let slot = self.slot(&req.formation, &req.seat)?;
@@ -65,6 +76,7 @@ impl Store {
             inflight: BTreeSet::new(),
             snapshot,
         };
+        slot.tier = Some(tier);
         slot.current = Some(id);
         slot.history.push(binding.clone());
         Ok(binding)
@@ -74,15 +86,16 @@ impl Store {
         let slot = self.holder(&info.formation, &info.seat, info.binding)?;
         let item = entry(slot, info.binding)?;
         item.session = Some(info.session);
-        if info.confirmed.is_some() {
-            item.snapshot.confirmed = info.confirmed;
-        }
+        item.snapshot.confirmed = info.confirmed;
         Ok(item.clone())
     }
 
     pub fn flight(&mut self, formation: &str, seat: &str, pair: (u64, u64)) -> Outcome<()> {
         let slot = self.holder(formation, seat, pair.0)?;
-        let worker = entry(slot, pair.0)?.worker.clone();
+        let item = entry(slot, pair.0)?;
+        let worker = item.worker.clone();
+        let snap = item.snapshot.clone();
+        self.validmember(&snap.template, &snap, None)?;
         self.reviewguard(formation, pair.1, (pair.0, &worker))?;
         let slot = self.holder(formation, seat, pair.0)?;
         entry(slot, pair.0)?.inflight.insert(pair.1);
@@ -127,18 +140,27 @@ impl Store {
         Ok(slot)
     }
 
-    fn select(&mut self, req: &Assign, avoid: &[Vendor], distinct: bool) -> Outcome<Snapshot> {
+    fn select(&mut self, req: &Assign, avoid: &[Vendor], opt: (Tier, bool)) -> Outcome<Snapshot> {
+        let (tier, distinct) = opt;
         let tpl = self
             .ledger
             .templates
             .get_mut(&req.template)
             .ok_or_else(|| missing("template", &req.template))?;
-        let (vendor, model) = match &req.pin {
-            Some((v, m)) => {
-                let member = tpl
-                    .supply
-                    .iter()
-                    .any(|c| c.healthy && c.vendor == *v && c.model == *m);
+        let (vendor, model, effort) = match &req.pin {
+            Some((v, m, e)) => {
+                let pool = tpl.pool(tier);
+                if pool.is_empty() {
+                    return Err(Fault::new(
+                        Class::Policy,
+                        format!(
+                            "tier {} not configured in template: {}",
+                            tier.tag(),
+                            req.template
+                        ),
+                    ));
+                }
+                let member = pool.iter().any(|c| matches(c, *v, m, e.as_deref()));
                 if !member {
                     return Err(Fault::new(
                         Class::Policy,
@@ -154,20 +176,35 @@ impl Store {
                         ),
                     ));
                 }
-                (*v, m.clone())
+                (*v, m.clone(), e.clone())
             }
-            None => pick(tpl, avoid, distinct)?,
+            None => pick(tpl, tier, avoid, distinct)?,
         };
         Ok(Snapshot {
             template: req.template.clone(),
+            tier,
             vendor,
             model,
-            entry: req.entry.clone(),
+            effort,
+            entry: label(&req.entry, vendor),
             confirmed: req.confirmed.clone(),
             cwd: req.cwd.clone(),
             policy: tpl.policy,
         })
     }
+}
+
+fn label(raw: &str, vendor: Vendor) -> String {
+    if raw == "resident" || raw == "default" || raw.trim().is_empty() {
+        return match vendor {
+            Vendor::Agy => "agy-acp",
+            Vendor::Codex => "codex-app",
+            Vendor::Claude => "claude-stream",
+            Vendor::Grok => "grok-acp",
+        }
+        .to_owned();
+    }
+    raw.to_owned()
 }
 
 fn entry(slot: &mut Seat, id: u64) -> Outcome<&mut Binding> {

@@ -1,4 +1,4 @@
-use crate::parse::{Access, Kind, Runtime, Signal};
+use crate::parse::{Access, Kind, Level, Runtime, Signal};
 use clap::{ArgAction, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -50,6 +50,8 @@ pub enum Command {
         cwd: Option<PathBuf>,
         #[arg(long)]
         template: Option<String>,
+        #[arg(long, value_enum)]
+        tier: Option<Level>,
         #[arg(long, default_value_t = 180)]
         idle: u64,
     },
@@ -106,6 +108,8 @@ pub enum Command {
         cwd: PathBuf,
         #[arg(long)]
         template: String,
+        #[arg(long, value_enum)]
+        tier: Option<Level>,
         #[arg(long, default_value_t = 120)]
         idle: u64,
     },
@@ -118,6 +122,8 @@ pub enum Command {
         cwd: PathBuf,
         #[arg(long)]
         template: String,
+        #[arg(long, value_enum)]
+        tier: Option<Level>,
         #[arg(long)]
         summary: String,
         #[arg(long, default_value = "author")]
@@ -140,10 +146,12 @@ pub enum Preset {
         name: String,
         #[arg(long, default_value = "")]
         summary: String,
+        #[arg(long, value_enum, default_value_t = Level::Standard)]
+        tier: Level,
         #[arg(long, required = true)]
         supply: Vec<String>,
-        #[arg(long, value_enum, default_value_t = Access::Autonomous)]
-        policy: Access,
+        #[arg(long, value_enum)]
+        policy: Option<Access>,
     },
     Remove {
         #[arg(long)]
@@ -192,6 +200,8 @@ pub enum Roster {
         role: Option<String>,
         #[arg(long)]
         template: String,
+        #[arg(long, value_enum)]
+        tier: Option<Level>,
         #[arg(long)]
         pin: Option<String>,
         #[arg(long, default_value = "default")]

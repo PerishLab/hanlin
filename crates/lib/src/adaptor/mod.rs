@@ -1,17 +1,20 @@
 mod agy;
 pub mod caller;
 mod codex;
+mod grok;
 mod rpc;
 
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy, Vendor};
 use agy::Agy;
 use codex::Codex;
+use grok::Grok;
 use std::path::PathBuf;
 
 pub struct Boot {
     pub vendor: Vendor,
     pub model: String,
+    pub effort: Option<String>,
     pub cwd: PathBuf,
     pub primer: String,
     pub resume: Option<String>,
@@ -32,6 +35,7 @@ pub enum Event {
 pub enum Session {
     Agy(Agy),
     Codex(Codex),
+    Grok(Grok),
 }
 
 impl Session {
@@ -39,6 +43,7 @@ impl Session {
         match boot.vendor {
             Vendor::Agy => Ok(Self::Agy(Agy::connect(boot)?)),
             Vendor::Codex => Ok(Self::Codex(Codex::connect(boot)?)),
+            Vendor::Grok => Ok(Self::Grok(Grok::connect(boot)?)),
             other => Err(Fault::new(
                 Class::Policy,
                 format!("adaptor not implemented for {other:?}"),
@@ -50,6 +55,7 @@ impl Session {
         match self {
             Self::Agy(s) => (&s.session, s.confirmed.as_deref()),
             Self::Codex(s) => (&s.thread, s.confirmed.as_deref()),
+            Self::Grok(s) => (&s.session, s.confirmed.as_deref()),
         }
     }
 
@@ -57,6 +63,7 @@ impl Session {
         match self {
             Self::Agy(s) => s.busy(),
             Self::Codex(s) => s.busy(),
+            Self::Grok(s) => s.busy(),
         }
     }
 
@@ -64,6 +71,7 @@ impl Session {
         match self {
             Self::Agy(s) => s.send(text),
             Self::Codex(s) => s.send(text),
+            Self::Grok(s) => s.send(text),
         }
     }
 
@@ -71,6 +79,7 @@ impl Session {
         match self {
             Self::Agy(s) => s.poll(),
             Self::Codex(s) => s.poll(),
+            Self::Grok(s) => s.poll(),
         }
     }
 
@@ -78,6 +87,7 @@ impl Session {
         match self {
             Self::Agy(s) => s.shutdown(),
             Self::Codex(s) => s.shutdown(),
+            Self::Grok(s) => s.shutdown(),
         }
     }
 }

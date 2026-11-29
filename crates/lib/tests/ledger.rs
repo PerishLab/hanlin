@@ -1,7 +1,9 @@
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, Vendor};
+use hanlin::model::{
+    Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, Tier, Vendor,
+};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use hanlin::view::wait;
@@ -13,6 +15,7 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
     Candidate {
         vendor,
         model: model.to_owned(),
+        effort: None,
         healthy: true,
     }
 }
@@ -21,8 +24,9 @@ fn spec(name: &str, summary: &str, supply: Vec<Candidate>) -> Spec {
     Spec {
         name: name.to_owned(),
         summary: summary.to_owned(),
+        tier: Tier::Standard,
         supply,
-        policy: Policy::Autonomous,
+        policy: Some(Policy::Autonomous),
     }
 }
 
@@ -33,6 +37,7 @@ fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
         worker: worker.to_owned(),
         role: None,
         template: tpl.to_owned(),
+        tier: None,
         pin: None,
         entry: "agy-acp".to_owned(),
         confirmed: None,
@@ -173,7 +178,7 @@ fn verification() {
         )?;
         let mut firstreq = req("f3", "author", "worker-same", "elite");
         firstreq.confirmed = Some("gemini-4-hydrogen-high".to_owned());
-        firstreq.pin = Some((Vendor::Agy, "gemini-4-hydrogen-high".to_owned()));
+        firstreq.pin = Some((Vendor::Agy, "gemini-4-hydrogen-high".to_owned(), None));
         let author = s.bind(firstreq)?;
         let first = s.assign(Task {
             formation: "f3".to_owned(),
