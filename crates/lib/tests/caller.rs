@@ -1,4 +1,4 @@
-use hanlin::adaptor::caller::{deliver, resolvewith};
+use hanlin::adaptor::caller::{attempt, deliver, fallbacks, resolvewith};
 use hanlin::error::Class;
 use hanlin::model::{Caller, Vendor};
 use hanlin::store::Store;
@@ -198,4 +198,58 @@ fn callererrorguard() {
         Ok(())
     })
     .expect("callererr");
+}
+
+#[test]
+fn stale() {
+    let list = fallbacks(lookup(&[
+        ("ANTIGRAVITY_AGENTAPI_EXE", "/missing/stale/agy"),
+        ("HOME", "/home/perish"),
+    ]));
+    assert_eq!(list.len(), 4);
+    assert_eq!(list[0].1, "/missing/stale/agy");
+    assert!(list[0].2);
+    assert_eq!(list[1].1, "agentapi");
+    assert!(!list[1].2);
+    assert_eq!(list[2].1, "agy");
+    assert!(list[2].2);
+    assert!(list[3].1.contains(".local"));
+    assert!(list[3].2);
+
+    let cargo = env!("CARGO").to_owned();
+    let ok = [
+        (
+            "agy agentapi",
+            "/missing/stale/agy".to_owned(),
+            &["agentapi"][..],
+        ),
+        (
+            "agentapi",
+            "/missing/stale/agentapi".to_owned(),
+            &["send"][..],
+        ),
+        ("cargo", cargo.clone(), &["--version"][..]),
+    ];
+    attempt(&ok).expect("fallback after NotFound");
+
+    let bad = [
+        (
+            "agy agentapi",
+            "/missing/stale/agy".to_owned(),
+            &["agentapi"][..],
+        ),
+        ("cargo", cargo.clone(), &["--definitely-invalid-flag"][..]),
+        ("cargo", cargo, &["--version"][..]),
+    ];
+    let err = attempt(&bad).expect_err("real exit error preserved");
+    assert_eq!(err.class, Class::State);
+    assert!(err.detail.contains("cargo"));
+
+    let none = [(
+        "agy agentapi",
+        "/missing/stale/agy".to_owned(),
+        &["agentapi"][..],
+    )];
+    let missing = attempt(&none).expect_err("all missing");
+    assert!(missing.detail.contains("executable not found"));
 }
