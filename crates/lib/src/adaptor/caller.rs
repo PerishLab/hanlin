@@ -3,6 +3,7 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Caller, Vendor};
 use std::env;
 use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 pub fn resolve(spec: &str) -> Outcome<Option<Caller>> {
@@ -97,22 +98,59 @@ pub fn deliver(caller: &Caller, title: &str, body: &str) -> Outcome<()> {
 }
 
 fn agydeliver(target: &str, title: &str, body: &str) -> Outcome<()> {
-    if let Some(exe) = envvar("ANTIGRAVITY_AGENTAPI_EXE") {
+    let sub = ["agentapi", "send-message", "--title", title, target, body];
+    let direct = ["send-message", "--title", title, target, body];
+    let list = fallbacks(|k| env::var(k).ok());
+    let bins: Vec<(&str, String, &[&str])> = list
+        .into_iter()
+        .map(|(tag, exe, nested)| {
+            let args: &[&str] = if nested { &sub } else { &direct };
+            (tag, exe, args)
+        })
+        .collect();
+    attempt(&bins)
+}
+
+pub fn fallbacks<F>(lookup: F) -> Vec<(&'static str, String, bool)>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let mut list = Vec::new();
+    if let Some(exe) = nonblank(&lookup, "ANTIGRAVITY_AGENTAPI_EXE") {
+        list.push(("agy agentapi", exe, true));
+    }
+    list.push(("agentapi", "agentapi".to_owned(), false));
+    list.push(("agy agentapi", "agy".to_owned(), true));
+    if let Some(bin) = home(&lookup) {
+        list.push(("agy agentapi", bin, true));
+    }
+    list
+}
+
+fn home<F>(lookup: &F) -> Option<String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let root = nonblank(lookup, "HOME").or_else(|| nonblank(lookup, "USERPROFILE"))?;
+    let name = if cfg!(windows) { "agy.exe" } else { "agy" };
+    let path = PathBuf::from(root).join(".local").join("bin").join(name);
+    Some(path.to_string_lossy().into_owned())
+}
+
+pub fn attempt(bins: &[(&str, String, &[&str])]) -> Outcome<()> {
+    for (tag, exe, args) in bins {
         let mut cmd = Command::new(exe);
-        cmd.args(["agentapi", "send-message", "--title", title, target, body]);
-        return run(cmd, "agy agentapi");
-    }
-    let mut primary = Command::new("agentapi");
-    primary.args(["send-message", "--title", title, target, body]);
-    match primary.output() {
-        Ok(out) => check(&out, "agentapi"),
-        Err(err) if err.kind() == ErrorKind::NotFound => {
-            let mut fallback = Command::new("agy");
-            fallback.args(["agentapi", "send-message", "--title", title, target, body]);
-            run(fallback, "agy agentapi")
+        cmd.args(*args);
+        match cmd.output() {
+            Ok(out) => return check(&out, tag),
+            Err(err) if err.kind() == ErrorKind::NotFound => continue,
+            Err(err) => return Err(Fault::new(Class::State, format!("spawn {tag}: {err}"))),
         }
-        Err(err) => Err(Fault::new(Class::State, format!("spawn agentapi: {err}"))),
     }
+    Err(Fault::new(
+        Class::State,
+        "spawn agy agentapi: executable not found",
+    ))
 }
 
 fn run(mut cmd: Command, tag: &str) -> Outcome<()> {
