@@ -1,5 +1,5 @@
 use crate::command::Command;
-use crate::parse::{caller, level, render};
+use crate::parse::{caller, codex, level, origin, render};
 use crate::process::{
     Boot, binary, resolve, spawnserve, stderrlog, validcwd, validserve, validtpl,
 };
@@ -8,7 +8,7 @@ use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
 use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Duty, Status, Tier, View};
+use hanlin::model::{Duty, Origin, Status, Tier, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,8 @@ pub struct Request {
     pub distinct: bool,
     pub idle: u64,
     pub caller: String,
+    pub origin: Vec<String>,
+    pub skip: bool,
 }
 
 struct Host<'a> {
@@ -80,6 +82,8 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             distinct,
             idle,
             caller,
+            origin,
+            skip,
         } => render(
             &host.commission(Request {
                 formation,
@@ -93,6 +97,8 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 distinct,
                 idle,
                 caller,
+                origin,
+                skip,
             })?,
             pretty,
         ),
@@ -132,13 +138,18 @@ impl Host<'_> {
         }
         let target = caller(&req.caller)?;
         let replace = req.caller != "auto";
+        let source = if req.skip {
+            None
+        } else {
+            origin(&req.origin)?.or_else(codex)
+        };
         let cwd = resolve(&req.cwd)?;
         let exe = binary()?;
         let mut errlog = None;
         let mut tier = Tier::Standard;
         let view = Store::mutate(self.home, |s| {
-            tier = self.prepare(s, &req, &cwd)?;
-            self.setup(s, &req, &cwd)?;
+            tier = self.prepare(s, &req, &cwd, source.as_ref())?;
+            self.setup(s, &req, &cwd, source)?;
             s.attach(&req.formation, target, replace)?;
             s.assign(Task {
                 formation: req.formation.clone(),
@@ -173,7 +184,13 @@ impl Host<'_> {
         Ok(view)
     }
 
-    fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<Tier> {
+    fn prepare(
+        &self,
+        store: &mut Store,
+        req: &Request,
+        cwd: &Path,
+        origin: Option<&Origin>,
+    ) -> Outcome<Tier> {
         let tier = resolvetier(store, req);
         if let Some(form) = store.ledger().formations.get(&req.formation) {
             let blocked = form
@@ -192,6 +209,20 @@ impl Host<'_> {
                     format!("formation is closed: {}", req.formation),
                 ));
             }
+            if let Some(origin) = origin
+                && match &form.origin {
+                    Some(current) => current != origin,
+                    None => !req.origin.is_empty(),
+                }
+            {
+                return Err(Fault::new(
+                    Class::Conflict,
+                    format!(
+                        "origin does not match existing formation: {}",
+                        req.formation
+                    ),
+                ));
+            }
             if form.seats.contains_key(&req.seat) {
                 store.configure(Profile {
                     formation: &req.formation,
@@ -207,7 +238,13 @@ impl Host<'_> {
         Ok(tier)
     }
 
-    fn setup(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
+    fn setup(
+        &self,
+        store: &mut Store,
+        req: &Request,
+        cwd: &Path,
+        origin: Option<Origin>,
+    ) -> Outcome<()> {
         let prof = Profile {
             formation: &req.formation,
             seat: &req.seat,
@@ -220,7 +257,7 @@ impl Host<'_> {
             if req.verify {
                 seats.push(("verifier".to_owned(), "verifier".to_owned()));
             }
-            store.create(&req.formation, &req.goal, seats)?;
+            store.establish(&req.formation, &req.goal, seats, origin)?;
             store.setdistinct(&req.formation, req.distinct)?;
             return store.configure(prof);
         }

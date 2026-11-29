@@ -1,7 +1,7 @@
 use crate::command::{Cli, Command, Preset, Roster, Team, Work};
 use crate::launch::control;
 use crate::parse::{
-    caller, candidates, home, kind, level, pair, policy, render, runtime, signal, split,
+    caller, candidates, home, kind, level, origin, pair, policy, render, runtime, signal, split,
 };
 use crate::post::{Notice, publish};
 use hanlin::adaptor::caller::rootguard;
@@ -172,11 +172,11 @@ impl Context {
                 })?)
             }
             Team::Close { id } => self.emit(&Store::mutate(&self.dir, |s| s.close(&id))?),
-            Team::List => {
-                let list = Store::query(&self.dir, |s| {
-                    Ok(s.ledger().formations.values().cloned().collect::<Vec<_>>())
-                })?;
-                self.emit(&list)
+            Team::List { origin: parts } => {
+                let source = origin(&parts)?;
+                self.emit(&Store::query(&self.dir, |s| {
+                    Ok(s.formations(source.as_ref()))
+                })?)
             }
         }
     }

@@ -1,5 +1,7 @@
+mod origin;
 mod view;
 
+pub use origin::Origin;
 pub use view::{Inbox, Slot, View};
 
 use serde::{Deserialize, Serialize};
@@ -183,6 +185,8 @@ pub struct Formation {
     pub seats: BTreeMap<String, Seat>,
     #[serde(default)]
     pub caller: Option<Caller>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     #[serde(default)]
     pub distinct: bool,
 }

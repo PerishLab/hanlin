@@ -136,6 +136,14 @@ pub enum Command {
         idle: u64,
         #[arg(long, default_value = "auto")]
         caller: String,
+        #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Record the originating session")]
+        origin: Vec<String>,
+        #[arg(
+            long = "no-origin",
+            conflicts_with = "origin",
+            help = "Skip automatic Codex origin recording"
+        )]
+        skip: bool,
     },
 }
 
@@ -186,7 +194,10 @@ pub enum Team {
         #[arg(long)]
         id: String,
     },
-    List,
+    List {
+        #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]
+        origin: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
