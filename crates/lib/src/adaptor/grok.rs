@@ -128,10 +128,9 @@ impl Grok {
         )?;
         let confirmed = modelid(&setres);
         if let Some(eff) = boot.effort.as_deref() {
-            let value = json!({"value": eff});
             self.request(
                 "session/set_config_option",
-                json!({"sessionId": sid, "configId": "reasoning_effort", "value": value}),
+                json!({"sessionId": sid, "configId": "reasoning_effort", "value": eff}),
             )?;
         }
         self.session = sid;
