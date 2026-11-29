@@ -1,7 +1,8 @@
+mod guard;
 mod seat;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Formation, Lifecycle, Seat, State, Status, Vendor};
+use crate::model::{Duty, Formation, Lifecycle, Obligation, Seat, State, Status, Vendor};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub struct Assign {
     pub confirmed: Option<String>,
     pub session: Option<String>,
     pub cwd: Option<PathBuf>,
+    pub distinct: bool,
 }
 
 pub struct Link {
@@ -75,6 +77,7 @@ impl Store {
             sequence: 0,
             seats,
             caller: None,
+            distinct: false,
         };
         self.ledger
             .formations
@@ -82,12 +85,20 @@ impl Store {
         Ok(formation)
     }
 
+    pub fn setdistinct(&mut self, formation: &str, distinct: bool) -> Outcome<()> {
+        let form = self.open(formation)?;
+        if distinct {
+            form.distinct = true;
+        }
+        Ok(())
+    }
+
     pub fn close(&mut self, formation: &str) -> Outcome<Formation> {
         let open = self
             .ledger
             .obligations
             .values()
-            .any(|ob| ob.formation == formation && unset(&ob.state));
+            .any(|ob| ob.formation == formation && blocks(ob));
         if open {
             return Err(Fault::new(
                 Class::Policy,
@@ -208,6 +219,7 @@ pub(crate) fn missing(kind: &str, name: &str) -> Fault {
     Fault::new(Class::Missing, format!("unknown {kind}: {name}"))
 }
 
-fn unset(state: &State) -> bool {
-    matches!(state, State::Pending | State::Submitted)
+fn blocks(ob: &Obligation) -> bool {
+    ob.state == State::Pending
+        || (ob.state == State::Submitted && matches!(ob.duty, Duty::Implement | Duty::Repair))
 }

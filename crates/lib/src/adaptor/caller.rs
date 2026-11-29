@@ -35,6 +35,7 @@ where
             target: cid,
             cursor: 0,
             digest: None,
+            error: None,
         }));
     }
     Ok(None)
@@ -59,6 +60,7 @@ pub fn parse(spec: &str) -> Outcome<Caller> {
         target: right.to_owned(),
         cursor: 0,
         digest: None,
+        error: None,
     })
 }
 

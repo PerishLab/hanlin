@@ -1,11 +1,12 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Template, Vendor};
+use crate::model::{Candidate, Policy, Template, Vendor};
 use crate::store::Store;
 
 pub struct Spec {
     pub name: String,
     pub summary: String,
     pub supply: Vec<Candidate>,
+    pub policy: Policy,
 }
 
 impl Store {
@@ -26,6 +27,7 @@ impl Store {
             summary: spec.summary,
             supply: spec.supply,
             cursor,
+            policy: spec.policy,
         };
         self.ledger.templates.insert(spec.name, item.clone());
         Ok(item)
@@ -57,21 +59,39 @@ impl Store {
     }
 }
 
-pub(crate) fn pick(tpl: &mut Template, avoid: Option<Vendor>) -> Outcome<(Vendor, String)> {
+pub(crate) fn pick(
+    tpl: &mut Template,
+    avoid: &[Vendor],
+    distinct: bool,
+) -> Outcome<(Vendor, String)> {
+    let sets: Vec<&[Vendor]> = if distinct && !avoid.is_empty() {
+        vec![avoid]
+    } else if avoid.len() > 1 {
+        vec![avoid, &avoid[..1], &[]]
+    } else if !avoid.is_empty() {
+        vec![avoid, &[]]
+    } else {
+        vec![&[]]
+    };
     let total = tpl.supply.len();
-    for strict in [true, false] {
+    for blocked in sets {
         for offset in 0..total {
             let idx = (tpl.cursor + offset) % total;
             let cand = &tpl.supply[idx];
-            if !cand.healthy || (strict && avoid == Some(cand.vendor)) {
+            if !cand.healthy || blocked.contains(&cand.vendor) {
                 continue;
             }
             tpl.cursor = (idx + 1) % total;
             return Ok((cand.vendor, cand.model.clone()));
         }
     }
-    Err(Fault::new(
-        Class::Policy,
-        "no healthy candidate in template",
-    ))
+    let msg = if distinct && !avoid.is_empty() {
+        format!(
+            "no distinct-vendor healthy candidate in template: {}",
+            tpl.name
+        )
+    } else {
+        "no healthy candidate in template".to_owned()
+    };
+    Err(Fault::new(Class::Policy, msg))
 }

@@ -1,7 +1,7 @@
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Vendor};
+use hanlin::model::{Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use hanlin::view::wait;
@@ -17,15 +17,40 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
     }
 }
 
+fn spec(name: &str, summary: &str, supply: Vec<Candidate>) -> Spec {
+    Spec {
+        name: name.to_owned(),
+        summary: summary.to_owned(),
+        supply,
+        policy: Policy::Autonomous,
+    }
+}
+
+fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
+    Assign {
+        formation: form.to_owned(),
+        seat: seat.to_owned(),
+        worker: worker.to_owned(),
+        role: None,
+        template: tpl.to_owned(),
+        pin: None,
+        entry: "agy-acp".to_owned(),
+        confirmed: None,
+        session: None,
+        cwd: None,
+        distinct: false,
+    }
+}
+
 #[test]
 fn cursors() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "core".to_owned(),
-            summary: "coding".to_owned(),
-            supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
-        })?;
+        s.define(spec(
+            "core",
+            "coding",
+            vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+        ))?;
         s.create(
             "f1",
             "ship feature",
@@ -34,18 +59,10 @@ fn cursors() {
                 ("verifier".to_owned(), "verifier".to_owned()),
             ],
         )?;
-        let b1 = s.bind(Assign {
-            formation: "f1".to_owned(),
-            seat: "author".to_owned(),
-            worker: "w1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: Some("gemini-4-hydrogen-high".to_owned()),
-            session: Some("s1".to_owned()),
-            cwd: None,
-        })?;
+        let mut r1 = req("f1", "author", "w1", "core");
+        r1.confirmed = Some("gemini-4-hydrogen-high".to_owned());
+        r1.session = Some("s1".to_owned());
+        let b1 = s.bind(r1)?;
         let p1 = s.publish(Draft {
             formation: "f1".to_owned(),
             author: "author".to_owned(),
@@ -82,48 +99,32 @@ fn cursors() {
 fn bindings() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "core".to_owned(),
-            summary: "coding".to_owned(),
-            supply: vec![
+        s.define(spec(
+            "core",
+            "coding",
+            vec![
                 candidate(Vendor::Agy, "gemini-4-hydrogen-high"),
                 candidate(Vendor::Codex, "gpt-6.2-sol"),
             ],
-        })?;
+        ))?;
         s.create(
             "f2",
             "race check",
             vec![("author".to_owned(), "author".to_owned())],
         )?;
-        let old = s.bind(Assign {
-            formation: "f2".to_owned(),
-            seat: "author".to_owned(),
-            worker: "agy-1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "agy-acp".to_owned(),
-            confirmed: None,
-            session: Some("sess-a".to_owned()),
-            cwd: None,
-        })?;
+        let mut ro = req("f2", "author", "agy-1", "core");
+        ro.session = Some("sess-a".to_owned());
+        let old = s.bind(ro)?;
         let stale = s.stale("f2", "author", old.id)?;
         assert_eq!(stale.lifecycle, Lifecycle::Stale);
         assert_eq!(stale.activity, Activity::Unknown);
 
         s.revoke("f2", "author")?;
-        let next = s.bind(Assign {
-            formation: "f2".to_owned(),
-            seat: "author".to_owned(),
-            worker: "codex-1".to_owned(),
-            role: None,
-            template: "core".to_owned(),
-            pin: None,
-            entry: "codex-app".to_owned(),
-            confirmed: Some("gpt-6.2-sol".to_owned()),
-            session: Some("sess-b".to_owned()),
-            cwd: None,
-        })?;
+        let mut rn = req("f2", "author", "codex-1", "core");
+        rn.entry = "codex-app".to_owned();
+        rn.confirmed = Some("gpt-6.2-sol".to_owned());
+        rn.session = Some("sess-b".to_owned());
+        let next = s.bind(rn)?;
         assert_eq!(next.snapshot.vendor, Vendor::Codex);
         assert_eq!(
             s.release("f2", "author", old.id).expect_err("old").class,
@@ -154,14 +155,14 @@ fn bindings() {
 fn verification() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(Spec {
-            name: "elite".to_owned(),
-            summary: "700-score pool".to_owned(),
-            supply: vec![
+        s.define(spec(
+            "elite",
+            "700-score pool",
+            vec![
                 candidate(Vendor::Agy, "gemini-4-hydrogen-high"),
                 candidate(Vendor::Codex, "gpt-6.2-astra"),
             ],
-        })?;
+        ))?;
         s.create(
             "f3",
             "cross review",
@@ -170,18 +171,10 @@ fn verification() {
                 ("verifier".to_owned(), "verifier".to_owned()),
             ],
         )?;
-        let author = s.bind(Assign {
-            formation: "f3".to_owned(),
-            seat: "author".to_owned(),
-            worker: "worker-same".to_owned(),
-            role: None,
-            template: "elite".to_owned(),
-            pin: Some((Vendor::Agy, "gemini-4-hydrogen-high".to_owned())),
-            entry: "agy-acp".to_owned(),
-            confirmed: Some("gemini-4-hydrogen-high".to_owned()),
-            session: None,
-            cwd: None,
-        })?;
+        let mut firstreq = req("f3", "author", "worker-same", "elite");
+        firstreq.confirmed = Some("gemini-4-hydrogen-high".to_owned());
+        firstreq.pin = Some((Vendor::Agy, "gemini-4-hydrogen-high".to_owned()));
+        let author = s.bind(firstreq)?;
         let first = s.assign(Task {
             formation: "f3".to_owned(),
             seat: "author".to_owned(),
@@ -207,33 +200,14 @@ fn verification() {
             against: Some(first.id),
         })?;
         let denied = s
-            .bind(Assign {
-                formation: "f3".to_owned(),
-                seat: "verifier".to_owned(),
-                worker: "worker-same".to_owned(),
-                role: None,
-                template: "elite".to_owned(),
-                pin: None,
-                entry: "agy-acp".to_owned(),
-                confirmed: None,
-                session: None,
-                cwd: None,
-            })
+            .bind(req("f3", "verifier", "worker-same", "elite"))
             .expect_err("self review");
         assert_eq!(denied.class, Class::Policy);
 
-        let verifier = s.bind(Assign {
-            formation: "f3".to_owned(),
-            seat: "verifier".to_owned(),
-            worker: "worker-other".to_owned(),
-            role: None,
-            template: "elite".to_owned(),
-            pin: None,
-            entry: "codex-app".to_owned(),
-            confirmed: Some("gpt-6.2-astra".to_owned()),
-            session: None,
-            cwd: None,
-        })?;
+        let mut rv = req("f3", "verifier", "worker-other", "elite");
+        rv.entry = "codex-app".to_owned();
+        rv.confirmed = Some("gpt-6.2-astra".to_owned());
+        let verifier = s.bind(rv)?;
         assert_eq!(verifier.snapshot.vendor, Vendor::Codex);
 
         s.observe(Observation {

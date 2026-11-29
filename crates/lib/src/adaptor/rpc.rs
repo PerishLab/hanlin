@@ -1,7 +1,10 @@
 use crate::error::{Class, Fault, Outcome};
+use crate::model::Policy;
 use serde_json::Value;
+use std::env;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{ChildStdin, ChildStdout};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
@@ -46,6 +49,12 @@ pub fn wait(rx: &Receiver<Frame>, id: u64, label: &str) -> Outcome<Value> {
 fn check(frame: Frame, id: u64, label: &str) -> Outcome<Option<Value>> {
     match frame {
         Frame::Line(msg) => {
+            if msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null()) {
+                return Err(Fault::new(
+                    Class::Policy,
+                    format!("{label}: auth approval requested under inherit policy"),
+                ));
+            }
             if msg.get("id").and_then(Value::as_u64) != Some(id) {
                 return Ok(None);
             }
@@ -56,4 +65,29 @@ fn check(frame: Frame, id: u64, label: &str) -> Outcome<Option<Value>> {
         }
         Frame::Closed => Err(Fault::new(Class::State, format!("{label}: stream closed"))),
     }
+}
+
+pub fn launch(mockvar: &str, bin: &str, args: &[&str], spec: (&Path, Policy)) -> Outcome<Child> {
+    let (cwd, policy) = spec;
+    let mut cmd = if let Ok(script) = env::var(mockvar)
+        && !script.trim().is_empty()
+    {
+        let tag = match policy {
+            Policy::Autonomous => "autonomous",
+            Policy::Inherit => "inherit",
+        };
+        let mut c = Command::new("python3");
+        c.arg("-u").arg(script).env("HANLIN_POLICY", tag);
+        c
+    } else {
+        let mut c = Command::new(bin);
+        c.args(args);
+        c
+    };
+    cmd.current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| Fault::new(Class::State, format!("spawn {bin}: {e}")))
 }

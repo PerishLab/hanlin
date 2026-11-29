@@ -126,6 +126,16 @@ impl Runner {
         {
             old.session.shutdown();
         }
+        let idle = self
+            .workers
+            .get(seat)
+            .is_none_or(|w| !w.session.busy() && !w.inflight.contains(&ob.id));
+        if !idle {
+            return Ok(());
+        }
+        if ob.duty == Duty::Verify {
+            self.guardverify(ob, b)?;
+        }
         if !self.workers.contains_key(seat)
             && let Err(err) = self.connect(snap, b, seat)
         {
@@ -142,13 +152,6 @@ impl Runner {
             cwd: c.as_deref(),
         });
         let text = brief(&self.ctx(seat, b.id), ob, pass);
-        let ready = self
-            .workers
-            .get(seat)
-            .is_some_and(|w| !w.session.busy() && !w.inflight.contains(&ob.id));
-        if !ready {
-            return Ok(());
-        }
         Store::mutate(&self.cfg.home, |s| {
             s.flight(&self.cfg.formation, seat, (b.id, ob.id))
         })?;
@@ -167,6 +170,12 @@ impl Runner {
             }
             Err(err) => self.abort(seat, b.id, (Some(ob.id), err)),
         }
+    }
+
+    fn guardverify(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
+        Store::query(&self.cfg.home, |s| {
+            s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))
+        })
     }
 
     fn ackdispatch(&self, seat: &str, post: Option<u64>, item: Observation) -> Outcome<()> {
@@ -191,6 +200,7 @@ impl Runner {
             cwd,
             primer: primer(&self.cfg.exe, &self.cfg.home, &self.cfg.formation, seat),
             resume: b.session.clone(),
+            policy: b.snapshot.policy,
         })?;
         let (sid, conf) = session.identity();
         let info = Link {

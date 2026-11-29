@@ -1,12 +1,10 @@
-use super::rpc::{Frame, reader, send, wait};
+use super::rpc::{Frame, launch, reader, send, wait};
 use super::{Boot, Event, classify};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::Delivery;
+use crate::model::{Delivery, Policy};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::env;
-use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin};
 use std::sync::mpsc::Receiver;
 
 pub struct Agy {
@@ -22,7 +20,12 @@ pub struct Agy {
 
 impl Agy {
     pub fn connect(boot: Boot) -> Outcome<Self> {
-        let mut child = spawn(&boot.cwd)?;
+        let mut child = launch(
+            "HANLIN_MOCK_AGY",
+            "agy",
+            args(boot.policy),
+            (&boot.cwd, boot.policy),
+        )?;
         let stdin = child
             .stdin
             .take()
@@ -41,7 +44,10 @@ impl Agy {
             active: None,
             handoff: BTreeSet::new(),
         };
-        client.handshake(boot)?;
+        if let Err(err) = client.handshake(boot) {
+            client.shutdown();
+            return Err(err);
+        }
         Ok(client)
     }
 
@@ -115,16 +121,23 @@ impl Agy {
             .and_then(Value::as_str)
             .ok_or_else(|| Fault::new(Class::State, "agy session missing sessionId"))?
             .to_owned();
-        self.request(
+        let setres = self.request(
             "session/set_model",
             json!({"sessionId": sid, "modelId": boot.model}),
         )?;
         self.session = sid;
-        self.confirmed = Some(boot.model);
+        self.confirmed = modelid(&setres).or_else(|| modelid(&opened));
         Ok(())
     }
 
     fn handle(&mut self, msg: Value) -> Option<Event> {
+        if msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null()) {
+            self.active = None;
+            self.handoff.clear();
+            return Some(Event::Auth(
+                "permission approval requested under inherit policy".to_owned(),
+            ));
+        }
         let id = msg.get("id")?.as_u64()?;
         if self.handoff.remove(&id) {
             if let Some(err) = msg.get("error") {
@@ -155,28 +168,30 @@ impl Agy {
     }
 }
 
+fn args(policy: Policy) -> &'static [&'static str] {
+    match policy {
+        Policy::Autonomous => &["acp", "--stdio", "--dangerously-skip-permissions"],
+        Policy::Inherit => &["acp", "--stdio"],
+    }
+}
+
+fn modelid(val: &Value) -> Option<String> {
+    for ptr in [
+        "/result/modelId",
+        "/result/currentModelId",
+        "/result/models/currentModelId",
+    ] {
+        if let Some(s) = val.pointer(ptr).and_then(Value::as_str)
+            && !s.trim().is_empty()
+        {
+            return Some(s.to_owned());
+        }
+    }
+    None
+}
+
 fn meta(primer: &str) -> Value {
     let prompt = json!({"append": primer});
     let inner = json!({"systemPrompt": prompt});
     json!({"antigravity": inner})
-}
-
-fn spawn(cwd: &Path) -> Outcome<Child> {
-    let mut cmd = if let Ok(script) = env::var("HANLIN_MOCK_AGY")
-        && !script.trim().is_empty()
-    {
-        let mut c = Command::new("python3");
-        c.arg("-u").arg(script);
-        c
-    } else {
-        let mut c = Command::new("agy");
-        c.args(["acp", "--stdio", "--dangerously-skip-permissions"]);
-        c
-    };
-    cmd.current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| Fault::new(Class::State, format!("spawn agy: {e}")))
 }

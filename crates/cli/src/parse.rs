@@ -1,10 +1,45 @@
-use crate::command::{Kind, Runtime, Signal};
+use clap::ValueEnum;
 use hanlin::adaptor::caller::{resolve, supported};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Caller, Delivery, Duty, Vendor};
+use hanlin::model::{Caller, Delivery, Duty, Policy, Vendor};
 use serde::Serialize;
 use std::env;
 use std::path::PathBuf;
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Runtime {
+    Agy,
+    Codex,
+    Claude,
+    Grok,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Kind {
+    Implement,
+    Repair,
+    Verify,
+    Decide,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Signal {
+    Queued,
+    Accepted,
+    Started,
+    Completed,
+    Unknown,
+    Failed,
+    Limited,
+    Auth,
+}
+
+#[derive(Clone, Copy, Default, ValueEnum)]
+pub enum Access {
+    #[default]
+    Autonomous,
+    Inherit,
+}
 
 pub fn render<T: Serialize>(value: &T, pretty: bool) -> Outcome<String> {
     if pretty {
@@ -88,5 +123,12 @@ pub fn signal(val: Signal) -> Delivery {
         Signal::Failed => Delivery::Failed,
         Signal::Limited => Delivery::Limited,
         Signal::Auth => Delivery::Auth,
+    }
+}
+
+pub fn policy(val: Access) -> Policy {
+    match val {
+        Access::Autonomous => Policy::Autonomous,
+        Access::Inherit => Policy::Inherit,
     }
 }

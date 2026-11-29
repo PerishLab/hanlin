@@ -90,6 +90,7 @@ impl Store {
             && samecaller(caller, target)
         {
             caller.cursor = caller.cursor.max(sequence);
+            caller.error = None;
         }
         Ok(())
     }
@@ -100,6 +101,17 @@ impl Store {
             && samecaller(caller, target)
         {
             caller.digest = Some(digest.to_owned());
+            caller.error = None;
+        }
+        Ok(())
+    }
+
+    pub fn callererr(&mut self, formation: &str, target: &Caller, detail: &str) -> Outcome<()> {
+        if let Some(form) = self.ledger.formations.get_mut(formation)
+            && let Some(caller) = &mut form.caller
+            && samecaller(caller, target)
+        {
+            caller.error = Some(detail.to_owned());
         }
         Ok(())
     }

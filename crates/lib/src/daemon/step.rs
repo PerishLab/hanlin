@@ -101,6 +101,7 @@ pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<()> {
                 confirmed: None,
                 session: None,
                 cwd: Some(cwd),
+                distinct: false,
             })?;
         }
     }

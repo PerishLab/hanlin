@@ -7,83 +7,62 @@ use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
 const AGY: &str = r#"import json, os, re, subprocess, sys
-
-mode = os.environ.get("HANLIN_MOCK_MODE", "loop")
-pending = None
-turn = 0
-
-def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-
+mode, pending, turn = os.environ.get("HANLIN_MOCK_MODE", "loop"), None, 0
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
-    msg = json.loads(raw)
-    rid = msg.get("id")
-    method = msg.get("method")
-    if method == "initialize":
-        if mode == "initfail":
-            send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "init boom"}})
-            continue
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize":
+        if mode == "initfail": send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "init boom"}}); continue
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
-    elif method in ("session/new", "session/load"):
+    elif meth in ("session/new", "session/load"):
+        if mode == "permopen": send({"jsonrpc": "2.0", "id": 99, "method": "session/request_permission", "params": {}}); continue
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-sess-1"}})
-    elif method == "session/set_model":
-        send({"jsonrpc": "2.0", "id": rid, "result": {}})
-    elif method == "session/prompt":
-        if mode == "crash":
-            sys.exit(1)
-        if mode == "promptfail":
-            send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32001, "message": "prompt boom"}})
-            continue
-        text = msg["params"]["prompt"][0]["text"]
+    elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif meth == "session/prompt":
+        if mode == "crash": sys.exit(1)
+        if mode == "perm": send({"jsonrpc": "2.0", "id": 99, "method": "session/request_permission", "params": {}}); continue
+        if mode == "promptfail": send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32001, "message": "prompt boom"}}); continue
+        text = m["params"]["prompt"][0]["text"]
         if pending is not None:
             old_id, cmd = pending
             send({"jsonrpc": "2.0", "id": old_id, "result": {"stopReason": "end_turn"}})
-            subprocess.run(cmd, shell=True, check=True)
-            pending = None
-            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
-            continue
-        m = re.search(r"`([^`]+obligation submit[^`]+)`", text)
-        assert m, text
-        turn += 1
-        art = "artifact:v1" if turn == 1 else "artifact:v2"
-        cmd = m.group(1).replace("<concise-result-or-path>", art)
-        if mode == "loop" and turn == 1:
-            pending = (rid, cmd)
-        else:
-            subprocess.run(cmd, shell=True, check=True)
-            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            subprocess.run(cmd, shell=True, check=True); pending = None
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
+        jm = re.search(r"`([^`]+obligation judge[^`]+)`", text)
+        if jm:
+            cmd = re.sub(r" --repair \S+", "", jm.group(1).replace("<true|false>", "true").replace("<findings>", "ok"))
+            subprocess.run(cmd, shell=True, check=True); send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
+        cm = re.search(r"`([^`]+obligation submit[^`]+)`", text); assert cm, text
+        turn += 1; art = "artifact:v1" if turn == 1 else "artifact:v2"
+        cmd = cm.group(1).replace("<concise-result-or-path>", art)
+        if mode == "loop" and turn == 1: pending = (rid, cmd)
+        else: subprocess.run(cmd, shell=True, check=True); send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
-const CODEX: &str = r#"import json, re, subprocess, sys
-
+const CODEX: &str = r#"import json, os, re, subprocess, sys
 round_num = 0
-
-def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
-    msg = json.loads(raw)
-    rid = msg.get("id")
-    method = msg.get("method")
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": rid, "result": {"userAgent": "mock"}})
-    elif method in ("thread/start", "thread/resume"):
-        model = msg["params"].get("model", "gpt-6.2-sol")
-        send({"jsonrpc": "2.0", "id": rid, "result": {"thread": {"id": "codex-th-1"}, "model": model}})
-    elif method == "turn/start":
-        tid = f"turn-{rid}"
-        send({"jsonrpc": "2.0", "id": rid, "result": {"turn": {"id": tid}}})
-        text = msg["params"]["input"][0]["text"]
-        m = re.search(r"`([^`]+obligation judge[^`]+)`", text)
-        assert m, text
-        round_num += 1
-        base = m.group(1)
-        if round_num == 1:
-            cmd = base.replace("<true|false>", "false").replace("<findings>", "needs-v2")
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"userAgent": "mock"}})
+    elif method_match := (meth in ("thread/start", "thread/resume")):
+        res = {"thread": {"id": "codex-th-1"}}
+        if os.environ.get("HANLIN_MOCK_NOMODEL") != "1": res["model"] = m["params"].get("model", "gpt-6.2-sol")
+        send({"jsonrpc": "2.0", "id": rid, "result": res})
+    elif meth == "turn/start":
+        tid = f"turn-{rid}"; send({"jsonrpc": "2.0", "id": rid, "result": {"turn": {"id": tid}}})
+        text = m["params"]["input"][0]["text"]
+        jm = re.search(r"`([^`]+obligation judge[^`]+)`", text)
+        if jm:
+            base = jm.group(1)
+            if round_num == 0 and os.environ.get("HANLIN_MOCK_MODE") == "loop":
+                cmd = base.replace("<true|false>", "false").replace("<findings>", "needs-v2")
+            else:
+                cmd = re.sub(r" --repair \S+", "", base.replace("<true|false>", "true").replace("<findings>", "verified-v2"))
+            round_num += 1
         else:
-            cmd = base.replace("<true|false>", "true").replace("<findings>", "verified-v2").replace(" --repair author", "")
+            cm = re.search(r"`([^`]+obligation submit[^`]+)`", text); assert cm, text
+            cmd = cm.group(1).replace("<concise-result-or-path>", "artifact:codex")
         subprocess.run(cmd, shell=True, check=True)
         send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"threadId": "codex-th-1", "turn": {"id": tid, "status": "completed"}}})
 "#;
@@ -115,72 +94,47 @@ impl Env {
         }
     }
 
-    fn call(&self, args: &[&str]) -> Output {
-        let bin = env!("CARGO_BIN_EXE_hanlin");
-        Command::new(bin)
-            .env("HANLIN_MOCK_AGY", &self.agy)
+    fn cmd(&self, line: &str) -> Command {
+        let line = line.replace("CWD", self.work.to_str().expect("utf8"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        c.env("HANLIN_MOCK_AGY", &self.agy)
             .env("HANLIN_MOCK_CODEX", &self.codex)
             .env("HANLIN_MOCK_MODE", &self.mode)
             .args(["--home", self.home.to_str().expect("utf8"), "--json"])
-            .args(args)
-            .output()
-            .expect("run hanlin")
+            .args(line.split('|'));
+        c
     }
 
-    fn invoke(&self, args: &[&str]) -> Value {
-        let out = self.call(args);
+    fn run(&self, line: &str) -> Value {
+        let out = self.cmd(line).output().expect("run");
         assert!(out.status.success(), "stderr: {}", stderr(&out));
         serde_json::from_slice(&out.stdout).expect("json")
     }
 
     fn template(&self, name: &str, supplies: &[&str]) {
-        let mut args = vec!["template", "set", "--name", name];
-        for s in supplies {
-            args.extend(["--supply", s]);
-        }
-        self.invoke(&args);
+        let tail = supplies
+            .iter()
+            .map(|s| format!("--supply|{s}"))
+            .collect::<Vec<_>>()
+            .join("|");
+        self.run(&format!("template|set|--name|{name}|{tail}"));
     }
 
     fn commission(&self, form: &str, cwd: &Path, tpl: &str, verify: bool) -> Output {
         let path = cwd.to_str().expect("utf8");
-        let mut args = vec![
-            "commission",
-            "--formation",
-            form,
-            "--goal",
-            "ship",
-            "--cwd",
-            path,
-            "--template",
-            tpl,
-            "--summary",
-            "work",
-            "--idle",
-            "5",
-        ];
-        if verify {
-            args.push("--verify");
-        }
-        self.call(&args)
+        let extra = if verify { "|--verify" } else { "" };
+        self.cmd(&format!("commission|--formation|{form}|--goal|ship|--cwd|{path}|--template|{tpl}|--summary|work|--idle|5{extra}")).output().expect("run")
     }
 
     fn launch(&self, form: &str, tpl: &str, verify: bool) {
-        assert!(
-            self.commission(form, &self.work, tpl, verify)
-                .status
-                .success()
-        );
+        let out = self.commission(form, &self.work, tpl, verify);
+        assert!(out.status.success(), "{}", stderr(&out));
     }
 
     fn wait(&self, form: &str, timeout: &str) -> Value {
-        self.invoke(&[
-            "wait",
-            "--formation",
-            form,
-            "--settled",
-            "--timeout",
-            timeout,
-        ])
+        self.run(&format!(
+            "wait|--formation|{form}|--settled|--timeout|{timeout}"
+        ))
     }
 }
 
@@ -194,21 +148,15 @@ fn ledger(home: &Path) -> Value {
 }
 
 fn stalled(view: &Value, delivery: &str, needle: &str) {
-    let unknowns = view["unknowns"].as_array().expect("unknowns");
-    let waiting = view["waiting"].as_array().expect("waiting");
-    assert_eq!((unknowns.len(), waiting.len()), (1, 1));
-    assert_eq!(unknowns[0]["delivery"], delivery);
-    assert_eq!(unknowns[0]["seat"], "author");
-    assert_eq!(unknowns[0]["obligation"], waiting[0]["id"]);
+    let u = view["unknowns"].as_array().expect("unknowns");
+    let w = view["waiting"].as_array().expect("waiting");
+    assert_eq!((u.len(), w.len()), (1, 1));
+    assert!(u[0]["delivery"] == delivery && u[0]["seat"] == "author");
     assert!(
-        unknowns[0]["detail"]
-            .as_str()
-            .expect("detail")
-            .contains(needle)
+        u[0]["obligation"] == w[0]["id"] && u[0]["detail"].as_str().expect("d").contains(needle)
     );
-    assert_eq!(view["seats"][0]["active"]["lifecycle"], "stale");
-    assert_eq!(view["seats"][0]["active"]["id"], unknowns[0]["binding"]);
-    assert_eq!(waiting[0]["state"], "pending");
+    assert!(view["seats"][0]["active"]["lifecycle"] == "stale" && w[0]["state"] == "pending");
+    assert_eq!(view["seats"][0]["active"]["id"], u[0]["binding"]);
 }
 
 #[test]
@@ -220,25 +168,14 @@ fn closedloop() {
     );
     env.launch("f-live", "scholar", true);
     thread::sleep(Duration::from_millis(300));
-    env.invoke(&[
-        "post",
-        "--formation",
-        "f-live",
-        "--author",
-        "coordinator",
-        "--key",
-        "steer-1",
-        "--body",
-        "keep minimal",
-        "--mention",
-        "author",
-    ]);
+    env.run("post|--formation|f-live|--author|coordinator|--key|steer-1|--body|keep minimal|--mention|author");
     let view = env.wait("f-live", "15");
-    assert!(view["waiting"].as_array().expect("waiting").is_empty());
-    assert!(view["unknowns"].as_array().expect("unknowns").is_empty());
+    assert!(
+        view["waiting"].as_array().expect("w").is_empty()
+            && view["unknowns"].as_array().expect("u").is_empty()
+    );
     let reviews = view["reviews"].as_array().expect("reviews");
-    assert_eq!(reviews.len(), 4);
-    assert_eq!(reviews.last().expect("last")["state"], "approved");
+    assert!(reviews.len() == 4 && reviews.last().expect("last")["state"] == "approved");
 }
 
 #[test]
@@ -246,55 +183,118 @@ fn disconnect() {
     let env = Env::new("crash");
     env.template("fragile", &["agy:gemini-4-carbon-low"]);
     env.launch("f-drop", "fragile", false);
-    let view = env.wait("f-drop", "10");
-    stalled(&view, "unknown", "closed");
+    stalled(&env.wait("f-drop", "10"), "unknown", "closed");
 }
 
 #[test]
 fn badcwd() {
     let env = Env::new("solo");
-    let missing = env.dir.path().join("missing");
-    let file = env.dir.path().join("notdir");
+    let (missing, file) = (
+        env.dir.path().join("missing"),
+        env.dir.path().join("notdir"),
+    );
     fs::write(&file, "x").expect("write file");
     env.template("solo", &["agy:gemini-4-argon-medium"]);
     for (bad, msg) in [(&missing, "does not exist"), (&file, "not a directory")] {
         let out = env.commission("f-cwd", bad, "solo", false);
-        assert!(!out.status.success());
-        assert!(stderr(&out).contains(msg));
+        assert!(!out.status.success() && stderr(&out).contains(msg));
         assert!(
             ledger(&env.home)["obligations"]
                 .as_object()
-                .expect("obs")
+                .expect("o")
                 .is_empty()
         );
     }
     env.launch("f-cwd", "solo", false);
     let view = env.wait("f-cwd", "10");
-    assert!(view["waiting"].as_array().expect("waiting").is_empty());
-    assert!(view["unknowns"].as_array().expect("unknowns").is_empty());
+    assert!(
+        view["waiting"].as_array().expect("w").is_empty()
+            && view["unknowns"].as_array().expect("u").is_empty()
+    );
     let reviews = view["reviews"].as_array().expect("reviews");
-    assert_eq!(reviews.len(), 1);
-    assert_eq!(reviews[0]["state"], "submitted");
+    assert!(reviews.len() == 1 && reviews[0]["state"] == "submitted");
     assert!(env.home.join("logs/serve-f-cwd.log").exists());
 }
 
-fn checkfail(mode: &str, form: &str, needle: &str) {
-    let env = Env::new(mode);
-    env.template("broken", &["agy:gemini-4-carbon-low"]);
-    env.launch(form, "broken", false);
-    let start = Instant::now();
-    let view = env.wait(form, "10");
-    assert!(start.elapsed() < Duration::from_secs(5));
-    stalled(&view, "failed", needle);
-    assert!(env.home.join(format!("logs/serve-{form}.log")).exists());
+#[test]
+fn failmodes() {
+    for (mode, form, needle) in [
+        ("initfail", "f-init", "initialize"),
+        ("promptfail", "f-prompt", "prompt boom"),
+    ] {
+        let env = Env::new(mode);
+        env.template("broken", &["agy:gemini-4-carbon-low"]);
+        env.launch(form, "broken", false);
+        let start = Instant::now();
+        let view = env.wait(form, "10");
+        assert!(start.elapsed() < Duration::from_secs(5));
+        stalled(&view, "failed", needle);
+        assert!(env.home.join(format!("logs/serve-{form}.log")).exists());
+    }
 }
 
 #[test]
-fn initfail() {
-    checkfail("initfail", "f-init", "initialize");
+fn distinctverify() {
+    let env = Env::new("solo");
+    env.template("mono", &["agy:gemini-4-argon-medium"]);
+    env.template("dual", &["agy:gemini-4-argon-medium", "codex:gpt-6.2-sol"]);
+    let bad = env.cmd("commission|--formation|f-no|--goal|g|--cwd|CWD|--template|mono|--summary|w|--verify|--distinct").output().expect("r");
+    assert!(!bad.status.success() && stderr(&bad).contains("no distinct-vendor healthy candidate"));
+    env.launch("f-mono", "mono", true);
+    let vm = env.wait("f-mono", "10");
+    assert!(vm["closable"] == true && vm["awaiting"].as_array().expect("a").is_empty());
+    let ms = vm["seats"].as_array().expect("s");
+    assert!(ms.iter().all(|s| s["active"]["snapshot"]["vendor"] == "agy"
+        && s["active"]["snapshot"]["confirmed"].is_null()));
+    let ok = env.cmd("commission|--formation|f-dual|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").env("HANLIN_MOCK_NOMODEL", "1").output().expect("r");
+    assert!(ok.status.success(), "{}", stderr(&ok));
+    let vd = env.wait("f-dual", "10");
+    let seats = vd["seats"].as_array().expect("s");
+    assert_ne!(
+        seats[0]["active"]["snapshot"]["vendor"],
+        seats[1]["active"]["snapshot"]["vendor"]
+    );
+    assert!(
+        seats
+            .iter()
+            .all(|s| s["active"]["snapshot"]["confirmed"].is_null())
+    );
+    env.run("formation|create|--id|f-pre|--goal|g|--seat|author:author|--seat|verifier:verifier");
+    env.run(
+        "seat|bind|--formation|f-pre|--seat|verifier|--worker|wv|--template|dual|--entry|agy-acp",
+    );
+    let pre = env.cmd("commission|--formation|f-pre|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").output().expect("r");
+    assert!(pre.status.success(), "{}", stderr(&pre));
+    let vp = env.wait("f-pre", "10");
+    assert!(
+        vp["unknowns"].as_array().expect("u").is_empty()
+            && vp["waiting"].as_array().expect("w").is_empty()
+    );
+    assert_eq!(vp["closable"], true);
+    let revs = vp["reviews"].as_array().expect("r");
+    assert!(revs.len() == 2 && revs.iter().all(|r| r["state"] == "approved"));
+    let ps = vp["seats"].as_array().expect("s");
+    assert_ne!(
+        ps[0]["active"]["snapshot"]["vendor"],
+        ps[1]["active"]["snapshot"]["vendor"]
+    );
+    env.run("formation|create|--id|f-same|--goal|g|--seat|author:author|--seat|verifier:verifier");
+    env.run("seat|bind|--formation|f-same|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
+    env.run("seat|bind|--formation|f-same|--seat|verifier|--worker|wv|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
+    let same = env.cmd("commission|--formation|f-same|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct").output().expect("r");
+    assert!(!same.status.success() && stderr(&same).contains("policy:"));
 }
 
 #[test]
-fn promptfail() {
-    checkfail("promptfail", "f-prompt", "prompt boom");
+fn inheritauth() {
+    for (mode, form) in [("perm", "f-perm"), ("permopen", "f-perm-open")] {
+        let env = Env::new(mode);
+        env.run("template|set|--name|guarded|--supply|agy:gemini-4-argon-medium|--policy|inherit");
+        let start = Instant::now();
+        env.launch(form, "guarded", false);
+        let view = env.wait(form, "10");
+        assert!(start.elapsed() < Duration::from_secs(5));
+        stalled(&view, "auth", "inherit policy");
+        assert_eq!(view["seats"][0]["active"]["snapshot"]["policy"], "inherit");
+    }
 }

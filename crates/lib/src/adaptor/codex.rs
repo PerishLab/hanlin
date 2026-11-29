@@ -1,14 +1,21 @@
-use super::rpc::{Frame, reader, send, wait};
+use super::rpc::{Frame, launch, reader, send, wait};
 use super::{Boot, Event, classify};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::Delivery;
+use crate::model::{Delivery, Policy};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::env;
 use std::mem;
-use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin};
 use std::sync::mpsc::Receiver;
+
+const ARGS: &[&str] = &[
+    "app-server",
+    "--stdio",
+    "-c",
+    "agents.enabled=false",
+    "-c",
+    "features.multi_agent=false",
+];
 
 pub struct Codex {
     child: Child,
@@ -27,7 +34,7 @@ pub struct Codex {
 
 impl Codex {
     pub fn connect(boot: Boot) -> Outcome<Self> {
-        let mut child = spawn(&boot.cwd)?;
+        let mut child = launch("HANLIN_MOCK_CODEX", "codex", ARGS, (&boot.cwd, boot.policy))?;
         let stdin = child
             .stdin
             .take()
@@ -50,7 +57,10 @@ impl Codex {
             settled: None,
             ready: VecDeque::new(),
         };
-        client.handshake(boot)?;
+        if let Err(err) = client.handshake(boot) {
+            client.shutdown();
+            return Err(err);
+        }
         Ok(client)
     }
 
@@ -94,14 +104,18 @@ impl Codex {
         }
     }
 
+    fn clear(&mut self) {
+        self.turn = None;
+        self.pending = None;
+        self.buffered.clear();
+        self.steers.clear();
+        self.settled = None;
+        self.ready.clear();
+    }
+
     fn closed(&mut self) -> Event {
         if self.busy() {
-            self.turn = None;
-            self.pending = None;
-            self.buffered.clear();
-            self.steers.clear();
-            self.settled = None;
-            self.ready.clear();
+            self.clear();
             return Event::Unknown("codex closed while turn active".to_owned());
         }
         Event::Closed
@@ -139,10 +153,12 @@ impl Codex {
         let mut params = json!({
             "cwd": boot.cwd,
             "model": boot.model,
-            "approvalPolicy": "never",
-            "sandbox": "danger-full-access",
             "developerInstructions": boot.primer
         });
+        if boot.policy == Policy::Autonomous {
+            params["approvalPolicy"] = json!("never");
+            params["sandbox"] = json!("danger-full-access");
+        }
         let opened = match boot.resume {
             Some(tid) => {
                 params["threadId"] = json!(tid);
@@ -159,14 +175,20 @@ impl Codex {
         let model = opened
             .pointer("/result/model")
             .and_then(Value::as_str)
-            .map(str::to_owned)
-            .or(Some(boot.model));
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
         self.thread = tid;
         self.confirmed = model;
         Ok(())
     }
 
     fn handle(&mut self, msg: Value) -> Option<Event> {
+        if msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null()) {
+            self.clear();
+            return Some(Event::Auth(
+                "approval requested under inherit policy".to_owned(),
+            ));
+        }
         if let Some(id) = msg.get("id").and_then(Value::as_u64) {
             return self.reply(id, &msg);
         }
@@ -266,31 +288,4 @@ impl Codex {
 
 fn payload(text: &str) -> Value {
     json!([{"type": "text", "text": text, "text_elements": []}])
-}
-
-fn spawn(cwd: &Path) -> Outcome<Child> {
-    let mut cmd = if let Ok(script) = env::var("HANLIN_MOCK_CODEX")
-        && !script.trim().is_empty()
-    {
-        let mut c = Command::new("python3");
-        c.arg("-u").arg(script);
-        c
-    } else {
-        let mut c = Command::new("codex");
-        c.args([
-            "app-server",
-            "--stdio",
-            "-c",
-            "agents.enabled=false",
-            "-c",
-            "features.multi_agent=false",
-        ]);
-        c
-    };
-    cmd.current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    cmd.spawn()
-        .map_err(|e| Fault::new(Class::State, format!("spawn codex: {e}")))
 }
