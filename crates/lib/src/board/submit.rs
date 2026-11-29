@@ -33,25 +33,36 @@ impl Store {
     fn answer(&mut self, ob: &Obligation, req: &Submit) -> Outcome<u64> {
         let start = ob.post.unwrap_or(0);
         let binding = Some(req.binding);
+        let key = format!("ob-{}-reply", ob.id);
+        let question = ob.post.map(|seq| format!("reply-{seq}-{}", ob.seat));
         if let Some(post) = self
             .ledger
             .posts
             .iter()
             .rev()
-            .find(|p| p.formation == ob.formation && p.sequence > start && p.binding == binding)
+            .filter(|p| p.formation == ob.formation && p.sequence > start && p.binding == binding)
+            .filter(|p| !p.reply && (p.key == key || question.as_ref() == Some(&p.key)))
+            .find(|p| {
+                self.ledger.obligations.values().all(|other| {
+                    other.formation != ob.formation
+                        || other.id == ob.id
+                        || other.post != Some(p.sequence)
+                })
+            })
         {
             return Ok(post.sequence);
         }
+        let latest = self.checkopen(&ob.formation)?.sequence.max(start);
         let post = self.publish(Draft {
             formation: ob.formation.clone(),
             author: ob.seat.clone(),
             binding,
-            key: format!("ob-{}-reply", ob.id),
+            key,
             body: req.artifact.clone(),
             mentions: vec!["coordinator".to_owned()],
             reply: false,
         })?;
-        if post.binding != binding || post.sequence <= start {
+        if post.sequence <= latest {
             return Err(Fault::new(
                 Class::Conflict,
                 "obligation reply key already used",

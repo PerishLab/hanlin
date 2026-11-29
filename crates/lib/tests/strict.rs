@@ -1,7 +1,7 @@
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
-use hanlin::error::Class;
-use hanlin::model::{Candidate, Duty, Policy, Tier, Vendor};
+use hanlin::error::{Class, Outcome};
+use hanlin::model::{Candidate, Duty, Policy, Post, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use tempfile::tempdir;
@@ -221,25 +221,31 @@ fn charters() {
     .expect("charters");
 }
 
-fn draft(key: &str, binding: Option<u64>, body: &str) -> Draft {
+fn draft(form: &str, key: &str, binding: Option<u64>, body: &str) -> Draft {
+    let (author, mentions) = if binding.is_some() {
+        ("author", Vec::new())
+    } else {
+        ("coordinator", vec!["author".to_owned()])
+    };
     Draft {
-        formation: "f".to_owned(),
-        author: if binding.is_some() {
-            "author"
-        } else {
-            "coordinator"
-        }
-        .to_owned(),
+        formation: form.to_owned(),
+        author: author.to_owned(),
         binding,
         key: key.to_owned(),
         body: body.to_owned(),
-        mentions: binding
-            .is_none()
-            .then(|| "author".to_owned())
-            .into_iter()
-            .collect(),
+        mentions,
         reply: binding.is_none(),
     }
+}
+
+fn answer(s: &mut Store, binding: u64, id: u64, body: &str) -> Outcome<Post> {
+    let item = s.submit(Submit {
+        obligation: id,
+        binding,
+        artifact: body.to_owned(),
+        post: None,
+    })?;
+    s.lookup("f", &item.post.expect("answer sequence").to_string())
 }
 
 #[test]
@@ -247,42 +253,46 @@ fn answers() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(preset(None, None, vec![cand(Vendor::Agy, "m", true)]))?;
-        s.create(
-            "f",
-            "answer",
-            vec![("author".to_owned(), "author".to_owned())],
-        )?;
+        s.create("f", "answer", vec![("author".into(), "author".into())])?;
+        s.create("other", "overlap", vec![("author".into(), "author".into())])?;
         let binding = s.bind(assign("f", "author", "worker", "dual"))?.id;
-        let mut before = s
-            .publish(draft("old", Some(binding), "old reply"))?
-            .sequence;
-        for (key, manual) in [("first", false), ("second", true)] {
-            let question = s.publish(draft(key, None, "what now?"))?;
-            assert_eq!(question.sequence, before + 1);
+        s.bind(assign("other", "author", "other", "dual"))?;
+        s.publish(draft("f", "first", None, "Q1"))?;
+        s.publish(draft("f", "second", None, "Q2"))?;
+        let waiting = s.inspect("f")?.waiting;
+        assert_eq!(waiting.len(), 2);
+        let one = answer(s, binding, waiting[0].id, "answer 1")?;
+        let two = answer(s, binding, waiting[1].id, "answer 2")?;
+        assert_ne!(one.sequence, two.sequence);
+        assert_eq!(one.body, "answer 1");
+        assert_eq!(two.body, "answer 2");
+
+        for case in ["progress", "obligation", "question"] {
+            let question = s.publish(draft("f", case, None, "what now?"))?;
             let id = s.inspect("f")?.waiting[0].id;
-            if manual {
-                s.publish(draft("manual", Some(binding), "manual reply"))?;
+            let generated = format!("ob-{id}-reply");
+            let key = match case {
+                "progress" => "progress-1".to_owned(),
+                "obligation" => generated.clone(),
+                _ => format!("reply-{}-author", question.sequence),
+            };
+            let manual = s.publish(draft("f", &key, Some(binding), "manual post"))?;
+            for next in s.inspect("other")?.sequence..manual.sequence {
+                s.publish(draft("other", &next.to_string(), None, "overlap"))?;
             }
-            let answer = s.submit(Submit {
-                obligation: id,
-                binding,
-                artifact: "done".to_owned(),
-                post: None,
-            })?;
-            before = question.sequence + 1;
-            assert_eq!(answer.post, Some(before));
-            let post = s.lookup("f", &before.to_string())?;
+            let post = answer(s, binding, id, "answer 1")?;
+            if case == "progress" {
+                assert_eq!(post.sequence, manual.sequence + 1);
+                assert_eq!(post.key, generated);
+                assert_eq!(post.body, "answer 1");
+                assert_eq!(post.mentions, vec!["coordinator"]);
+            } else {
+                assert_eq!(post, manual);
+            }
             assert_eq!(post.binding, Some(binding));
             assert_eq!(post.author, "author");
-            if manual {
-                assert_eq!(post.body, "manual reply");
-            } else {
-                assert_eq!(post.key, format!("ob-{id}-reply"));
-                assert_eq!(post.body, "done");
-                assert_eq!(post.mentions, vec!["coordinator"]);
-                assert!(!post.reply);
-            }
-            assert_eq!(s.inspect("f")?.sequence, before);
+            assert!(!post.reply);
+            assert_eq!(s.inspect("f")?.sequence, post.sequence);
         }
         Ok(())
     })
