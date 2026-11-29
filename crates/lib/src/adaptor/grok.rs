@@ -1,0 +1,220 @@
+use super::rpc::{Frame, launch, reader, send, wait};
+use super::{Boot, Event, classify};
+use crate::error::{Class, Fault, Outcome};
+use crate::model::{Delivery, Policy};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::process::{Child, ChildStdin};
+use std::sync::mpsc::Receiver;
+
+pub struct Grok {
+    child: Child,
+    stdin: ChildStdin,
+    rx: Receiver<Frame>,
+    counter: u64,
+    pub session: String,
+    pub confirmed: Option<String>,
+    active: Option<u64>,
+    handoff: BTreeSet<u64>,
+}
+
+impl Grok {
+    pub fn connect(boot: Boot) -> Outcome<Self> {
+        let mut child = launch(
+            "HANLIN_MOCK_GROK",
+            "grok",
+            args(boot.policy),
+            (&boot.cwd, boot.policy, boot.effort.as_deref()),
+        )?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Fault::new(Class::State, "grok stdin unavailable"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| Fault::new(Class::State, "grok stdout unavailable"))?;
+        let mut client = Self {
+            child,
+            stdin,
+            rx: reader(stdout),
+            counter: 0,
+            session: String::new(),
+            confirmed: None,
+            active: None,
+            handoff: BTreeSet::new(),
+        };
+        if let Err(err) = client.handshake(boot) {
+            client.shutdown();
+            return Err(err);
+        }
+        Ok(client)
+    }
+
+    pub fn busy(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
+        let id = self.next();
+        let prompt = json!([{"type": "text", "text": text}]);
+        let params = json!({"sessionId": self.session, "prompt": prompt});
+        let body =
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": params});
+        send(&mut self.stdin, &body)?;
+        if let Some(prev) = self.active.replace(id) {
+            self.handoff.insert(prev);
+            return Ok(Delivery::Queued);
+        }
+        Ok(Delivery::Started)
+    }
+
+    pub fn poll(&mut self) -> Option<Event> {
+        while let Ok(frame) = self.rx.try_recv() {
+            if let Some(ev) = self.step(frame) {
+                return Some(ev);
+            }
+        }
+        None
+    }
+
+    pub fn shutdown(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    fn step(&mut self, frame: Frame) -> Option<Event> {
+        match frame {
+            Frame::Line(msg) => self.handle(msg),
+            Frame::Closed => Some(self.closed()),
+        }
+    }
+
+    fn closed(&mut self) -> Event {
+        let pending = self.active.take().is_some();
+        self.handoff.clear();
+        if pending {
+            return Event::Unknown("grok acp closed while turn active".to_owned());
+        }
+        Event::Closed
+    }
+
+    fn handshake(&mut self, boot: Boot) -> Outcome<()> {
+        let info = json!({"name": "hanlin", "version": "0.1.0"});
+        let init = json!({"protocolVersion": 1, "clientCapabilities": {}, "clientInfo": info});
+        self.request("initialize", init)?;
+        let sid = match boot.resume {
+            Some(prev) => {
+                let extra = loadmeta(boot.policy);
+                let opened = self.request(
+                    "session/load",
+                    json!({"sessionId": prev, "cwd": boot.cwd, "mcpServers": [], "_meta": extra}),
+                )?;
+                nonempty(opened.pointer("/result/sessionId")).unwrap_or(prev)
+            }
+            None => {
+                let extra = newmeta(boot.policy, &boot.primer);
+                let opened = self.request(
+                    "session/new",
+                    json!({"cwd": boot.cwd, "mcpServers": [], "_meta": extra}),
+                )?;
+                nonempty(opened.pointer("/result/sessionId"))
+                    .ok_or_else(|| Fault::new(Class::State, "grok session missing sessionId"))?
+            }
+        };
+        let setres = self.request(
+            "session/set_model",
+            json!({"sessionId": sid, "modelId": boot.model}),
+        )?;
+        let confirmed = modelid(&setres);
+        if let Some(eff) = boot.effort.as_deref() {
+            let value = json!({"value": eff});
+            self.request(
+                "session/set_config_option",
+                json!({"sessionId": sid, "configId": "reasoning_effort", "value": value}),
+            )?;
+        }
+        self.session = sid;
+        self.confirmed = confirmed;
+        Ok(())
+    }
+
+    fn handle(&mut self, msg: Value) -> Option<Event> {
+        if msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null()) {
+            self.active = None;
+            self.handoff.clear();
+            return Some(Event::Auth(
+                "permission approval requested under inherit policy".to_owned(),
+            ));
+        }
+        let id = msg.get("id")?.as_u64()?;
+        if self.handoff.remove(&id) {
+            if let Some(err) = msg.get("error") {
+                return Some(classify(err.to_string()));
+            }
+            return Some(Event::Accepted("prompt handoff".to_owned()));
+        }
+        if Some(id) != self.active {
+            return None;
+        }
+        self.active = None;
+        if let Some(err) = msg.get("error") {
+            return Some(classify(err.to_string()));
+        }
+        Some(Event::Completed)
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Outcome<Value> {
+        let id = self.next();
+        let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        send(&mut self.stdin, &req)?;
+        wait(&self.rx, id, method)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.counter = self.counter.saturating_add(1);
+        self.counter
+    }
+}
+
+fn args(policy: Policy) -> &'static [&'static str] {
+    match policy {
+        Policy::Autonomous => &["agent", "--no-leader", "--always-approve", "stdio"],
+        Policy::Inherit => &["agent", "--no-leader", "stdio"],
+    }
+}
+
+fn loadmeta(policy: Policy) -> Value {
+    match policy {
+        Policy::Autonomous => json!({"yoloMode": true}),
+        Policy::Inherit => json!({}),
+    }
+}
+
+fn newmeta(policy: Policy, primer: &str) -> Value {
+    match policy {
+        Policy::Autonomous => json!({"rules": primer, "yoloMode": true}),
+        Policy::Inherit => json!({"rules": primer}),
+    }
+}
+
+fn nonempty(val: Option<&Value>) -> Option<String> {
+    let text = val?.as_str()?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(text.to_owned())
+}
+
+fn modelid(val: &Value) -> Option<String> {
+    for ptr in [
+        "/result/_meta/model/Ok",
+        "/result/modelId",
+        "/result/currentModelId",
+    ] {
+        if let Some(s) = nonempty(val.pointer(ptr)) {
+            return Some(s);
+        }
+    }
+    None
+}

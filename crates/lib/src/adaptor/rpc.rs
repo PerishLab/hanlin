@@ -67,8 +67,13 @@ fn check(frame: Frame, id: u64, label: &str) -> Outcome<Option<Value>> {
     }
 }
 
-pub fn launch(mockvar: &str, bin: &str, args: &[&str], spec: (&Path, Policy)) -> Outcome<Child> {
-    let (cwd, policy) = spec;
+pub fn launch(
+    mockvar: &str,
+    bin: &str,
+    args: &[&str],
+    spec: (&Path, Policy, Option<&str>),
+) -> Outcome<Child> {
+    let (cwd, policy, effort) = spec;
     let mut cmd = if let Ok(script) = env::var(mockvar)
         && !script.trim().is_empty()
     {
@@ -78,6 +83,11 @@ pub fn launch(mockvar: &str, bin: &str, args: &[&str], spec: (&Path, Policy)) ->
         };
         let mut c = Command::new("python3");
         c.arg("-u").arg(script).env("HANLIN_POLICY", tag);
+        if let Some(eff) = effort {
+            c.env("HANLIN_EFFORT", eff);
+        } else {
+            c.env_remove("HANLIN_EFFORT");
+        }
         c
     } else {
         let mut c = Command::new(bin);

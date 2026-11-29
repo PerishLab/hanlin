@@ -1,6 +1,6 @@
-use super::missing;
+use super::{Pin, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Formation, Obligation, Snapshot, State, Vendor};
+use crate::model::{Candidate, Duty, Formation, Obligation, Snapshot, State, Vendor};
 use crate::store::Store;
 
 impl Store {
@@ -93,25 +93,34 @@ impl Store {
         &self,
         template: &str,
         snap: &Snapshot,
-        pin: Option<&(Vendor, String)>,
+        pin: Option<&Pin>,
     ) -> Outcome<()> {
         let tpl = self
             .ledger
             .templates
             .get(template)
             .ok_or_else(|| missing("template", template))?;
-        if let Some((pv, pm)) = pin
-            && (*pv != snap.vendor || *pm != snap.model)
+        if let Some(want) = pin
+            && !samepin(snap, want)
         {
             return Err(Fault::new(
                 Class::Conflict,
                 "pinned candidate mismatches existing binding",
             ));
         }
-        let ok = tpl
-            .supply
+        let pool = tpl.pool(snap.tier);
+        if pool.is_empty() {
+            return Err(Fault::new(
+                Class::Policy,
+                format!(
+                    "tier {} not configured in template: {template}",
+                    snap.tier.tag()
+                ),
+            ));
+        }
+        let ok = pool
             .iter()
-            .any(|c| c.healthy && c.vendor == snap.vendor && c.model == snap.model);
+            .any(|c| matches(c, snap.vendor, &snap.model, snap.effort.as_deref()));
         if !ok {
             return Err(Fault::new(
                 Class::Policy,
@@ -186,6 +195,20 @@ impl Store {
             }
         }
     }
+}
+
+pub(super) fn matches(cand: &Candidate, vendor: Vendor, model: &str, effort: Option<&str>) -> bool {
+    if !cand.healthy || cand.vendor != vendor {
+        return false;
+    }
+    cand.model == model && cand.effort.as_deref() == effort
+}
+
+fn samepin(snap: &Snapshot, pin: &Pin) -> bool {
+    if pin.0 != snap.vendor || pin.1 != snap.model {
+        return false;
+    }
+    pin.2 == snap.effort
 }
 
 fn pushunique(list: &mut Vec<Vendor>, vendor: Vendor) {

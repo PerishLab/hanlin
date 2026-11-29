@@ -1,11 +1,13 @@
 use crate::command::{Cli, Command, Preset, Roster, Team, Work};
 use crate::launch::control;
-use crate::parse::{caller, home, kind, pair, policy, render, runtime, signal, split};
+use crate::parse::{
+    caller, candidates, home, kind, level, pair, policy, render, runtime, signal, split,
+};
 use crate::post::{Notice, publish};
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Outcome;
-use hanlin::model::{Candidate, Observation};
+use hanlin::model::Observation;
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use serde::Serialize;
@@ -44,6 +46,7 @@ impl Context {
                 reply,
                 cwd,
                 template,
+                tier,
                 idle,
             } => self.emit(&publish(
                 &self.dir,
@@ -59,6 +62,7 @@ impl Context {
                     },
                     cwd,
                     template,
+                    tier: tier.map(level),
                     idle,
                 },
             )?),
@@ -117,25 +121,18 @@ impl Context {
             Preset::Set {
                 name,
                 summary,
+                tier,
                 supply,
                 policy: mode,
             } => {
-                let items: Outcome<Vec<Candidate>> = supply
-                    .iter()
-                    .map(|s| {
-                        pair(s).map(|(v, m)| Candidate {
-                            vendor: v,
-                            model: m,
-                            healthy: true,
-                        })
-                    })
-                    .collect();
+                let items = candidates(&supply)?;
                 self.emit(&Store::mutate(&self.dir, |s| {
                     s.define(Spec {
                         name,
                         summary,
-                        supply: items?,
-                        policy: policy(mode),
+                        tier: level(tier),
+                        supply: items,
+                        policy: mode.map(policy),
                     })
                 })?)
             }
@@ -189,6 +186,7 @@ impl Context {
                 worker,
                 role,
                 template,
+                tier,
                 pin,
                 entry,
                 confirmed,
@@ -202,6 +200,7 @@ impl Context {
                     worker,
                     role,
                     template,
+                    tier: tier.map(level),
                     pin: pinned,
                     entry,
                     confirmed,

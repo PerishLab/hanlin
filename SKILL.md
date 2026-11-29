@@ -6,9 +6,10 @@ description: Operate Hanlin, the PerishLab harness-agnostic specialist seat and 
 # Hanlin
 
 Hanlin lets a coordinating agent delegate bounded whole-problem tasks through
-capability templates across resident single-session coding harnesses (`agy` and
-`codex`) without relying on vendor-native multi-agent features. Its
-responsibility, core objects and invariants are owned by [AGENTS.md](AGENTS.md).
+orthogonal domain x tier capability templates across resident single-session
+coding harnesses (`agy`, `codex` and `grok`) without relying on vendor-native
+multi-agent features. Its responsibility, core objects and invariants are owned
+by [AGENTS.md](AGENTS.md).
 
 ## Entry
 
@@ -16,8 +17,10 @@ Select an explicit or default state home (`--home` or `HANLIN_HOME`, defaulting
 to `~/.local/share/hanlin`):
 
 ```bash
-hanlin template set --name scholar --supply agy:gemini-4-hydrogen-high --supply codex:gpt-6.2-sol --json
-hanlin commission --formation <ID> --goal "<GOAL>" --cwd <PATH> --template scholar --verify --summary "<TASK>" --json
+hanlin template set --name systems --tier standard --supply agy:gemini-4-argon-medium --supply codex:gpt-6.2-sol@medium --json
+hanlin template set --name systems --tier heavy --supply grok:grok-5@high --supply codex:gpt-6.2-sol@xhigh --supply agy:gemini-4-hydrogen-high --json
+hanlin commission --formation <ID> --goal "<GOAL>" --cwd <PATH> --template systems --tier heavy --verify --distinct --summary "<TASK>" --json
+# Supply & pin format: `<vendor>:<model>[@<effort>]` (`low|medium|high|xhigh`; vendors: `agy`, `codex`, `grok`, `claude`).
 # Optional strictness: `--verify --distinct` requires >=2 healthy vendors; `--policy inherit` omits skip-permission flags.
 # Inside agy sessions (`--caller auto`), end your turn after `commission` to be woken natively.
 # For non-callback scripts or raw TUIs, wait explicitly:
@@ -27,19 +30,23 @@ hanlin status --formation <ID> --json
 
 ## Minimal routine flow
 
-1. Ensure steady-state capability templates exist (`hanlin template list` /
-   `set`, with `--policy autonomous` by default or `--policy inherit` to keep
-   harness approval prompts).
-2. Delegate a bounded whole-problem task with `hanlin commission` (add
+1. Ensure steady-state domain capability templates exist (`hanlin template list` /
+   `set --name <DOMAIN> [--tier <light|standard|heavy>] --supply <vendor>:<model>[@<effort>]`,
+   preserving sibling tiers and existing `--policy` when omitted; new templates
+   default to `--policy autonomous`, or pass `--policy inherit` to keep harness
+   approval prompts).
+2. Delegate a bounded whole-problem task with `hanlin commission --template <DOMAIN> [--tier <light|standard|heavy>]`
+   (omitting `--tier` reuses the seat's saved tier or defaults to `standard`; add
    `--verify` to bind an independent verifier seat preferring a distinct vendor
    when available, or `--verify --distinct` to enforce strict cross-vendor
    supply, and pass `--seat <SEAT>` to run parallel seats inside one open
    formation under the wave barrier before verification), steer a running seat
    when needed via `hanlin post ... --mention <seat>`, and add `--reply`
-   (`hanlin post ... --mention <seat> --reply`) to assign a `Decide` obligation
-   that steers a busy seat or wakes an idle seat on an open formation (supplying
-   `--cwd` and `--template` if the seat has none saved) to answer on the board
-   and settle the `Decide` obligation without re-commissioning.
+   (`hanlin post ... --mention <seat> --reply [--tier <light|standard|heavy>]`)
+   to assign a `Decide` obligation that steers a busy seat or wakes an idle seat
+   on an open formation (supplying `--cwd`, `--template` and optional `--tier`
+   if the seat has none saved) to answer on the board and settle the `Decide`
+   obligation without re-commissioning.
 3. Inside an `agy` coordinator session, `commission` (`--caller auto` by
    default, override with `--caller agy:<ID>` or `--caller none`) binds your
    session automatically via `ANTIGRAVITY_CONVERSATION_ID` and returns

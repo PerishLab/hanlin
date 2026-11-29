@@ -1,0 +1,220 @@
+use hanlin::adaptor::{Boot, Event, Session};
+use hanlin::error::Class;
+use hanlin::model::{Delivery, Policy, Vendor};
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::tempdir;
+
+static GUARD: Mutex<()> = Mutex::new(());
+
+fn lockenv() -> MutexGuard<'static, ()> {
+    GUARD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn nextevent(sess: &mut Session) -> Event {
+    let start = Instant::now();
+    loop {
+        if let Some(ev) = sess.poll() {
+            return ev;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "event timeout");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn boot(vendor: Vendor, model: &str, effort: Option<&str>, policy: Policy) -> Boot {
+    Boot {
+        vendor,
+        model: model.to_owned(),
+        effort: effort.map(str::to_owned),
+        cwd: Path::new(".").to_path_buf(),
+        primer: "rules-primer".to_owned(),
+        resume: None,
+        policy,
+    }
+}
+
+#[test]
+fn connectandqueue() {
+    let _guard = lockenv();
+    let dir = tempdir().expect("tempdir");
+    let grok = dir.path().join("grok.py");
+    let rec = dir.path().join("rec.json");
+    let src = r#"import json, os, sys
+log = {"policy": os.environ.get("HANLIN_POLICY"), "effort": os.environ.get("HANLIN_EFFORT"), "calls": []}
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+def save(): open(os.environ["HANLIN_TEST_REC"], "w").write(json.dumps(log))
+first = None
+for raw in sys.stdin:
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    log["calls"].append({"method": meth, "params": m.get("params")}); save()
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
+    elif meth == "session/new": send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "g-1", "models": {"currentModelId": "pre-default"}}})
+    elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {"_meta": {"model": {"Ok": "grok-5-confirmed"}}}})
+    elif meth == "session/set_config_option": send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif meth == "session/prompt":
+        if first is None: first = rid
+        else:
+            send({"jsonrpc": "2.0", "id": first, "result": {"stopReason": "end_turn"}})
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            first = None
+"#;
+    fs::write(&grok, src).expect("grok");
+    unsafe {
+        std::env::set_var("HANLIN_MOCK_GROK", &grok);
+        std::env::set_var("HANLIN_TEST_REC", &rec);
+    }
+    let b = boot(Vendor::Grok, "grok-5", Some("high"), Policy::Autonomous);
+    let mut sess = Session::connect(b).expect("connect");
+    assert_eq!(sess.identity(), ("g-1", Some("grok-5-confirmed")));
+    assert!(!sess.busy());
+
+    assert_eq!(sess.send("first").expect("s1"), Delivery::Started);
+    assert!(sess.busy());
+    assert_eq!(sess.send("second").expect("s2"), Delivery::Queued);
+    assert_eq!(
+        nextevent(&mut sess),
+        Event::Accepted("prompt handoff".to_owned())
+    );
+    assert!(sess.busy());
+    assert_eq!(nextevent(&mut sess), Event::Completed);
+    assert!(!sess.busy());
+    sess.shutdown();
+
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
+    assert_eq!(saved["policy"], "autonomous");
+    assert_eq!(saved["effort"], "high");
+    let calls = saved["calls"].as_array().expect("calls");
+    assert_eq!(calls[1]["method"], "session/new");
+    assert_eq!(calls[1]["params"]["_meta"]["rules"], "rules-primer");
+    assert_eq!(calls[1]["params"]["_meta"]["yoloMode"], true);
+    assert_eq!(calls[2]["method"], "session/set_model");
+    assert_eq!(calls[3]["method"], "session/set_config_option");
+    assert_eq!(calls[3]["params"]["configId"], "reasoning_effort");
+    assert_eq!(calls[3]["params"]["value"]["value"], "high");
+
+    unsafe {
+        std::env::remove_var("HANLIN_MOCK_GROK");
+        std::env::remove_var("HANLIN_TEST_REC");
+    }
+}
+
+#[test]
+fn loadwithoutid() {
+    let _guard = lockenv();
+    let dir = tempdir().expect("tempdir");
+    let grok = dir.path().join("grok.py");
+    let rec = dir.path().join("rec.json");
+    let src = r#"import json, os, sys
+log = {"calls": []}
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+for raw in sys.stdin:
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    log["calls"].append({"method": meth, "params": m.get("params")})
+    open(os.environ["HANLIN_TEST_REC"], "w").write(json.dumps(log))
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
+    elif meth == "session/load": send({"jsonrpc": "2.0", "id": rid, "result": {"models": {"currentModelId": "pre-model"}}})
+    elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {}})
+"#;
+    fs::write(&grok, src).expect("grok");
+    unsafe {
+        std::env::set_var("HANLIN_MOCK_GROK", &grok);
+        std::env::set_var("HANLIN_TEST_REC", &rec);
+    }
+    let mut b = boot(Vendor::Grok, "grok-5", None, Policy::Inherit);
+    b.resume = Some("keep-sid-77".to_owned());
+    let mut sess = Session::connect(b).expect("load");
+    assert_eq!(sess.identity(), ("keep-sid-77", None));
+    sess.shutdown();
+
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
+    let calls = saved["calls"].as_array().expect("calls");
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[1]["method"], "session/load");
+    assert_eq!(calls[1]["params"]["sessionId"], "keep-sid-77");
+    assert_eq!(calls[1]["params"]["_meta"], serde_json::json!({}));
+
+    unsafe {
+        std::env::remove_var("HANLIN_MOCK_GROK");
+        std::env::remove_var("HANLIN_TEST_REC");
+    }
+}
+
+#[test]
+fn inheritandcodexeffort() {
+    let _guard = lockenv();
+    let dir = tempdir().expect("tempdir");
+    let ghand = dir.path().join("ghand.py");
+    let gturn = dir.path().join("gturn.py");
+    let codex = dir.path().join("codex.py");
+    let rec = dir.path().join("rec.json");
+    let hsrc = r#"import json, sys
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+for raw in sys.stdin:
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
+    elif meth == "session/new": send({"jsonrpc": "2.0", "id": 77, "method": "session/request_permission", "params": {}})
+"#;
+    let tsrc = r#"import json, sys
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+for raw in sys.stdin:
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
+    elif meth == "session/new": send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "g-auth"}})
+    elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {"modelId": "grok-5"}})
+    elif meth == "session/prompt": send({"jsonrpc": "2.0", "id": 88, "method": "session/request_permission", "params": {}})
+"#;
+    let csrc = r#"import json, os, sys
+def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+for raw in sys.stdin:
+    m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
+    if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"userAgent": "m"}})
+    elif meth == "thread/start":
+        open(os.environ["HANLIN_TEST_REC"], "w").write(json.dumps({"effort": os.environ.get("HANLIN_EFFORT")}))
+        send({"jsonrpc": "2.0", "id": rid, "result": {"thread": {"id": "c-eff"}, "model": "gpt-6.2-sol"}})
+"#;
+    fs::write(&ghand, hsrc).expect("ghand");
+    fs::write(&gturn, tsrc).expect("gturn");
+    fs::write(&codex, csrc).expect("codex");
+    unsafe {
+        std::env::set_var("HANLIN_MOCK_GROK", &ghand);
+        std::env::set_var("HANLIN_MOCK_CODEX", &codex);
+        std::env::set_var("HANLIN_TEST_REC", &rec);
+    }
+    let err = Session::connect(boot(Vendor::Grok, "grok-5", None, Policy::Inherit))
+        .err()
+        .expect("handshake auth");
+    assert_eq!(err.class, Class::Policy);
+    assert!(err.detail.contains("auth"));
+
+    unsafe {
+        std::env::set_var("HANLIN_MOCK_GROK", &gturn);
+    }
+    let mut sg = Session::connect(boot(Vendor::Grok, "grok-5", None, Policy::Inherit)).expect("gt");
+    assert_eq!(sg.identity(), ("g-auth", Some("grok-5")));
+    sg.send("run").expect("send");
+    assert!(matches!(nextevent(&mut sg), Event::Auth(_)));
+    assert!(!sg.busy());
+    sg.shutdown();
+
+    let mut sc = Session::connect(boot(
+        Vendor::Codex,
+        "gpt-6.2-sol",
+        Some("xhigh"),
+        Policy::Autonomous,
+    ))
+    .expect("codex");
+    let crec: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
+    assert_eq!(crec["effort"], "xhigh");
+    sc.shutdown();
+
+    unsafe {
+        std::env::remove_var("HANLIN_MOCK_GROK");
+        std::env::remove_var("HANLIN_MOCK_CODEX");
+        std::env::remove_var("HANLIN_TEST_REC");
+    }
+}

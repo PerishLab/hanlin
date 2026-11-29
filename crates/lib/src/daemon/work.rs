@@ -133,9 +133,7 @@ impl Runner {
         if !idle {
             return Ok(());
         }
-        if ob.duty == Duty::Verify {
-            self.guardverify(ob, b)?;
-        }
+        self.guardflight(ob, b)?;
         if !self.workers.contains_key(seat)
             && let Err(err) = self.connect(snap, b, seat)
         {
@@ -172,9 +170,13 @@ impl Runner {
         }
     }
 
-    fn guardverify(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
+    fn guardflight(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
         Store::query(&self.cfg.home, |s| {
-            s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))
+            s.validmember(&b.snapshot.template, &b.snapshot, None)?;
+            if ob.duty == Duty::Verify {
+                s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
+            }
+            Ok(())
         })
     }
 
@@ -197,6 +199,7 @@ impl Runner {
         let mut session = Session::connect(Boot {
             vendor: b.snapshot.vendor,
             model: b.snapshot.model.clone(),
+            effort: b.snapshot.effort.clone(),
             cwd,
             primer: primer(&self.cfg.exe, &self.cfg.home, &self.cfg.formation, seat),
             resume: b.session.clone(),

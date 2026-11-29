@@ -1,13 +1,13 @@
 use crate::command::Command;
-use crate::parse::{caller, render};
+use crate::parse::{caller, level, render};
 use crate::process::{
-    Boot, binary, resolve, spawnserve, stderrlog, validcwd, validdistinct, validtpl,
+    Boot, binary, resolve, spawnserve, stderrlog, validcwd, validdistinct, validserve, validtpl,
 };
 use hanlin::board::Task;
 use hanlin::daemon::{Config, serve};
 use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Duty, Status, View};
+use hanlin::model::{Duty, Status, Tier, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ pub struct Request {
     pub goal: String,
     pub cwd: PathBuf,
     pub template: String,
+    pub tier: Option<Tier>,
     pub summary: String,
     pub seat: String,
     pub verify: bool,
@@ -51,14 +52,19 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             formation,
             cwd,
             template,
+            tier,
             idle,
         } => render(
-            &host.launch(Boot {
-                formation,
-                cwd,
-                template,
-                idle,
-            })?,
+            &host.launch(
+                Boot {
+                    formation,
+                    cwd,
+                    template,
+                    tier: tier.map_or(Tier::Standard, level),
+                    idle,
+                },
+                tier.map(level),
+            )?,
             pretty,
         ),
         Command::Commission {
@@ -66,6 +72,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             goal,
             cwd,
             template,
+            tier,
             summary,
             seat,
             verify,
@@ -78,6 +85,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 goal,
                 cwd,
                 template,
+                tier: tier.map(level),
                 summary,
                 seat,
                 verify,
@@ -92,16 +100,19 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
 }
 
 impl Host<'_> {
-    fn launch(&self, spec: Boot) -> Outcome<bool> {
+    fn launch(&self, spec: Boot, explicit: Option<Tier>) -> Outcome<bool> {
         let cwd = resolve(&spec.cwd)?;
         validcwd(&cwd)?;
-        Store::query(self.home, |s| validtpl(s, &spec.template))?;
+        Store::query(self.home, |s| {
+            validserve(s, &spec.formation, &spec.template, explicit)
+        })?;
         let exe = binary()?;
         serve(Config {
             home: self.home.to_path_buf(),
             formation: spec.formation,
             cwd,
             template: spec.template,
+            tier: spec.tier,
             exe,
             idle: spec.idle,
         })
@@ -122,8 +133,9 @@ impl Host<'_> {
         let cwd = resolve(&req.cwd)?;
         let exe = binary()?;
         let mut errlog = None;
+        let mut tier = Tier::Standard;
         let view = Store::mutate(self.home, |s| {
-            self.prepare(s, &req, &cwd)?;
+            tier = self.prepare(s, &req, &cwd)?;
             errlog = Some(stderrlog(self.home, &req.formation)?);
             self.setup(s, &req, &cwd)?;
             s.attach(&req.formation, target, replace)?;
@@ -142,14 +154,16 @@ impl Host<'_> {
             formation: req.formation,
             cwd,
             template: req.template,
+            tier,
             idle: req.idle,
         };
         spawnserve(self.home, &boot, &exe, errlog.expect("log"))?;
         Ok(view)
     }
 
-    fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
+    fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<Tier> {
         let mut need = req.distinct;
+        let tier = resolvetier(store, req);
         if let Some(form) = store.ledger().formations.get(&req.formation) {
             let blocked = form
                 .seats
@@ -176,16 +190,17 @@ impl Host<'_> {
                     formation: &req.formation,
                     seat: &req.seat,
                     template: &req.template,
+                    tier: req.tier,
                     cwd,
                 })?;
             }
         }
         validcwd(cwd)?;
-        validtpl(store, &req.template)?;
+        validtpl(store, &req.template, tier)?;
         if need {
-            validdistinct(store, &req.formation, &req.template)?;
+            validdistinct(store, &req.formation, &req.template, tier)?;
         }
-        Ok(())
+        Ok(tier)
     }
 
     fn setup(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
@@ -193,6 +208,7 @@ impl Host<'_> {
             formation: &req.formation,
             seat: &req.seat,
             template: &req.template,
+            tier: req.tier,
             cwd,
         };
         if !store.ledger().formations.contains_key(&req.formation) {
@@ -211,4 +227,25 @@ impl Host<'_> {
         }
         store.setdistinct(&req.formation, req.distinct)
     }
+}
+
+fn resolvetier(store: &Store, req: &Request) -> Tier {
+    if let Some(t) = req.tier {
+        return t;
+    }
+    let Some(slot) = store
+        .ledger()
+        .formations
+        .get(&req.formation)
+        .and_then(|f| f.seats.get(&req.seat))
+    else {
+        return Tier::Standard;
+    };
+    slot.tier
+        .or_else(|| {
+            slot.current
+                .and_then(|id| slot.history.iter().find(|b| b.id == id))
+                .map(|b| b.snapshot.tier)
+        })
+        .unwrap_or(Tier::Standard)
 }

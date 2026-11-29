@@ -34,7 +34,16 @@ pub struct Codex {
 
 impl Codex {
     pub fn connect(boot: Boot) -> Outcome<Self> {
-        let mut child = launch("HANLIN_MOCK_CODEX", "codex", ARGS, (&boot.cwd, boot.policy))?;
+        let mut args = ARGS.to_vec();
+        let opt = boot
+            .effort
+            .as_deref()
+            .map(|e| format!("model_reasoning_effort=\"{e}\""));
+        if let Some(ref val) = opt {
+            args.extend(["-c", val.as_str()]);
+        }
+        let spec = (boot.cwd.as_path(), boot.policy, boot.effort.as_deref());
+        let mut child = launch("HANLIN_MOCK_CODEX", "codex", &args, spec)?;
         let stdin = child
             .stdin
             .take()
@@ -209,10 +218,7 @@ impl Codex {
             let err = msg
                 .pointer("/params/turn/error/message")
                 .and_then(Value::as_str);
-            self.pending = None;
-            self.buffered.clear();
-            self.steers.clear();
-            self.settled = None;
+            self.clear();
             return Some(classify(err.unwrap_or(status).to_owned()));
         }
         if self.pending.is_some() || !self.steers.is_empty() {

@@ -30,6 +30,7 @@ fn boot(vendor: Vendor, model: &str, policy: Policy) -> Boot {
     Boot {
         vendor,
         model: model.to_owned(),
+        effort: None,
         cwd: Path::new(".").to_path_buf(),
         primer: "p".to_owned(),
         resume: None,

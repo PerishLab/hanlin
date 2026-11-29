@@ -36,15 +36,19 @@ Hanlin ships the governed Rust workspace (`crates/lib` and `crates/cli`, with
 dependency direction `cli -> lib`) providing:
 
 - Locked atomic local coordination ledger (`Store` over `radicula-lock`) with
-  `Template` supply pools, monotonic `Seat`/`Binding` lifecycle guards,
-  idempotent `Post` sequence advancement, independent per-reader `Cursor`
-  acknowledgement, `Obligation` anti-self-review enforcement and three-axis
-  `View` inspection.
+  orthogonal domain `Template` x fixed `Tier` (`light` / `standard` / `heavy`)
+  supply pools with optional `@<effort>` reasoning overrides, monotonic
+  `Seat`/`Binding` lifecycle guards, idempotent `Post` sequence advancement,
+  independent per-reader `Cursor` acknowledgement, `Obligation` anti-self-review
+  enforcement and three-axis `View` inspection.
 - Resident single-session downstream `Worker Adaptor` harnesses for `agy`
   (`agy acp --stdio`, handling in-turn `busy_append` prompt ownership transfer
-  and post-reload `session/set_model`) and `codex` (`codex app-server --stdio`
-  with `agents.enabled=false`, `turn/start` and `turn/steer`), paired
-  symmetrically with an upstream `Caller Adaptor` (`agy`
+  and post-reload `session/set_model`), `codex` (`codex app-server --stdio`
+  with `agents.enabled=false`, `-c model_reasoning_effort=...`, `turn/start`
+  and `turn/steer`) and `grok` (`grok agent --no-leader [--always-approve] stdio`
+  over ACP JSON-RPC with `session/new`, `session/load`, `session/set_model`,
+  `session/set_config_option` `reasoning_effort` and `session/prompt` handoff),
+  paired symmetrically with an upstream `Caller Adaptor` (`agy`
   `agentapi send-message` auto-binding via `--caller` /
   `ANTIGRAVITY_CONVERSATION_ID`, forwarding `@coordinator` mentions and
   idempotent quiescent settlement or abnormal halt wakeups).
@@ -72,14 +76,17 @@ dependency direction `cli -> lib`) providing:
   ephemeral role with a `Seat`. Voluntary release, observed disconnect and
   authority revocation are distinct events; superseded bindings cannot speak
   for, close or release the seat.
-- **Template**: A mutable capability preset naming a verified supply pool of
-  `(vendor, model)` execution candidates and explicit permission `Policy`
-  (`autonomous` default or `inherit`) calibrated for bounded whole-problem
-  work. Routine dispatch names a template and task brief while Hanlin selects a
-  healthy candidate (`--verify` binds an independent seat and prefers a distinct
-  vendor when available, while `--distinct` enforces strict cross-vendor
-  supply) and snapshots the requested, entrypoint and honestly observed
-  backend-confirmed identity (`null` when the backend omits it).
+- **Template**: A mutable domain capability preset organized orthogonally by
+  fixed `Tier` (`light`, `standard`, `heavy`), each naming a verified supply
+  pool of `(vendor, model, effort?)` execution candidates alongside an explicit
+  permission `Policy` (`autonomous` default or `inherit`) calibrated for bounded
+  whole-problem work. Routine dispatch names a template domain and optional
+  `--tier` (defaulting to the seat's saved tier or `standard`) while Hanlin
+  selects a healthy candidate (`--verify` binds an independent seat and prefers
+  a distinct vendor when available, while `--distinct` enforces strict
+  cross-vendor supply) and snapshots the requested tier, model, effort,
+  entrypoint and honestly observed backend-confirmed identity (`null` when the
+  backend omits it).
 - **Post**: An idempotent, ordered board entry separating board sequence
   advancement from addressee mention, reader cursor acknowledgement and
   required response.
@@ -179,7 +186,6 @@ dependency direction `cli -> lib`) providing:
 
 ## Gaps
 
-- Resident subprocess adaptors for `claude` (`stream-json`) and `grok`
-  (`grok agent --no-leader stdio` / `_x.ai/interject`) and Wharf stable release
-  packaging are not yet implemented; tracked under
+- Resident subprocess adaptor for `claude` (`stream-json`) and Wharf stable
+  release packaging are not yet implemented; tracked under
   [PerishLab/hanlin#1](https://github.com/PerishLab/hanlin/issues/1).

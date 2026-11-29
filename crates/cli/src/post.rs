@@ -2,7 +2,7 @@ use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, val
 use hanlin::board::{Draft, targets};
 use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Activity, Binding, Lifecycle, Post, Seat, State, Status};
+use hanlin::model::{Activity, Binding, Lifecycle, Post, Seat, State, Status, Tier};
 use hanlin::store::Store;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,12 +11,14 @@ pub struct Notice {
     pub draft: Draft,
     pub cwd: Option<PathBuf>,
     pub template: Option<String>,
+    pub tier: Option<Tier>,
     pub idle: u64,
 }
 
 struct Fallback<'a> {
     cwd: Option<&'a Path>,
     template: Option<&'a str>,
+    tier: Option<Tier>,
 }
 
 struct Router<'a> {
@@ -32,22 +34,21 @@ pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
     }
     if !spec.draft.reply {
         if let Some(ref tpl) = spec.template {
-            Store::query(home, |s| validtpl(s, tpl))?;
+            let level = spec.tier.unwrap_or(Tier::Standard);
+            Store::query(home, |s| validtpl(s, tpl, level))?;
         }
         return Store::mutate(home, |s| s.publish(spec.draft));
     }
     let exe = binary()?;
     let mut wake: Option<(Boot, Stdio)> = None;
     let post = Store::mutate(home, |s| {
-        if let Some(ref tpl) = spec.template {
-            validtpl(s, tpl)?;
-        }
         let mut router = Router {
             store: s,
             home,
             fb: Fallback {
                 cwd: dir.as_deref(),
                 template: spec.template.as_deref(),
+                tier: spec.tier,
             },
         };
         if let Some(found) = router.existing(&spec.draft.formation, &spec.draft.key) {
@@ -74,22 +75,22 @@ impl Router<'_> {
     }
 
     fn replaywake(&self, draft: &Draft, idle: u64) -> Outcome<Option<(Boot, Stdio)>> {
-        let Some((cwd, tpl)) = self.pendingboot(&draft.formation, &draft.mentions) else {
+        let Some(triple) = self.pendingboot(&draft.formation, &draft.mentions) else {
             return Ok(None);
         };
-        self.boot(draft.formation.clone(), cwd, tpl, idle).map(Some)
+        self.boot(draft.formation.clone(), triple, idle).map(Some)
     }
 
-    fn pendingboot(&self, formation: &str, mentions: &[String]) -> Option<(PathBuf, String)> {
+    fn pendingboot(&self, formation: &str, mentions: &[String]) -> Option<(PathBuf, String, Tier)> {
         let form = self.store.ledger().formations.get(formation)?;
         for seat in targets(mentions) {
             let slot = form.seats.get(&seat)?;
             let pending = self.haspending(formation, &seat);
             let running = active(slot).is_some_and(|b| b.activity == Activity::Running);
             if pending && !running {
-                let pair = resolvepair(slot, &self.fb);
-                if pair.is_some() {
-                    return pair;
+                let triple = self.fb.resolve(slot);
+                if triple.is_some() {
+                    return triple;
                 }
             }
         }
@@ -113,30 +114,31 @@ impl Router<'_> {
         self.checkform(&draft.formation)?;
         let mut launch = None;
         for seat in list {
-            if let Some(pair) = self.prepareseat(&draft.formation, &seat)?
+            if let Some(triple) = self.prepareseat(&draft.formation, &seat)?
                 && launch.is_none()
             {
-                launch = Some(pair);
+                launch = Some(triple);
             }
         }
         launch
-            .map(|(cwd, tpl)| self.boot(draft.formation.clone(), cwd, tpl, idle))
+            .map(|triple| self.boot(draft.formation.clone(), triple, idle))
             .transpose()
     }
 
     fn boot(
         &self,
         formation: String,
-        cwd: PathBuf,
-        tpl: String,
+        triple: (PathBuf, String, Tier),
         idle: u64,
     ) -> Outcome<(Boot, Stdio)> {
+        let (cwd, template, tier) = triple;
         let log = stderrlog(self.home, &formation)?;
         Ok((
             Boot {
                 formation,
                 cwd,
-                template: tpl,
+                template,
+                tier,
                 idle,
             },
             log,
@@ -159,7 +161,11 @@ impl Router<'_> {
         Ok(())
     }
 
-    fn prepareseat(&mut self, formation: &str, seat: &str) -> Outcome<Option<(PathBuf, String)>> {
+    fn prepareseat(
+        &mut self,
+        formation: &str,
+        seat: &str,
+    ) -> Outcome<Option<(PathBuf, String, Tier)>> {
         let slot = self
             .store
             .ledger()
@@ -174,25 +180,35 @@ impl Router<'_> {
                 format!("seat {seat} binding is not active"),
             ));
         }
+        let tier = self.fb.level(slot, holder);
+        if let Some(tpl) = self.fb.template {
+            validtpl(self.store, tpl, tier)?;
+        }
+        if self.fb.tier.is_some()
+            && let Some(ref tpl) = self.fb.tpl(slot, holder)
+        {
+            validtpl(self.store, tpl, tier)?;
+        }
         if holder.is_some_and(|b| b.activity == Activity::Running) {
             return Ok(None);
         }
-        let pair = resolvepair(slot, &self.fb);
-        let Some((ref cwd, ref tpl)) = pair else {
+        let triple = self.fb.resolve(slot);
+        let Some((ref cwd, ref tpl, tier)) = triple else {
             return Err(Fault::new(
                 Class::Input,
                 format!("seat {seat} requires --cwd and --template"),
             ));
         };
         validcwd(cwd)?;
-        validtpl(self.store, tpl)?;
+        validtpl(self.store, tpl, tier)?;
         self.store.seed(Profile {
             formation,
             seat,
             template: tpl,
+            tier: Some(tier),
             cwd,
         })?;
-        Ok(pair)
+        Ok(triple)
     }
 
     fn haspending(&self, formation: &str, seat: &str) -> bool {
@@ -204,19 +220,31 @@ impl Router<'_> {
     }
 }
 
-fn resolvepair(slot: &Seat, fb: &Fallback<'_>) -> Option<(PathBuf, String)> {
-    let holder = active(slot);
-    let cwd = slot
-        .cwd
-        .clone()
-        .or_else(|| holder.and_then(|b| b.snapshot.cwd.clone()))
-        .or_else(|| fb.cwd.map(Path::to_path_buf))?;
-    let tpl = slot
-        .template
-        .clone()
-        .or_else(|| holder.map(|b| b.snapshot.template.clone()))
-        .or_else(|| fb.template.map(str::to_owned))?;
-    Some((cwd, tpl))
+impl Fallback<'_> {
+    fn level(&self, slot: &Seat, holder: Option<&Binding>) -> Tier {
+        self.tier
+            .or(slot.tier)
+            .or_else(|| holder.map(|b| b.snapshot.tier))
+            .unwrap_or(Tier::Standard)
+    }
+
+    fn tpl(&self, slot: &Seat, holder: Option<&Binding>) -> Option<String> {
+        slot.template
+            .clone()
+            .or_else(|| holder.map(|b| b.snapshot.template.clone()))
+            .or_else(|| self.template.map(str::to_owned))
+    }
+
+    fn resolve(&self, slot: &Seat) -> Option<(PathBuf, String, Tier)> {
+        let holder = active(slot);
+        let cwd = slot
+            .cwd
+            .clone()
+            .or_else(|| holder.and_then(|b| b.snapshot.cwd.clone()))
+            .or_else(|| self.cwd.map(Path::to_path_buf))?;
+        let tpl = self.tpl(slot, holder)?;
+        Some((cwd, tpl, self.level(slot, holder)))
+    }
 }
 
 fn active(slot: &Seat) -> Option<&Binding> {
