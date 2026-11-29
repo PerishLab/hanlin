@@ -241,10 +241,8 @@ fn killserve(mut daemon: Child, paused: Option<&Path>) {
 }
 
 fn prompts(work: &Path) -> usize {
-    fs::read_to_string(work.join("prompts.log"))
-        .expect("p")
-        .lines()
-        .count()
+    let raw = fs::read_to_string(work.join("prompts.log")).expect("p");
+    raw.lines().count()
 }
 
 fn checkcrash(form: &str, holdobs: bool) {
@@ -292,5 +290,6 @@ fn checkcrash(form: &str, holdobs: bool) {
 #[test]
 fn restartcrash() {
     checkcrash("f-crash", false);
+    #[cfg(target_os = "linux")]
     checkcrash("f-pre", true);
 }

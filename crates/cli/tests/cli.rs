@@ -1,11 +1,14 @@
 use serde_json::Value;
+#[cfg(unix)]
 use std::ffi::OsString;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::{TempDir, tempdir};
 
+#[cfg(unix)]
 const AGY: &str = r#"import json, os, re, subprocess, sys, time
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
@@ -66,13 +69,16 @@ impl Host {
     }
 
     fn comm(&self, form: &str, cwd: &Path, tpl: &str, extra: &[&str]) -> Output {
-        let base = format!(
-            "commission|--formation|{form}|--goal|g|--cwd|{}|--template|{tpl}|--summary|s",
-            s(cwd)
+        let head = format!(
+            "--home|{}|--json|commission|--formation|{form}|--goal|g|--cwd",
+            s(&self.home)
         );
-        let mut args: Vec<&str> = base.split('|').collect();
-        args.extend_from_slice(extra);
-        self.call(&args)
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        c.args(head.split('|'))
+            .arg(cwd)
+            .args(["--template", tpl, "--summary", "s"])
+            .args(extra);
+        c.output().expect("run hanlin")
     }
 }
 
@@ -132,21 +138,8 @@ fn preflight() {
         "policy:",
     );
     h.run("template|health|--name|sick|--vendor|agy|--healthy|true");
-    let raw = h
-        ._dir
-        .path()
-        .join("raw")
-        .join(OsString::from_vec(b"bad-\xff-dir".to_vec()));
-    fs::create_dir_all(&raw).expect("rawdir");
-    let a = format!(
-        "--home|{}|--json|commission|--formation|f1|--goal|g|--cwd",
-        s(&h.home)
-    );
-    let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-    c.args(a.split('|'))
-        .arg(&raw)
-        .args(["--template", "sick", "--summary", "s"]);
-    checkerr(c.output().expect("sp"), "utf-8");
+    #[cfg(unix)]
+    badutf8(&h);
     fs::write(h.home.join("logs"), "file").expect("log file");
     checkerr(h.comm("f1", &h.work, "sick", &[]), "state:");
     let j: Value =
@@ -295,4 +288,12 @@ fn readpost() {
         ob["id"]
     );
     h.deny(&cross, "policy:");
+}
+
+#[cfg(unix)]
+fn badutf8(h: &Host) {
+    let name = OsString::from_vec(b"bad-\xff-dir".to_vec());
+    let raw = h._dir.path().join("raw").join(name);
+    fs::create_dir_all(&raw).expect("rawdir");
+    checkerr(h.comm("f1", &raw, "sick", &[]), "utf-8");
 }

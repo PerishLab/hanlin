@@ -67,9 +67,8 @@ pub fn home(explicit: Option<PathBuf>) -> Outcome<PathBuf> {
     {
         return Ok(PathBuf::from(raw));
     }
-    let root =
-        env::var("HOME").map_err(|_| Fault::new(Class::State, "resolve HOME for hanlin state"))?;
-    Ok(PathBuf::from(root).join(".local/share/hanlin"))
+    plumb::config::data("hanlin")
+        .ok_or_else(|| Fault::new(Class::State, "resolve data home for hanlin state"))
 }
 
 pub fn pair(raw: &str) -> Outcome<Pin> {
@@ -172,5 +171,38 @@ pub fn level(val: Level) -> Tier {
         Level::Light => Tier::Light,
         Level::Standard => Tier::Standard,
         Level::Heavy => Tier::Heavy,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::home;
+    use std::path::PathBuf;
+
+    #[test]
+    fn explicit() {
+        let dir = PathBuf::from("custom");
+        assert_eq!(home(Some(dir.clone())).expect("explicit"), dir);
+    }
+
+    #[test]
+    fn defaultdata() {
+        let dir = plumb::config::data("hanlin").expect("data");
+        let leaf = if cfg!(windows) { "hanlin" } else { ".hanlin" };
+        assert_eq!(dir.file_name().and_then(|s| s.to_str()), Some(leaf));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn plain() {
+        use crate::process::normalize;
+        assert_eq!(
+            normalize(PathBuf::from(r"\\?\C:\work\hanlin")),
+            PathBuf::from(r"C:\work\hanlin")
+        );
+        assert_eq!(
+            normalize(PathBuf::from(r"\\?\UNC\srv\share\hanlin")),
+            PathBuf::from(r"\\srv\share\hanlin")
+        );
     }
 }

@@ -6,6 +6,8 @@ use std::env;
 use std::fs::{self, OpenOptions};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -19,7 +21,7 @@ pub struct Boot {
 
 pub fn resolve(cwd: &Path) -> Outcome<PathBuf> {
     if let Ok(canon) = fs::canonicalize(cwd) {
-        return Ok(canon);
+        return Ok(normalize(canon));
     }
     if cwd.is_absolute() {
         return Ok(cwd.to_path_buf());
@@ -27,6 +29,25 @@ pub fn resolve(cwd: &Path) -> Outcome<PathBuf> {
     let base =
         env::current_dir().map_err(|e| Fault::new(Class::State, format!("current_dir: {e}")))?;
     Ok(base.join(cwd))
+}
+
+#[cfg(windows)]
+pub(crate) fn normalize(path: PathBuf) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path;
+    };
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+#[cfg(not(windows))]
+fn normalize(path: PathBuf) -> PathBuf {
+    path
 }
 
 pub fn validcwd(cwd: &Path) -> Outcome<()> {
@@ -239,5 +260,30 @@ fn detach(cmd: &mut Command) {
     cmd.process_group(0);
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn detach(cmd: &mut Command) {
+    const GROUP: u32 = 0x0000_0200;
+    const HIDDEN: u32 = 0x0800_0000;
+    isolate();
+    cmd.creation_flags(GROUP | HIDDEN);
+}
+
+#[cfg(windows)]
+fn isolate() {
+    unsafe extern "system" {
+        fn GetStdHandle(kind: u32) -> isize;
+        fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
+    }
+    const INHERIT: u32 = 1;
+    for kind in [0xFFFF_FFF6u32, 0xFFFF_FFF5u32, 0xFFFF_FFF4u32] {
+        unsafe {
+            let handle = GetStdHandle(kind);
+            if handle != 0 && handle != -1 {
+                SetHandleInformation(handle, INHERIT, 0);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn detach(_: &mut Command) {}
