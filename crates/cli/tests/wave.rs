@@ -84,7 +84,8 @@ for raw in sys.stdin:
         res = {} if os.path.exists("empty.model") else {"_meta": {"model": {"Ok": m["params"]["modelId"]}}}
         send({"jsonrpc": "2.0", "id": rid, "result": res})
     elif meth == "session/set_config_option":
-        open("grok.eff", "w").write(m["params"]["value"]["value"]); send({"jsonrpc": "2.0", "id": rid, "result": {}})
+        v = m["params"]["value"]; assert isinstance(v, str) and v == "high"
+        open("grok.eff", "w").write(v); send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif meth == "session/prompt":
         open("grok.prompts", "a").write("p\n")
         t = m["params"]["prompt"][0]["text"]

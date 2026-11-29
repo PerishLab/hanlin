@@ -55,7 +55,9 @@ for raw in sys.stdin:
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
     elif meth == "session/new": send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "g-1", "models": {"currentModelId": "pre-default"}}})
     elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {"_meta": {"model": {"Ok": "grok-5-confirmed"}}}})
-    elif meth == "session/set_config_option": send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif meth == "session/set_config_option":
+        assert isinstance(m["params"]["value"], str) and m["params"]["value"] == log["effort"]
+        send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif meth == "session/prompt":
         if first is None: first = rid
         else:
@@ -95,7 +97,7 @@ for raw in sys.stdin:
     assert_eq!(calls[2]["method"], "session/set_model");
     assert_eq!(calls[3]["method"], "session/set_config_option");
     assert_eq!(calls[3]["params"]["configId"], "reasoning_effort");
-    assert_eq!(calls[3]["params"]["value"]["value"], "high");
+    assert_eq!(calls[3]["params"]["value"], "high");
 
     unsafe {
         std::env::remove_var("HANLIN_MOCK_GROK");
