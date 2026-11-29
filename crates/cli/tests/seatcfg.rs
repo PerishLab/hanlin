@@ -168,8 +168,9 @@ impl Env {
             ("one", d1, ("alpha", "fixture-alpha")),
             ("two", d2, ("beta", "fixture-beta")),
         ] {
-            let want = fs::canonicalize(dir).expect("canon");
-            let w = want.to_str().expect("utf8");
+            let raw = fs::canonicalize(dir).expect("canon");
+            let w = raw.to_str().expect("utf8").trim_start_matches(r"\\?\");
+            let want = Path::new(w);
             let rec = self.record(&format!("{seat}.json"));
             assert_eq!(Path::new(rec["proc"].as_str().expect("proc")), want);
             assert_eq!(
@@ -223,7 +224,7 @@ fn seatpairs() {
 fn conflict() {
     let env = Env::new("f-lock");
     env.start("one", &env.worka, "--template|alpha");
-    until(|| env.path("rec/one.json").exists());
+    until(|| findseat(&env.status(), "one")["active"]["activity"] == "running");
     let read = || {
         serde_json::from_str::<Value>(
             &fs::read_to_string(env.path("state/ledger.json")).expect("r"),

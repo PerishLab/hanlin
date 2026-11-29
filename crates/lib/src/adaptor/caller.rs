@@ -1,3 +1,4 @@
+use super::rpc::python;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Caller, Vendor};
 use std::env;
@@ -76,9 +77,10 @@ pub fn supported(caller: &Caller) -> Outcome<()> {
 
 pub fn deliver(caller: &Caller, title: &str, body: &str) -> Outcome<()> {
     if let Some(script) = envvar("HANLIN_MOCK_CALLER") {
-        let mut cmd = Command::new("python3");
+        let mut cmd = Command::new(python());
         cmd.arg("-u")
             .arg(script)
+            .env("PYTHONUTF8", "1")
             .arg(label(caller.vendor))
             .arg(&caller.target)
             .arg(title)

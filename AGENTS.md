@@ -163,7 +163,8 @@ dependency direction `cli -> lib`) providing:
 - Local code payload, Claims and Boundaries live in Concord's managed Space.
 - Hanlin's self-contained coordination ledger (`ledger.json`, `ledger.lock` and
   `serve-<formation>.lock`) lives under its declared local data home (`--home`
-  or `HANLIN_HOME`, defaulting to `~/.local/share/hanlin`) while underlying
+  or `HANLIN_HOME`, defaulting to `plumb::config::data("hanlin")`:
+  `~/.hanlin` on Linux/macOS and `%LOCALAPPDATA%\hanlin` on Windows) while underlying
   harness transcripts stay in each vendor CLI's own state directory.
 
 ## Verification

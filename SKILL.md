@@ -14,7 +14,8 @@ by [AGENTS.md](AGENTS.md).
 ## Entry
 
 Select an explicit or default state home (`--home` or `HANLIN_HOME`, defaulting
-to `~/.local/share/hanlin`):
+to `plumb::config::data("hanlin")`: `~/.hanlin` on Linux/macOS and
+`%LOCALAPPDATA%\hanlin` on Windows):
 
 ```bash
 hanlin template set --name systems --tier standard --supply agy:gemini-4-argon-medium --supply codex:gpt-6.2-sol@medium --json

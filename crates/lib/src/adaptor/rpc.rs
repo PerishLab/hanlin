@@ -67,6 +67,10 @@ fn check(frame: Frame, id: u64, label: &str) -> Outcome<Option<Value>> {
     }
 }
 
+pub(crate) fn python() -> &'static str {
+    if cfg!(windows) { "python" } else { "python3" }
+}
+
 pub fn launch(
     mockvar: &str,
     bin: &str,
@@ -81,8 +85,11 @@ pub fn launch(
             Policy::Autonomous => "autonomous",
             Policy::Inherit => "inherit",
         };
-        let mut c = Command::new("python3");
-        c.arg("-u").arg(script).env("HANLIN_POLICY", tag);
+        let mut c = Command::new(python());
+        c.arg("-u")
+            .arg(script)
+            .env("PYTHONUTF8", "1")
+            .env("HANLIN_POLICY", tag);
         if let Some(eff) = effort {
             c.env("HANLIN_EFFORT", eff);
         } else {
