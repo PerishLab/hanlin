@@ -55,7 +55,10 @@ dependency direction `cli -> lib`) providing:
 - Formation daemon (`hanlin serve`), one-command delegation
   (`hanlin commission`), reply-required seat wakeup/steer
   (`hanlin post ... --mention <seat> --reply`), read-only historical post
-  lookup (`hanlin read --formation <ID> --sequence <REF>`), automatic
+  lookup (`hanlin read --formation <ID> --sequence <REF>`), read-only
+  origin-scoped mount provider (`hanlin [--home DIR] mount read` over
+  stdin/stdout JSON v1 with opaque origin-bound pages/cursors, terminal-safe
+  text and 32-row / 64 KiB response bounds), automatic
   `Author -> Verifier -> Repair` promotion,
   native upstream caller wakeups, and zero-token blocking
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
@@ -119,8 +122,11 @@ dependency direction `cli -> lib`) providing:
   collapse them into a single `working/waiting/done` label.
 - **Formation origin**. Commission records the optional origin with formation
   creation and the initial obligation in the same ledger transaction. Multiple
-  formations can share one origin. The stored origin is immutable, and
-  `formation list --origin` matches all three components in a read-only query.
+  formations can share one origin. The stored origin is immutable, and both
+  `formation list --origin` and `mount read` match all three components in a
+  read-only query. `mount read` binds every opaque page and cursor token to the
+  request origin, never leaks untagged legacy or foreign-origin formations, and
+  never mutates `ledger.json`, reader cursors or seat activity.
 - **Monotonic seat bindings and independent verification**: Every mutation or
   completion claim checks the active `Binding` identity so delayed requests
   from a replaced worker are refused rather than mutating live seat state.

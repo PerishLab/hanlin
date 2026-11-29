@@ -1,3 +1,6 @@
+mod boundary;
+mod mount;
+
 use hanlin::board::{Draft, Task, sequence};
 use hanlin::daemon::fresh;
 use hanlin::daemon::prompt::{Context, brief, nudge, primer};

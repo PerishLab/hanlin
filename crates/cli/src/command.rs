@@ -1,4 +1,5 @@
-use crate::parse::{Access, Kind, Level, Runtime, Signal};
+use crate::action::{Mount, Preset, Roster, Team, Work};
+use crate::parse::{Level, Signal};
 use clap::{ArgAction, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -68,6 +69,10 @@ pub enum Command {
         formation: String,
         #[arg(long, allow_hyphen_values = true)]
         sequence: String,
+    },
+    Mount {
+        #[command(subcommand)]
+        action: Mount,
     },
     Obligation {
         #[command(subcommand)]
@@ -144,151 +149,6 @@ pub enum Command {
             help = "Skip automatic Codex origin recording"
         )]
         skip: bool,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum Preset {
-    Set {
-        #[arg(long)]
-        name: String,
-        #[arg(long, default_value = "")]
-        summary: String,
-        #[arg(long, value_enum)]
-        tier: Option<Level>,
-        #[arg(long)]
-        supply: Vec<String>,
-        #[arg(long)]
-        charter: Option<String>,
-        #[arg(long, value_enum)]
-        policy: Option<Access>,
-    },
-    Remove {
-        #[arg(long)]
-        name: String,
-    },
-    Health {
-        #[arg(long)]
-        name: String,
-        #[arg(long)]
-        vendor: Runtime,
-        #[arg(long, action = ArgAction::Set)]
-        healthy: bool,
-    },
-    List,
-}
-
-#[derive(Subcommand)]
-pub enum Team {
-    Create {
-        #[arg(long)]
-        id: String,
-        #[arg(long)]
-        goal: String,
-        #[arg(long, required = true)]
-        seat: Vec<String>,
-        #[arg(long)]
-        caller: Option<String>,
-    },
-    Close {
-        #[arg(long)]
-        id: String,
-    },
-    List {
-        #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]
-        origin: Vec<String>,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum Roster {
-    Bind {
-        #[arg(long)]
-        formation: String,
-        #[arg(long)]
-        seat: String,
-        #[arg(long)]
-        worker: String,
-        #[arg(long)]
-        role: Option<String>,
-        #[arg(long)]
-        template: String,
-        #[arg(long, value_enum)]
-        tier: Option<Level>,
-        #[arg(long)]
-        pin: Option<String>,
-        #[arg(long, default_value = "default")]
-        entry: String,
-        #[arg(long)]
-        confirmed: Option<String>,
-        #[arg(long)]
-        session: Option<String>,
-        #[arg(long)]
-        distinct: bool,
-    },
-    Release {
-        #[arg(long)]
-        formation: String,
-        #[arg(long)]
-        seat: String,
-        #[arg(long)]
-        binding: u64,
-    },
-    Stale {
-        #[arg(long)]
-        formation: String,
-        #[arg(long)]
-        seat: String,
-        #[arg(long)]
-        binding: u64,
-    },
-    Revoke {
-        #[arg(long)]
-        formation: String,
-        #[arg(long)]
-        seat: String,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum Work {
-    Assign {
-        #[arg(long)]
-        formation: String,
-        #[arg(long)]
-        seat: String,
-        #[arg(long)]
-        duty: Kind,
-        #[arg(long)]
-        summary: String,
-        #[arg(long)]
-        post: Option<u64>,
-        #[arg(long)]
-        artifact: Option<String>,
-        #[arg(long)]
-        against: Option<u64>,
-    },
-    Submit {
-        #[arg(long)]
-        obligation: u64,
-        #[arg(long)]
-        binding: u64,
-        #[arg(long)]
-        artifact: String,
-        #[arg(long)]
-        post: Option<u64>,
-    },
-    Judge {
-        #[arg(long)]
-        obligation: u64,
-        #[arg(long)]
-        binding: Option<u64>,
-        #[arg(long, action = ArgAction::Set)]
-        approved: bool,
-        #[arg(long)]
-        detail: String,
-        #[arg(long)]
-        repair: Option<String>,
     },
 }
 
