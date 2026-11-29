@@ -34,6 +34,9 @@ impl Runner {
             );
             if let Err(err) = deliver(&caller, &title, &body) {
                 eprintln!("caller notify post #{}: {err}", post.sequence);
+                let _ = Store::mutate(&self.cfg.home, |s| {
+                    s.callererr(&self.cfg.formation, &caller, &err.to_string())
+                });
                 self.failedposts
                     .insert((caller.vendor, caller.target, post.sequence));
                 return sent;
@@ -76,6 +79,9 @@ impl Runner {
         let (title, body) = summary(&view, &self.cfg.home);
         if let Err(err) = deliver(&caller, &title, &body) {
             eprintln!("caller notify settlement: {err}");
+            let _ = Store::mutate(&self.cfg.home, |s| {
+                s.callererr(&self.cfg.formation, &caller, &err.to_string())
+            });
             self.faileddigests
                 .insert((caller.vendor, caller.target, digest));
             return false;
@@ -176,6 +182,13 @@ fn summary(view: &View, home: &Path) -> (String, String) {
         lines.push(format!(
             "- Obligation #{} ({} / {:?}): {:?} {verdict}",
             r.id, r.seat, r.duty, r.state
+        ));
+    }
+    if !view.awaiting.is_empty() {
+        let ids: Vec<String> = view.awaiting.iter().map(|id| format!("#{id}")).collect();
+        lines.push(format!(
+            "Action required: run `hanlin obligation judge` on submitted obligation(s) {} before `hanlin formation close`.",
+            ids.join(", ")
         ));
     }
     lines.push(format!(

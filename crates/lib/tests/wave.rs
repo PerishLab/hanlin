@@ -1,7 +1,7 @@
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Activity, Candidate, Delivery, Duty, Observation, State, Vendor};
+use hanlin::model::{Activity, Candidate, Delivery, Duty, Observation, Policy, State, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use hanlin::view::{Waiter, block};
@@ -25,6 +25,7 @@ fn unknowns() {
             name: "core".to_owned(),
             summary: "coding".to_owned(),
             supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+            policy: Policy::Autonomous,
         })?;
         s.create(
             "f1",
@@ -42,6 +43,7 @@ fn unknowns() {
             confirmed: None,
             session: None,
             cwd: None,
+            distinct: false,
         })?;
         let ob = s.assign(Task {
             formation: "f1".to_owned(),
@@ -98,6 +100,7 @@ fn since() {
             name: "core".to_owned(),
             summary: "coding".to_owned(),
             supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+            policy: Policy::Autonomous,
         })?;
         s.create(
             "f2",
@@ -115,6 +118,7 @@ fn since() {
             confirmed: None,
             session: None,
             cwd: None,
+            distinct: false,
         })?;
         let ob = s.assign(Task {
             formation: "f2".to_owned(),
@@ -199,6 +203,7 @@ fn quiesce() {
             name: "core".to_owned(),
             summary: "coding".to_owned(),
             supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+            policy: Policy::Autonomous,
         })?;
         s.create(
             "f4",
@@ -216,6 +221,7 @@ fn quiesce() {
             confirmed: None,
             session: None,
             cwd: None,
+            distinct: false,
         })?;
         let ob = s.assign(Task {
             formation: "f4".to_owned(),

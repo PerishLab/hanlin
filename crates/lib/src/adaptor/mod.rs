@@ -4,7 +4,7 @@ mod codex;
 mod rpc;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, Vendor};
+use crate::model::{Delivery, Policy, Vendor};
 use agy::Agy;
 use codex::Codex;
 use std::path::PathBuf;
@@ -15,6 +15,7 @@ pub struct Boot {
     pub cwd: PathBuf,
     pub primer: String,
     pub resume: Option<String>,
+    pub policy: Policy,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

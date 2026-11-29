@@ -1,6 +1,6 @@
 use super::{Assign, Link, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Binding, Duty, Lifecycle, Obligation, Seat, Snapshot, State, Vendor};
+use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Vendor};
 use crate::store::Store;
 use crate::template::pick;
 use std::collections::BTreeSet;
@@ -12,18 +12,47 @@ impl Store {
             .seats
             .get(&req.seat)
             .ok_or_else(|| missing("seat", &req.seat))?;
+        let strict = req.distinct || form.distinct;
+        let avoid = self.contrast(&req.formation, &req.seat, strict);
         if let Some(cur) = slot.current
             && let Some(existing) = slot.history.iter().find(|b| b.id == cur)
         {
-            if same(existing, &req) {
-                return Ok(existing.clone());
+            if !same(existing, &req) {
+                return Err(Fault::new(Class::Conflict, "seat already occupied"));
             }
-            return Err(Fault::new(Class::Conflict, "seat already occupied"));
+            self.guard(&req.formation, &req.seat, &req.worker)?;
+            self.validmember(
+                &existing.snapshot.template,
+                &existing.snapshot,
+                req.pin.as_ref(),
+            )?;
+            if existing.snapshot.template != req.template {
+                return Err(Fault::new(
+                    Class::Conflict,
+                    format!(
+                        "existing binding uses template {}",
+                        existing.snapshot.template
+                    ),
+                ));
+            }
+            self.validmember(&req.template, &existing.snapshot, req.pin.as_ref())?;
+            if strict && avoid.contains(&existing.snapshot.vendor) {
+                return Err(Fault::new(
+                    Class::Policy,
+                    format!(
+                        "no distinct-vendor healthy candidate in template: {}",
+                        req.template
+                    ),
+                ));
+            }
+            let out = existing.clone();
+            self.setdistinct(&req.formation, req.distinct)?;
+            return Ok(out);
         }
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let avoid = self.contrast(&req.formation, &req.seat);
-        let snapshot = self.select(&req, avoid)?;
+        let snapshot = self.select(&req, &avoid, strict)?;
         let id = self.allocate();
+        self.setdistinct(&req.formation, req.distinct)?;
         let slot = self.slot(&req.formation, &req.seat)?;
         let role = req.role.unwrap_or_else(|| slot.role.clone());
         let binding = Binding {
@@ -53,8 +82,10 @@ impl Store {
 
     pub fn flight(&mut self, formation: &str, seat: &str, pair: (u64, u64)) -> Outcome<()> {
         let slot = self.holder(formation, seat, pair.0)?;
-        let item = entry(slot, pair.0)?;
-        item.inflight.insert(pair.1);
+        let worker = entry(slot, pair.0)?.worker.clone();
+        self.reviewguard(formation, pair.1, (pair.0, &worker))?;
+        let slot = self.holder(formation, seat, pair.0)?;
+        entry(slot, pair.0)?.inflight.insert(pair.1);
         Ok(())
     }
 
@@ -96,51 +127,36 @@ impl Store {
         Ok(slot)
     }
 
-    fn guard(&self, formation: &str, seat: &str, worker: &str) -> Outcome<()> {
-        for ob in self.ledger.obligations.values() {
-            if let Some(target) = pending(ob, formation, seat)
-                && let Some(origin) = self.ledger.obligations.get(&target)
-                && origin.worker.as_deref() == Some(worker)
-            {
-                return Err(Fault::new(
-                    Class::Policy,
-                    "worker cannot verify own artifact",
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn contrast(&self, formation: &str, seat: &str) -> Option<Vendor> {
-        for ob in self.ledger.obligations.values() {
-            if let Some(target) = pending(ob, formation, seat)
-                && let Some(origin) = self.ledger.obligations.get(&target)
-                && let Some(bid) = origin.author
-            {
-                return self.vendor(formation, bid);
-            }
-        }
-        None
-    }
-
-    fn vendor(&self, formation: &str, binding: u64) -> Option<Vendor> {
-        let form = self.ledger.formations.get(formation)?;
-        form.seats
-            .values()
-            .flat_map(|s| s.history.iter())
-            .find(|b| b.id == binding)
-            .map(|b| b.snapshot.vendor)
-    }
-
-    fn select(&mut self, req: &Assign, avoid: Option<Vendor>) -> Outcome<Snapshot> {
+    fn select(&mut self, req: &Assign, avoid: &[Vendor], distinct: bool) -> Outcome<Snapshot> {
         let tpl = self
             .ledger
             .templates
             .get_mut(&req.template)
             .ok_or_else(|| missing("template", &req.template))?;
         let (vendor, model) = match &req.pin {
-            Some((v, m)) => (*v, m.clone()),
-            None => pick(tpl, avoid)?,
+            Some((v, m)) => {
+                let member = tpl
+                    .supply
+                    .iter()
+                    .any(|c| c.healthy && c.vendor == *v && c.model == *m);
+                if !member {
+                    return Err(Fault::new(
+                        Class::Policy,
+                        format!("pinned candidate not healthy in template: {}", req.template),
+                    ));
+                }
+                if distinct && avoid.contains(v) {
+                    return Err(Fault::new(
+                        Class::Policy,
+                        format!(
+                            "no distinct-vendor healthy candidate in template: {}",
+                            req.template
+                        ),
+                    ));
+                }
+                (*v, m.clone())
+            }
+            None => pick(tpl, avoid, distinct)?,
         };
         Ok(Snapshot {
             template: req.template.clone(),
@@ -149,6 +165,7 @@ impl Store {
             entry: req.entry.clone(),
             confirmed: req.confirmed.clone(),
             cwd: req.cwd.clone(),
+            policy: tpl.policy,
         })
     }
 }
@@ -165,14 +182,4 @@ fn same(existing: &Binding, req: &Assign) -> bool {
         return false;
     }
     existing.worker == req.worker && existing.session == req.session
-}
-
-fn pending(ob: &Obligation, formation: &str, seat: &str) -> Option<u64> {
-    if ob.formation != formation || ob.seat != seat {
-        return None;
-    }
-    if ob.duty == Duty::Verify && ob.state == State::Pending {
-        return ob.against;
-    }
-    None
 }

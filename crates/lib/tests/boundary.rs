@@ -1,7 +1,9 @@
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Activity, Candidate, Delivery, Duty, Lifecycle, Observation, State, Vendor};
+use hanlin::model::{
+    Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, State, Vendor,
+};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use std::collections::BTreeSet;
@@ -25,6 +27,7 @@ fn setup(store: &mut Store, form: &str) -> u64 {
                     cand(Vendor::Agy, "gemini-4-hydrogen-high"),
                     cand(Vendor::Codex, "gpt-6.2-sol"),
                 ],
+                policy: Policy::Autonomous,
             })
             .expect("tpl");
     }
@@ -50,6 +53,7 @@ fn setup(store: &mut Store, form: &str) -> u64 {
             confirmed: None,
             session: None,
             cwd: None,
+            distinct: false,
         })
         .expect("bind")
         .id
@@ -182,6 +186,7 @@ fn boundaries() {
                 confirmed: None,
                 session: None,
                 cwd: None,
+                distinct: false,
             })?
             .id;
         s.judge(Review {
@@ -230,6 +235,7 @@ fn boundaries() {
                 confirmed: None,
                 session: None,
                 cwd: None,
+                distinct: false,
             })
             .expect_err("closed bind");
         assert_eq!(errb.class, Class::Policy);

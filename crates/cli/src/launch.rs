@@ -1,6 +1,8 @@
 use crate::command::Command;
 use crate::parse::{caller, render};
-use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, validtpl};
+use crate::process::{
+    Boot, binary, resolve, spawnserve, stderrlog, validcwd, validdistinct, validtpl,
+};
 use hanlin::board::Task;
 use hanlin::daemon::{Config, serve};
 use hanlin::engine::Profile;
@@ -18,6 +20,7 @@ pub struct Request {
     pub summary: String,
     pub seat: String,
     pub verify: bool,
+    pub distinct: bool,
     pub idle: u64,
     pub caller: String,
 }
@@ -66,6 +69,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             summary,
             seat,
             verify,
+            distinct,
             idle,
             caller,
         } => render(
@@ -77,6 +81,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 summary,
                 seat,
                 verify,
+                distinct,
                 idle,
                 caller,
             })?,
@@ -103,6 +108,9 @@ impl Host<'_> {
     }
 
     fn commission(&self, req: Request) -> Outcome<View> {
+        if req.distinct && !req.verify {
+            return Err(Fault::new(Class::Input, "--distinct requires --verify"));
+        }
         if req.seat == "verifier" {
             return Err(Fault::new(
                 Class::Policy,
@@ -141,6 +149,7 @@ impl Host<'_> {
     }
 
     fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
+        let mut need = req.distinct;
         if let Some(form) = store.ledger().formations.get(&req.formation) {
             let blocked = form
                 .seats
@@ -158,8 +167,11 @@ impl Host<'_> {
                     format!("formation is closed: {}", req.formation),
                 ));
             }
-            let has = form.seats.contains_key(&req.seat);
-            if has {
+            let hasver = req.verify || form.seats.contains_key("verifier");
+            if form.distinct && hasver {
+                need = true;
+            }
+            if form.seats.contains_key(&req.seat) {
                 store.configure(Profile {
                     formation: &req.formation,
                     seat: &req.seat,
@@ -169,7 +181,11 @@ impl Host<'_> {
             }
         }
         validcwd(cwd)?;
-        validtpl(store, &req.template)
+        validtpl(store, &req.template)?;
+        if need {
+            validdistinct(store, &req.formation, &req.template)?;
+        }
+        Ok(())
     }
 
     fn setup(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<()> {
@@ -185,6 +201,7 @@ impl Host<'_> {
                 seats.push(("verifier".to_owned(), "verifier".to_owned()));
             }
             store.create(&req.formation, &req.goal, seats)?;
+            store.setdistinct(&req.formation, req.distinct)?;
             return store.configure(prof);
         }
         store.ensure(&req.formation, &req.seat, "author")?;
@@ -192,6 +209,6 @@ impl Host<'_> {
         if req.verify {
             store.ensure(&req.formation, "verifier", "verifier")?;
         }
-        Ok(())
+        store.setdistinct(&req.formation, req.distinct)
     }
 }

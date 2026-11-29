@@ -11,6 +11,14 @@ pub enum Vendor {
     Grok,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Policy {
+    #[default]
+    Autonomous,
+    Inherit,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     pub vendor: Vendor,
@@ -24,6 +32,8 @@ pub struct Template {
     pub summary: String,
     pub supply: Vec<Candidate>,
     pub cursor: usize,
+    #[serde(default)]
+    pub policy: Policy,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -35,6 +45,8 @@ pub struct Snapshot {
     pub confirmed: Option<String>,
     #[serde(default)]
     pub cwd: Option<PathBuf>,
+    #[serde(default)]
+    pub policy: Policy,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -95,6 +107,8 @@ pub struct Caller {
     pub target: String,
     pub cursor: u64,
     pub digest: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -106,6 +120,8 @@ pub struct Formation {
     pub seats: BTreeMap<String, Seat>,
     #[serde(default)]
     pub caller: Option<Caller>,
+    #[serde(default)]
+    pub distinct: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -214,6 +230,8 @@ pub struct View {
     pub seats: Vec<Slot>,
     pub waiting: Vec<Obligation>,
     pub reviews: Vec<Obligation>,
+    pub awaiting: Vec<u64>,
+    pub closable: bool,
     pub unknowns: Vec<Observation>,
 }
 

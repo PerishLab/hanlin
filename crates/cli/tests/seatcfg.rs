@@ -14,7 +14,7 @@ for raw in sys.stdin:
     m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
     elif meth in ("session/new", "session/load"): rpccwd = m["params"]["cwd"]; send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": f"agy-{os.getpid()}"}})
-    elif meth == "session/set_model": modelid = m["params"]["modelId"]; send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif meth == "session/set_model": modelid = m["params"]["modelId"]; send({"jsonrpc": "2.0", "id": rid, "result": {"modelId": modelid}})
     elif meth == "session/prompt":
         t = m["params"]["prompt"][0]["text"]
         seat = (re.search(r"assigned to seat `([^`]+)`", t) or [0, "unknown"])[1]

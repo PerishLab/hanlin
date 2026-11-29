@@ -3,7 +3,7 @@ use hanlin::daemon::fresh;
 use hanlin::daemon::prompt::{Context, brief, nudge, primer};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
-use hanlin::model::{Candidate, Duty, Post, Vendor};
+use hanlin::model::{Candidate, Duty, Policy, Post, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use std::collections::BTreeSet;
@@ -79,6 +79,7 @@ fn lookup() {
             name: "core".to_owned(),
             summary: "coding".to_owned(),
             supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+            policy: Policy::Autonomous,
         })?;
         s.create(
             "f1",
@@ -104,6 +105,7 @@ fn lookup() {
             confirmed: None,
             session: None,
             cwd: None,
+            distinct: false,
         })?;
         let b2 = s.bind(Assign {
             formation: "f2".to_owned(),
@@ -116,6 +118,7 @@ fn lookup() {
             confirmed: None,
             session: None,
             cwd: None,
+            distinct: false,
         })?;
         for idx in 0..8 {
             s.allocate();

@@ -1,6 +1,6 @@
 use crate::command::{Cli, Command, Preset, Roster, Team, Work};
 use crate::launch::control;
-use crate::parse::{caller, home, kind, pair, render, runtime, signal, split};
+use crate::parse::{caller, home, kind, pair, policy, render, runtime, signal, split};
 use crate::post::{Notice, publish};
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
@@ -118,6 +118,7 @@ impl Context {
                 name,
                 summary,
                 supply,
+                policy: mode,
             } => {
                 let items: Outcome<Vec<Candidate>> = supply
                     .iter()
@@ -134,6 +135,7 @@ impl Context {
                         name,
                         summary,
                         supply: items?,
+                        policy: policy(mode),
                     })
                 })?)
             }
@@ -191,6 +193,7 @@ impl Context {
                 entry,
                 confirmed,
                 session,
+                distinct,
             } => {
                 let pinned = pin.as_deref().map(pair).transpose()?;
                 let req = Assign {
@@ -204,6 +207,7 @@ impl Context {
                     confirmed,
                     session,
                     cwd: None,
+                    distinct,
                 };
                 self.emit(&Store::mutate(&self.dir, |s| s.bind(req))?)
             }

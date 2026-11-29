@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -49,18 +49,16 @@ open(log, "a", encoding="utf-8").write(json.dumps({"vendor": sys.argv[1], "targe
 struct Env(TempDir, String);
 
 impl Env {
-    fn new(conv: &str) -> Self {
+    fn new(conv: &str, solo: bool) -> Self {
         let dir = tempdir().expect("tempdir");
         fs::create_dir_all(dir.path().join("work")).expect("work");
         for (n, b) in [("agy.py", AGY), ("codex.py", CODEX), ("caller.py", CALLER)] {
             fs::write(dir.path().join(n), b).expect(n);
         }
-        Self(dir, conv.to_owned())
-    }
-
-    fn solo(conv: &str) -> Self {
-        let env = Self::new(conv);
-        env.run("template set --name solo --supply agy:gemini-4-argon-medium");
+        let env = Self(dir, conv.to_owned());
+        if solo {
+            env.run("template set --name solo --supply agy:gemini-4-argon-medium");
+        }
         env
     }
 
@@ -70,11 +68,10 @@ impl Env {
 
     fn cmdline(&self, line: &str) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        for pair in
-            "AGY:agy.py CODEX:codex.py CALLER:caller.py LOG:caller.jsonl ATTEMPTS:attempts.log"
-                .split_whitespace()
+        for p in "AGY:agy.py CODEX:codex.py CALLER:caller.py LOG:caller.jsonl ATTEMPTS:attempts.log"
+            .split(' ')
         {
-            let (k, v) = pair.split_once(':').expect("pair");
+            let (k, v) = p.split_once(':').expect("pair");
             c.env(format!("HANLIN_MOCK_{k}"), self.p(v));
         }
         let line = line.replace("CWD", self.p("work").to_str().expect("utf8"));
@@ -88,7 +85,7 @@ impl Env {
         let out = cmd.output().expect("run");
         assert!(
             out.status.success(),
-            "stderr: {}",
+            "{}",
             String::from_utf8_lossy(&out.stderr)
         );
         serde_json::from_slice(&out.stdout).expect("json")
@@ -115,14 +112,12 @@ impl Env {
             .serve(form, idle)
             .env("HANLIN_MOCK_MODE", mode)
             .env("HANLIN_MOCK_FAIL", fail));
-        start.elapsed()
-    }
-
-    fn attempts(&self) -> usize {
-        fs::read_to_string(self.p("attempts.log"))
-            .expect("att")
+        let cnt = fs::read_to_string(self.p("attempts.log"))
+            .expect("a")
             .lines()
-            .count()
+            .count();
+        assert_eq!(cnt, 1);
+        start.elapsed()
     }
 
     fn hold(&self, cmd: &mut Command, kind: &str, fail: &str) -> PathBuf {
@@ -153,6 +148,10 @@ impl Env {
     }
 }
 
+fn has(v: &Value, key: &str, needle: &str) -> bool {
+    v[key].as_str().expect(key).contains(needle)
+}
+
 fn until<F: FnMut() -> bool>(mut pred: F, secs: u64) {
     let start = Instant::now();
     while !pred() {
@@ -163,7 +162,7 @@ fn until<F: FnMut() -> bool>(mut pred: F, secs: u64) {
 
 #[test]
 fn fireandforget() {
-    let env = Env::new("conv-test-1");
+    let env = Env::new("conv-test-1", false);
     env.run(
         "template set --name scholar --supply agy:gemini-4-argon-medium --supply codex:gpt-6.2-sol",
     );
@@ -176,19 +175,19 @@ fn fireandforget() {
     thread::sleep(Duration::from_millis(400));
     let list = env.events();
     assert_eq!(list.len(), 2);
-    assert_eq!(list[0]["title"], "Hanlin · f-call");
-    assert!(list[0]["body"].as_str().expect("b").contains("progress"));
-    assert_eq!(list[1]["title"], "Hanlin · f-call · settled");
-    let body = list[1]["body"].as_str().expect("body");
-    assert!(body.contains("Approved") && body.contains("verified-v1"));
-    assert!(body.contains("hanlin status --formation f-call --json"));
+    assert!(list[0]["title"] == "Hanlin · f-call" && has(&list[0], "body", "progress"));
+    assert!(list[1]["title"] == "Hanlin · f-call · settled" && has(&list[1], "body", "Approved"));
+    assert!(
+        has(&list[1], "body", "verified-v1")
+            && has(&list[1], "body", "hanlin status --formation f-call --json")
+    );
     env.run("serve --formation f-call --cwd CWD --template scholar --idle 1");
     assert_eq!(env.events().len(), 2);
 }
 
 #[test]
 fn haltcallback() {
-    let env = Env::new("conv-test-2");
+    let env = Env::new("conv-test-2", false);
     env.run("template set --name broken --supply agy:gemini-4-carbon-low");
     let view = env.ok(env
         .comm("f-halt", "author", "broken", "")
@@ -197,15 +196,13 @@ fn haltcallback() {
     until(|| !env.events().is_empty(), 10);
     thread::sleep(Duration::from_millis(250));
     let list = env.events();
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0]["title"], "Hanlin · f-halt · attention");
-    let body = list[0]["body"].as_str().expect("body");
-    assert!(body.contains("author") && body.contains("initialize"));
+    assert!(list.len() == 1 && list[0]["title"] == "Hanlin · f-halt · attention");
+    assert!(has(&list[0], "body", "author") && has(&list[0], "body", "initialize"));
 }
 
 #[test]
 fn clearnone() {
-    let env = Env::solo("conv-ignored");
+    let env = Env::new("conv-ignored", true);
     env.run("formation create --id f-none --goal clear --seat alpha:author --caller agy:old");
     assert!(env.ok(&mut env.comm("f-none", "alpha", "solo", "--caller none"))["caller"].is_null());
     env.run("wait --formation f-none --settled --timeout 10");
@@ -215,7 +212,7 @@ fn clearnone() {
 
 #[test]
 fn rebindinflight() {
-    let env = Env::solo("conv-ignored");
+    let env = Env::new("conv-ignored", true);
     let mut first = env.comm("f-rebind", "alpha", "solo", "--caller agy:old");
     let hold = env.hold(&mut first, "settled", "");
     env.ok(&mut first);
@@ -226,26 +223,35 @@ fn rebindinflight() {
     until(|| env.events().len() >= 2, 15);
     thread::sleep(Duration::from_millis(300));
     let list = env.events();
-    assert_eq!(list.len(), 2);
-    assert_eq!(list[0]["target"], "old");
-    assert_eq!(list[1]["target"], "new");
-    assert!(list[1]["body"].as_str().expect("b").contains("beta"));
+    assert!(list.len() == 2 && list[0]["target"] == "old" && list[1]["target"] == "new");
+    assert!(has(&list[1], "body", "beta"));
     assert!(env.settled("f-rebind", 2)["caller"]["digest"].is_string());
 }
 
 #[test]
 fn failedterminal() {
-    let env = Env::solo("conv-fail");
+    let env = Env::new("conv-fail", true);
     env.run("formation create --id f-term --goal g --seat alpha:author --caller agy:conv-fail");
     env.run("obligation assign --formation f-term --seat alpha --duty implement --summary w");
     assert!(env.servefail("f-term", "5", "normal", "all") < Duration::from_secs(3));
-    assert_eq!(env.attempts(), 1);
-    assert!(env.settled("f-term", 1)["caller"]["digest"].is_null());
+    let fail = env.settled("f-term", 1);
+    let obid = fail["reviews"][0]["id"].as_u64().expect("ob");
+    assert!(fail["caller"]["digest"].is_null() && !fail["closable"].as_bool().expect("c"));
+    assert!(has(&fail["caller"], "error", "caller boom") && fail["awaiting"] == json!([obid]));
+    env.ok(&mut env.serve("f-term", "0"));
+    let ok = env.settled("f-term", 1);
+    assert!(ok["caller"]["digest"].is_string() && ok["caller"]["error"].is_null());
+    assert!(has(&env.events()[0], "body", "obligation judge"));
+    env.run(&format!(
+        "obligation judge --obligation {obid} --approved true --detail ok"
+    ));
+    let judged = env.settled("f-term", 1);
+    assert!(judged["closable"] == true && judged["awaiting"].as_array().expect("a").is_empty());
 }
 
 #[test]
 fn idlehandoff() {
-    let env = Env::solo("conv-ignored");
+    let env = Env::new("conv-ignored", true);
     env.run("formation create --id f-idle --goal idle --seat alpha:author --caller agy:old");
     env.run("post --formation f-idle --author alpha --key p1 --body prog --mention coordinator");
     let mut cmd = env.serve("f-idle", "0");
@@ -256,41 +262,39 @@ fn idlehandoff() {
     fs::remove_file(&hold).expect("release");
     assert!(child.wait().expect("wait").success());
     let list = env.events();
-    assert_eq!(list.len(), 2);
-    assert_eq!(list[1]["title"], "Hanlin · f-idle · settled");
-    assert!(list.iter().all(|e| e["target"] == "new"));
-    assert!(list[0]["body"].as_str().expect("b").contains("prog"));
+    assert!(list.len() == 2 && list[1]["title"] == "Hanlin · f-idle · settled");
+    assert!(list.iter().all(|e| e["target"] == "new") && has(&list[0], "body", "prog"));
     assert_eq!(env.settled("f-idle", 1)["caller"]["cursor"], 1);
 }
 
 #[test]
 fn orderedcursor() {
-    let env = Env::solo("conv-ord");
+    let env = Env::new("conv-ord", true);
     env.run("formation create --id f-ord --goal ord --seat alpha:author --caller agy:conv-ord");
     env.run("post --formation f-ord --author alpha --key p1 --body m1 --mention coordinator");
     env.run("post --formation f-ord --author alpha --key p2 --body m2 --mention coordinator");
     env.ok(env.serve("f-ord", "0").env("HANLIN_MOCK_FAIL_TEXT", "m1"));
     assert!(env.events().is_empty());
-    assert_eq!(env.run("status --formation f-ord")["caller"]["cursor"], 0);
+    let first = env.run("status --formation f-ord");
+    assert!(first["caller"]["cursor"] == 0 && has(&first["caller"], "error", "caller boom"));
     env.ok(&mut env.serve("f-ord", "0"));
     let list = env.events();
-    assert_eq!(list.len(), 2);
-    assert!(list[0]["body"].as_str().expect("b").contains("m1"));
-    assert!(list[1]["body"].as_str().expect("b").contains("m2"));
-    assert_eq!(env.run("status --formation f-ord")["caller"]["cursor"], 2);
+    assert!(list.len() == 2 && has(&list[0], "body", "m1") && has(&list[1], "body", "m2"));
+    let after = env.run("status --formation f-ord");
+    assert!(after["caller"]["cursor"] == 2 && after["caller"]["error"].is_null());
 }
 
 #[test]
 fn staleidle() {
-    let env = Env::solo("conv-stale");
+    let env = Env::new("conv-stale", true);
     env.run("formation create --id f-stale --goal s --seat alpha:author --caller agy:conv-stale");
     env.run("obligation assign --formation f-stale --seat alpha --duty implement --summary w");
     env.servefail("f-stale", "0", "initfail", "all");
     assert!(env.servefail("f-stale", "0", "initfail", "all") < Duration::from_secs(2));
-    assert_eq!(env.attempts(), 1);
-    let status = env.run("status --formation f-stale");
-    assert_eq!(status["unknowns"].as_array().expect("u").len(), 1);
-    assert_eq!(status["waiting"].as_array().expect("w").len(), 1);
-    assert_eq!(status["seats"][0]["active"]["lifecycle"], "stale");
-    assert!(status["caller"]["digest"].is_null());
+    let st = env.run("status --formation f-stale");
+    assert!(
+        st["unknowns"].as_array().expect("u").len() == 1
+            && st["waiting"].as_array().expect("w").len() == 1
+    );
+    assert!(st["seats"][0]["active"]["lifecycle"] == "stale" && st["caller"]["digest"].is_null());
 }

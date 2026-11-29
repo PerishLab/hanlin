@@ -18,6 +18,7 @@ to `~/.local/share/hanlin`):
 ```bash
 hanlin template set --name scholar --supply agy:gemini-4-hydrogen-high --supply codex:gpt-6.2-sol --json
 hanlin commission --formation <ID> --goal "<GOAL>" --cwd <PATH> --template scholar --verify --summary "<TASK>" --json
+# Optional strictness: `--verify --distinct` requires >=2 healthy vendors; `--policy inherit` omits skip-permission flags.
 # Inside agy sessions (`--caller auto`), end your turn after `commission` to be woken natively.
 # For non-callback scripts or raw TUIs, wait explicitly:
 hanlin wait --formation <ID> --settled --timeout 600 --json
@@ -27,12 +28,14 @@ hanlin status --formation <ID> --json
 ## Minimal routine flow
 
 1. Ensure steady-state capability templates exist (`hanlin template list` /
-   `set`).
+   `set`, with `--policy autonomous` by default or `--policy inherit` to keep
+   harness approval prompts).
 2. Delegate a bounded whole-problem task with `hanlin commission` (add
-   `--verify` when independent cross-vendor verification is required, and pass
-   `--seat <SEAT>` to run parallel seats inside one open formation under the
-   wave barrier before verification), steer a running seat when needed via
-   `hanlin post ... --mention <seat>`, and add `--reply`
+   `--verify` to bind an independent verifier seat preferring a distinct vendor
+   when available, or `--verify --distinct` to enforce strict cross-vendor
+   supply, and pass `--seat <SEAT>` to run parallel seats inside one open
+   formation under the wave barrier before verification), steer a running seat
+   when needed via `hanlin post ... --mention <seat>`, and add `--reply`
    (`hanlin post ... --mention <seat> --reply`) to assign a `Decide` obligation
    that steers a busy seat or wakes an idle seat on an open formation (supplying
    `--cwd` and `--template` if the seat has none saved) to answer on the board
@@ -45,9 +48,11 @@ hanlin status --formation <ID> --json
    `@coordinator` mentions, quiescent settlement, or abnormal `unknown`/failure
    halts. In scripts or raw TUIs without callback binding, block without model
    polling via `hanlin wait --formation <ID> --settled --json`.
-4. Inspect `reviews` and `unknowns` in `hanlin status --formation <ID> --json`
-   (or the wake message / `wait` view). On an unresolved failure, recover with
-   `hanlin seat revoke` plus `hanlin serve` (or `commission`), verify any
+4. Inspect `reviews`, `awaiting`, `closable`, `caller.error` and `unknowns` in
+   `hanlin status --formation <ID> --json` (or the wake message / `wait` view).
+   If commissioned without `--verify`, run `hanlin obligation judge` on
+   `awaiting` IDs until `closable` is `true`. On an unresolved failure, recover
+   with `hanlin seat revoke` plus `hanlin serve` (or `commission`), verify any
    remaining host gates, and close the formation
    (`hanlin formation close --id <ID>`).
 

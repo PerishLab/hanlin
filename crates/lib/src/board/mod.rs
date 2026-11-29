@@ -101,15 +101,12 @@ impl Store {
             .and_then(|cur| seat.history.iter().find(|b| b.id == cur))
             .map(|b| (b.id, b.worker.clone()));
         if let Some(target) = task.against {
-            let orig = self.origin(&task.formation, target)?;
             if task.duty == Duty::Verify
                 && let Some((cur, worker)) = &holder
-                && authored(orig, *cur, worker)
             {
-                return Err(Fault::new(
-                    Class::Policy,
-                    "verifier matches artifact author",
-                ));
+                self.verifyreview(&task.formation, target, (*cur, worker))?;
+            } else {
+                let _ = self.origin(&task.formation, target)?;
             }
         }
         let id = self.allocate();
@@ -193,10 +190,8 @@ impl Store {
         }
         if let Some(bid) = req.binding {
             let worker = self.verify(&item.form, &item.seat, bid)?;
-            if let Some(target) = item.against
-                && authored(self.origin(&item.form, target)?, bid, &worker)
-            {
-                return Err(Fault::new(Class::Policy, "cannot review own submission"));
+            if let Some(target) = item.against {
+                self.verifyreview(&item.form, target, (bid, &worker))?;
             }
         }
         let artifact = item
@@ -241,7 +236,7 @@ impl Store {
         Ok(updated)
     }
 
-    fn origin(&self, formation: &str, target: u64) -> Outcome<&Obligation> {
+    pub(crate) fn origin(&self, formation: &str, target: u64) -> Outcome<&Obligation> {
         let ob = self
             .ledger
             .obligations
@@ -293,8 +288,4 @@ impl Store {
         }
         Ok(holder.worker.clone())
     }
-}
-
-fn authored(origin: &Obligation, binding: u64, worker: &str) -> bool {
-    origin.author == Some(binding) || origin.worker.as_deref() == Some(worker)
 }

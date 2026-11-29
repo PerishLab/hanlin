@@ -61,9 +61,10 @@ dependency direction `cli -> lib`) providing:
 ## Core objects
 
 - **Formation**: One bounded multi-seat collaboration unit declaring its goal,
-  required seats, delegation topology, completion authority and optional
-  upstream `Caller` callback target (`vendor`, `target`, mention `cursor` and
-  idempotent settlement `digest`).
+  required seats, delegation topology, completion authority, optional
+  `distinct` cross-vendor verification enforcement, and optional upstream
+  `Caller` callback target (`vendor`, `target`, mention `cursor`, idempotent
+  settlement `digest` and latest callback `error`).
 - **Seat**: A named responsibility slot within a `Formation` (such as author or
   verifier) that may exist vacant before a worker binds, hold one active
   binding, or await reassignment while preserving pending obligations.
@@ -72,11 +73,13 @@ dependency direction `cli -> lib`) providing:
   authority revocation are distinct events; superseded bindings cannot speak
   for, close or release the seat.
 - **Template**: A mutable capability preset naming a verified supply pool of
-  `(vendor, model)` execution candidates calibrated for bounded whole-problem
+  `(vendor, model)` execution candidates and explicit permission `Policy`
+  (`autonomous` default or `inherit`) calibrated for bounded whole-problem
   work. Routine dispatch names a template and task brief while Hanlin selects a
-  healthy candidate (preferring a distinct vendor when binding an independent
-  verifier) and snapshots the requested, entrypoint and backend-confirmed
-  identity.
+  healthy candidate (`--verify` binds an independent seat and prefers a distinct
+  vendor when available, while `--distinct` enforces strict cross-vendor
+  supply) and snapshots the requested, entrypoint and honestly observed
+  backend-confirmed identity (`null` when the backend omits it).
 - **Post**: An idempotent, ordered board entry separating board sequence
   advancement from addressee mention, reader cursor acknowledgement and
   required response.

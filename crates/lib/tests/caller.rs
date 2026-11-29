@@ -90,6 +90,7 @@ fn attachpreserve() {
             target: "conv-1".to_owned(),
             cursor: 0,
             digest: None,
+            error: None,
         };
         s.attach("f1", Some(first.clone()), false)?;
         s.advance("f1", &first, 4)?;
@@ -100,6 +101,7 @@ fn attachpreserve() {
             target: "conv-1".to_owned(),
             cursor: 0,
             digest: None,
+            error: None,
         };
         let kept = s.attach("f1", Some(same), true)?.caller.expect("caller");
         assert_eq!(kept.cursor, 4);
@@ -110,6 +112,7 @@ fn attachpreserve() {
             target: "conv-2".to_owned(),
             cursor: 0,
             digest: None,
+            error: None,
         };
         let implicit = s
             .attach("f1", Some(other.clone()), false)?
@@ -144,7 +147,55 @@ fn unsupportedvendor() {
         target: "thread-1".to_owned(),
         cursor: 0,
         digest: None,
+        error: None,
     };
     let err = deliver(&caller, "title", "body").expect_err("policy fault");
     assert_eq!(err.class, Class::Policy);
+}
+
+#[test]
+fn callererrorguard() {
+    let dir = tempdir().expect("tempdir");
+    Store::mutate(dir.path(), |s| {
+        s.create(
+            "f1",
+            "caller error",
+            vec![("author".to_owned(), "author".to_owned())],
+        )?;
+        let c1 = Caller {
+            vendor: Vendor::Agy,
+            target: "c-1".to_owned(),
+            cursor: 0,
+            digest: None,
+            error: None,
+        };
+        let c2 = Caller {
+            vendor: Vendor::Agy,
+            target: "c-2".to_owned(),
+            cursor: 0,
+            digest: None,
+            error: None,
+        };
+        s.attach("f1", Some(c1.clone()), true)?;
+        s.callererr("f1", &c1, "boom-1")?;
+        assert_eq!(
+            s.inspect("f1")?.caller.expect("c").error.as_deref(),
+            Some("boom-1")
+        );
+        s.attach("f1", Some(c2.clone()), true)?;
+        s.callererr("f1", &c1, "stale-boom")?;
+        assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
+        s.callererr("f1", &c2, "boom-2")?;
+        assert_eq!(
+            s.inspect("f1")?.caller.expect("c").error.as_deref(),
+            Some("boom-2")
+        );
+        s.advance("f1", &c2, 1)?;
+        assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
+        s.callererr("f1", &c2, "boom-3")?;
+        s.stamped("f1", &c2, "dig-1")?;
+        assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
+        Ok(())
+    })
+    .expect("callererr");
 }

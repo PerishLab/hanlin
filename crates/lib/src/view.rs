@@ -1,5 +1,7 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Delivery, Duty, Formation, Observation, Slot, State, View};
+use crate::model::{
+    Activity, Delivery, Duty, Formation, Obligation, Observation, Slot, State, View,
+};
 use crate::store::Store;
 use std::path::Path;
 use std::thread;
@@ -68,20 +70,30 @@ impl Store {
                 }
             })
             .collect();
-        let waiting = self
+        let waiting: Vec<Obligation> = self
             .ledger
             .obligations
             .values()
             .filter(|o| o.formation == formation && o.state == State::Pending)
             .cloned()
             .collect();
-        let reviews = self
+        let reviews: Vec<Obligation> = self
             .ledger
             .obligations
             .values()
             .filter(|o| o.formation == formation && o.state != State::Pending)
             .cloned()
             .collect();
+        let awaiting = if form.seats.contains_key("verifier") {
+            Vec::new()
+        } else {
+            reviews
+                .iter()
+                .filter(|o| submittedwork(o))
+                .map(|o| o.id)
+                .collect()
+        };
+        let closable = waiting.is_empty() && !reviews.iter().any(submittedwork);
         let unknowns = self
             .ledger
             .observations
@@ -99,6 +111,8 @@ impl Store {
             seats,
             waiting,
             reviews,
+            awaiting,
+            closable,
             unknowns,
         })
     }
@@ -123,6 +137,10 @@ impl Store {
                 .is_some_and(|ob| ob.state == State::Pending),
         }
     }
+}
+
+fn submittedwork(ob: &Obligation) -> bool {
+    ob.state == State::Submitted && matches!(ob.duty, Duty::Implement | Duty::Repair)
 }
 
 fn abnormal(delivery: Delivery) -> bool {

@@ -1,4 +1,5 @@
-use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use crate::parse::{Access, Kind, Runtime, Signal};
+use clap::{ArgAction, Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -123,6 +124,8 @@ pub enum Command {
         seat: String,
         #[arg(long)]
         verify: bool,
+        #[arg(long)]
+        distinct: bool,
         #[arg(long, default_value_t = 180)]
         idle: u64,
         #[arg(long, default_value = "auto")]
@@ -139,6 +142,8 @@ pub enum Preset {
         summary: String,
         #[arg(long, required = true)]
         supply: Vec<String>,
+        #[arg(long, value_enum, default_value_t = Access::Autonomous)]
+        policy: Access,
     },
     Remove {
         #[arg(long)]
@@ -195,6 +200,8 @@ pub enum Roster {
         confirmed: Option<String>,
         #[arg(long)]
         session: Option<String>,
+        #[arg(long)]
+        distinct: bool,
     },
     Release {
         #[arg(long)]
@@ -260,34 +267,6 @@ pub enum Work {
         #[arg(long)]
         repair: Option<String>,
     },
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Runtime {
-    Agy,
-    Codex,
-    Claude,
-    Grok,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Kind {
-    Implement,
-    Repair,
-    Verify,
-    Decide,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Signal {
-    Queued,
-    Accepted,
-    Started,
-    Completed,
-    Unknown,
-    Failed,
-    Limited,
-    Auth,
 }
 
 pub fn version() -> &'static str {
