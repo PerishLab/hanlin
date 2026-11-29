@@ -274,7 +274,7 @@ fn wakeup() {
         )
     })
     .expect("init");
-    let base = Store::query(&home, |s| Ok(s.ledger.revision)).expect("rev");
+    let base = Store::query(&home, |s| Ok(s.ledger().revision)).expect("rev");
     let bg = home.clone();
     let handle = thread::spawn(move || {
         thread::sleep(Duration::from_millis(120));

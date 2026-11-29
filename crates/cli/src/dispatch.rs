@@ -147,7 +147,7 @@ impl Context {
             })?),
             Preset::List => {
                 let list = Store::query(&self.dir, |s| {
-                    Ok(s.ledger.templates.values().cloned().collect::<Vec<_>>())
+                    Ok(s.ledger().templates.values().cloned().collect::<Vec<_>>())
                 })?;
                 self.emit(&list)
             }
@@ -172,7 +172,7 @@ impl Context {
             Team::Close { id } => self.emit(&Store::mutate(&self.dir, |s| s.close(&id))?),
             Team::List => {
                 let list = Store::query(&self.dir, |s| {
-                    Ok(s.ledger.formations.values().cloned().collect::<Vec<_>>())
+                    Ok(s.ledger().formations.values().cloned().collect::<Vec<_>>())
                 })?;
                 self.emit(&list)
             }

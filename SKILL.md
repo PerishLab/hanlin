@@ -33,9 +33,10 @@ hanlin status --formation <ID> --json
    `--seat <SEAT>` to run parallel seats inside one open formation under the
    wave barrier before verification), steer a running seat when needed via
    `hanlin post ... --mention <seat>`, and add `--reply`
-   (`hanlin post ... --mention <seat> --reply`) to steer a busy seat or wake an
-   idle seat on an open formation (supplying `--cwd` and `--template` if the
-   seat has none saved) to answer on the board without re-commissioning.
+   (`hanlin post ... --mention <seat> --reply`) to assign a `Decide` obligation
+   that steers a busy seat or wakes an idle seat on an open formation (supplying
+   `--cwd` and `--template` if the seat has none saved) to answer on the board
+   and settle the `Decide` obligation without re-commissioning.
 3. Inside an `agy` coordinator session, `commission` (`--caller auto` by
    default, override with `--caller agy:<ID>` or `--caller none`) binds your
    session automatically via `ANTIGRAVITY_CONVERSATION_ID` and returns

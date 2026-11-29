@@ -68,6 +68,8 @@ while True:
         if os.path.exists("gate.submit1"):
             pm = re.search(r"`([^`]+post --formation [^`]+)`", steer_text or "")
             if pm: subprocess.run(pm.group(1).replace("<answer>", "codex_ack"), shell=True, check=True)
+            dm = re.search(r"`([^`]+obligation submit[^`]+)`", steer_text or "")
+            if dm: subprocess.run(dm.group(1).replace("<concise-answer>", "codex_ack"), shell=True, check=True)
             subprocess.run(cmd, shell=True, check=True)
         send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"threadId": "codex-th-1", "turn": {"id": "turn-1", "status": "completed"}}})
         late = True
@@ -236,7 +238,9 @@ fn steerorder() {
     until(|| env.work.join("steer1.ack").exists());
     let done = env.run("wait|--formation|f-ack|--settled|--timeout|10");
     assert!(done["waiting"].as_array().expect("w").is_empty());
-    assert_eq!(done["reviews"][0]["state"], "submitted");
+    let reviews = done["reviews"].as_array().expect("r");
+    assert_eq!(reviews.len(), 2);
+    assert!(reviews.iter().all(|r| r["state"] == "submitted"));
     assert_eq!(activity(&env.status("f-ack")), "idle");
     let kinds: Vec<String> = deliveries(&env.home).into_iter().map(|(d, _)| d).collect();
     assert_eq!(kinds, vec!["started", "queued", "accepted", "completed"]);
@@ -277,7 +281,7 @@ fn checklimit(form: &str, earlysub: bool) {
     assert_eq!(done["seats"][0]["active"]["lifecycle"], "stale");
     assert_eq!(
         done["waiting"].as_array().expect("w").len(),
-        usize::from(!earlysub)
+        usize::from(!earlysub) + 1
     );
     assert!(!env.work.join("t2.seen").exists());
 }

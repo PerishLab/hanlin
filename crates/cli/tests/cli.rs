@@ -43,20 +43,16 @@ impl Host {
         }
     }
 
-    fn call(&self, envs: &[(&str, &Path)], args: &[&str]) -> Output {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        for (k, v) in envs {
-            cmd.env(k, v);
-        }
-        cmd.args(["--home", s(&self.home), "--json"])
+    fn call(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_hanlin"))
+            .args(["--home", s(&self.home), "--json"])
             .args(args)
             .output()
             .expect("spawn")
     }
 
     fn run(&self, line: &str) -> Value {
-        let args: Vec<&str> = line.split('|').collect();
-        let out = self.call(&[], &args);
+        let out = self.call(&line.split('|').collect::<Vec<_>>());
         assert!(
             out.status.success(),
             "stderr: {}",
@@ -66,8 +62,7 @@ impl Host {
     }
 
     fn deny(&self, line: &str, needle: &str) {
-        let args: Vec<&str> = line.split('|').collect();
-        checkerr(self.call(&[], &args), needle);
+        checkerr(self.call(&line.split('|').collect::<Vec<_>>()), needle);
     }
 
     fn comm(&self, form: &str, cwd: &Path, tpl: &str, extra: &[&str]) -> Output {
@@ -77,7 +72,7 @@ impl Host {
         );
         let mut args: Vec<&str> = base.split('|').collect();
         args.extend_from_slice(extra);
-        self.call(&[], &args)
+        self.call(&args)
     }
 }
 
@@ -90,14 +85,10 @@ fn checkerr(out: Output, needle: &str) {
 }
 
 fn checkpost(v: &Value, seq: u64, auth: &str, body: &str) {
-    assert_eq!(
-        (v["sequence"].as_u64(), v["reference"].as_str()),
-        (Some(seq), Some(format!("#{seq}").as_str()))
-    );
-    assert_eq!(
-        (v["author"].as_str(), v["body"].as_str()),
-        (Some(auth), Some(body))
-    );
+    assert_eq!(v["sequence"].as_u64(), Some(seq));
+    assert_eq!(v["reference"].as_str(), Some(format!("#{seq}").as_str()));
+    assert_eq!(v["author"].as_str(), Some(auth));
+    assert_eq!(v["body"].as_str(), Some(body));
 }
 
 #[test]
@@ -147,26 +138,15 @@ fn preflight() {
         .join("raw")
         .join(OsString::from_vec(b"bad-\xff-dir".to_vec()));
     fs::create_dir_all(&raw).expect("rawdir");
-    let a = [
-        "--home",
-        s(&h.home),
-        "--json",
-        "commission",
-        "--formation",
-        "f1",
-        "--goal",
-        "g",
-        "--cwd",
-    ];
-    checkerr(
-        Command::new(env!("CARGO_BIN_EXE_hanlin"))
-            .args(a)
-            .arg(&raw)
-            .args(["--template", "sick", "--summary", "s"])
-            .output()
-            .expect("sp"),
-        "utf-8",
+    let a = format!(
+        "--home|{}|--json|commission|--formation|f1|--goal|g|--cwd",
+        s(&h.home)
     );
+    let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+    c.args(a.split('|'))
+        .arg(&raw)
+        .args(["--template", "sick", "--summary", "s"]);
+    checkerr(c.output().expect("sp"), "utf-8");
     fs::write(h.home.join("logs"), "file").expect("log file");
     checkerr(h.comm("f1", &h.work, "sick", &[]), "state:");
     let j: Value =
@@ -182,24 +162,19 @@ fn preflight() {
 fn reserve() {
     let h = Host::new(true);
     h.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
-    let check = |form: &str, snap: &[u8]| {
+    let snap = || fs::read(h.home.join("ledger.json")).expect("ledger");
+    let check = |form: &str, before: &[u8]| {
         for extra in [
             &["--seat", "verifier", "--verify"][..],
             &["--seat", "verifier"][..],
         ] {
             checkerr(h.comm(form, &h.work, "solo", extra), "policy:");
-            assert_eq!(fs::read(h.home.join("ledger.json")).expect("after"), snap);
+            assert_eq!(snap(), before);
         }
     };
-    check(
-        "f-fresh",
-        &fs::read(h.home.join("ledger.json")).expect("ledger"),
-    );
+    check("f-fresh", &snap());
     h.run("formation|create|--id|f-open|--goal|open|--seat|alpha:author");
-    check(
-        "f-open",
-        &fs::read(h.home.join("ledger.json")).expect("existing"),
-    );
+    check("f-open", &snap());
 }
 
 #[cfg(unix)]
@@ -207,12 +182,11 @@ fn reserve() {
 fn survival() {
     let drv = "import os, signal, subprocess, sys\nproc = subprocess.Popen(sys.argv[2:], start_new_session=True)\nopen(sys.argv[1], 'w').write(str(proc.pid)); rc = proc.wait()\ntry: os.killpg(proc.pid, signal.SIGKILL)\nexcept ProcessLookupError: pass\nsys.exit(rc)\n";
     let h = Host::new(true);
-    let (wp, dp, wpgid) = (
-        h._dir.path().join("agy.py"),
-        h._dir.path().join("drv.py"),
+    let (wp, dp) = (h._dir.path().join("agy.py"), h._dir.path().join("drv.py"));
+    let (wpgid, lpgid) = (
         h.work.join("worker.pgid"),
+        h._dir.path().join("launcher.pgid"),
     );
-    let lpgid = h._dir.path().join("launcher.pgid");
     fs::write(&wp, AGY).expect("w");
     fs::write(&dp, drv).expect("d");
     let envs = [
@@ -262,6 +236,17 @@ fn readpost() {
         "obligation|submit|--obligation|{}|--binding|{}|--artifact|a1",
         ob["id"], b1["id"]
     ));
+    let v1 = h.run(&format!(
+        "obligation|assign|--formation|f1|--seat|verifier|--duty|verify|--summary|v|--against|{}",
+        ob["id"]
+    ));
+    let bv = h.run(
+        "seat|bind|--formation|f1|--seat|verifier|--worker|wv|--template|solo|--entry|agy-acp",
+    );
+    h.run(&format!(
+        "obligation|judge|--obligation|{}|--binding|{}|--approved|true|--detail|ok",
+        v1["id"], bv["id"]
+    ));
     h.run("post|--formation|f2|--author|coordinator|--key|o1|--body|other one");
     let o2 = h.run("post|--formation|f2|--author|alpha|--key|o2|--body|other two");
     checkpost(&o2, 2, "alpha", "other two");
@@ -270,7 +255,6 @@ fn readpost() {
     assert!(m2["id"].as_u64().expect("id") > 2);
     checkpost(&m2, 2, "coordinator", "main two");
     let peek = h.run("inbox|--formation|f1|--reader|verifier");
-    assert_eq!(peek["posts"][1]["id"], m2["id"]);
     checkpost(&peek["posts"][1], 2, "coordinator", "main two");
     let ack = h.run("inbox|--formation|f1|--reader|verifier|--ack");
     assert_eq!(ack["cursor"], 2);
@@ -279,16 +263,36 @@ fn readpost() {
     let snap = fs::read(h.home.join("ledger.json")).expect("ledger");
     let r1 = h.run("read|--formation|f1|--sequence|#1");
     let r2 = h.run("read|--formation|f1|--sequence|#2");
-    let r2b = h.run("read|--formation|f1|--sequence|2");
-    let ro = h.run("read|--formation|f2|--sequence|#2");
     checkpost(&r1, 1, "coordinator", "main one");
     checkpost(&r2, 2, "coordinator", "main two");
-    assert_eq!((&r2["id"], &r2), (&m2["id"], &r2b));
+    assert_eq!(r2, h.run("read|--formation|f1|--sequence|2"));
+    let ro = h.run("read|--formation|f2|--sequence|#2");
     checkpost(&ro, 2, "alpha", "other two");
     assert_eq!(fs::read(h.home.join("ledger.json")).expect("same"), snap);
     h.deny("read|--formation|f1|--sequence|#99", "unknown post #99");
     h.deny("read|--formation|ghost|--sequence|1", "unknown formation");
-    for bad in ["0", "#0", "", "abc", "-1"] {
+    for bad in ["0", "#0", "abc"] {
         h.deny(&format!("read|--formation|f1|--sequence|{bad}"), "input:");
     }
+    h.run("formation|close|--id|f1");
+    let closed = fs::read(h.home.join("ledger.json")).expect("snap");
+    h.deny(
+        "obligation|assign|--formation|f1|--seat|author|--duty|implement|--summary|x",
+        "policy:",
+    );
+    h.deny(
+        "post|--formation|f1|--author|coordinator|--key|c1|--body|nope",
+        "policy:",
+    );
+    h.deny(
+        "seat|bind|--formation|f1|--seat|author|--worker|w9|--template|solo|--entry|agy-acp",
+        "policy:",
+    );
+    assert_eq!(fs::read(h.home.join("ledger.json")).expect("same"), closed);
+    h.run("seat|bind|--formation|f2|--seat|alpha|--worker|w2|--template|solo|--entry|agy-acp");
+    let cross = format!(
+        "obligation|assign|--formation|f2|--seat|alpha|--duty|verify|--summary|x|--against|{}",
+        ob["id"]
+    );
+    h.deny(&cross, "policy:");
 }

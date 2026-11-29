@@ -1,10 +1,12 @@
 use hanlin::board::{Draft, Task, sequence};
+use hanlin::daemon::fresh;
 use hanlin::daemon::prompt::{Context, brief, nudge, primer};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
 use hanlin::model::{Candidate, Duty, Post, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
+use std::collections::BTreeSet;
 use std::path::Path;
 use tempfile::tempdir;
 
@@ -169,8 +171,8 @@ fn lookup() {
     })
     .expect("setup");
 
-    let rev = Store::query(home, |s| Ok(s.ledger.revision)).expect("rev");
-    let cursors = Store::query(home, |s| Ok(s.ledger.cursors.clone())).expect("cursors");
+    let rev = Store::query(home, |s| Ok(s.ledger().revision)).expect("rev");
+    let cursors = Store::query(home, |s| Ok(s.ledger().cursors.clone())).expect("cursors");
 
     let r1 = Store::query(home, |s| s.lookup("f1", "#1")).expect("r1");
     let r2hash = Store::query(home, |s| s.lookup("f1", "#2")).expect("r2hash");
@@ -185,8 +187,10 @@ fn lookup() {
     assert_eq!(f2.formation, "f2");
     assert_eq!(f2.body, "second in f2");
 
-    let after =
-        Store::query(home, |s| Ok((s.ledger.revision, s.ledger.cursors.clone()))).expect("after");
+    let after = Store::query(home, |s| {
+        Ok((s.ledger().revision, s.ledger().cursors.clone()))
+    })
+    .expect("after");
     assert_eq!(after.0, rev);
     assert_eq!(after.1, cursors);
 
@@ -246,9 +250,42 @@ fn prompts() {
         mentions: vec!["author".to_owned()],
         reply: true,
     };
-    let n = nudge(&ctx, &post);
+    let n = nudge(&ctx, &post, Some(ob.id));
     assert!(n.contains("#2"));
     assert!(!n.contains("#11"));
     assert!(!n.contains("reply-11"));
     assert!(n.contains("reply-2-author"));
+    assert!(n.contains(&format!(
+        "obligation submit --obligation {} --binding 5 --artifact \"<concise-answer>\"",
+        ob.id
+    )));
+}
+
+#[test]
+fn selfreply() {
+    let steered = BTreeSet::new();
+    let passive = Post {
+        id: 1,
+        formation: "f1".to_owned(),
+        sequence: 1,
+        reference: "#1".to_owned(),
+        author: "author".to_owned(),
+        binding: Some(1),
+        key: "p1".to_owned(),
+        body: "note".to_owned(),
+        mentions: vec!["author".to_owned(), "beta".to_owned()],
+        reply: false,
+    };
+    assert!(!fresh(&passive, "author", 0, &steered));
+    assert!(fresh(&passive, "beta", 0, &steered));
+
+    let explicit = Post {
+        reply: true,
+        key: "p2".to_owned(),
+        sequence: 2,
+        reference: "#2".to_owned(),
+        ..passive
+    };
+    assert!(fresh(&explicit, "author", 5, &steered));
+    assert!(!fresh(&explicit, "author", 0, &BTreeSet::from([2])));
 }

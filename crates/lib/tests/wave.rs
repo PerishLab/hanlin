@@ -83,7 +83,7 @@ fn unknowns() {
         s.revoke("f1", "author")?;
         let view = s.inspect("f1")?;
         assert!(view.unknowns.is_empty());
-        assert_eq!(s.ledger.observations.len(), 2);
+        assert_eq!(s.ledger().observations.len(), 2);
         Ok(())
     })
     .expect("unknowns");
@@ -133,7 +133,7 @@ fn since() {
         })?;
         Ok(())
     })
-    .and_then(|()| Store::query(&home, |s| Ok(s.ledger.revision)))
+    .and_then(|()| Store::query(&home, |s| Ok(s.ledger().revision)))
     .expect("setup");
 
     let bg = home.clone();

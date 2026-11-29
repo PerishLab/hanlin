@@ -1,6 +1,6 @@
 use super::{Draft, Task};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Duty, Lifecycle, Post, Seat, State, Status};
+use crate::model::{Activity, Duty, Lifecycle, Post, Seat, State};
 use crate::store::Store;
 use std::collections::BTreeSet;
 
@@ -27,17 +27,7 @@ impl Store {
                 "reply requires at least one seat mention",
             ));
         }
-        let form = self
-            .ledger
-            .formations
-            .get(&draft.formation)
-            .ok_or_else(|| Fault::new(Class::Missing, "unknown formation"))?;
-        if form.status == Status::Closed {
-            return Err(Fault::new(
-                Class::Policy,
-                format!("formation is closed: {}", draft.formation),
-            ));
-        }
+        let form = self.checkopen(&draft.formation)?;
         for seat in &list {
             let slot = form
                 .seats
@@ -70,47 +60,17 @@ impl Store {
 
     pub(crate) fn route(&mut self, post: &Post) -> Outcome<()> {
         for seat in targets(&post.mentions) {
-            if !self.isbusy(&post.formation, &seat) {
-                self.assign(Task {
-                    formation: post.formation.clone(),
-                    seat,
-                    duty: Duty::Decide,
-                    summary: replysummary(post),
-                    post: Some(post.sequence),
-                    artifact: None,
-                    against: None,
-                })?;
-            }
+            self.assign(Task {
+                formation: post.formation.clone(),
+                seat,
+                duty: Duty::Decide,
+                summary: replysummary(post),
+                post: Some(post.sequence),
+                artifact: None,
+                against: None,
+            })?;
         }
         Ok(())
-    }
-
-    pub fn followup(&mut self, formation: &str, seat: &str, post: &Post) -> Outcome<bool> {
-        let open = self
-            .ledger
-            .formations
-            .get(formation)
-            .is_some_and(|f| f.status == Status::Open);
-        if !open || self.haspending(formation, seat) {
-            return Ok(false);
-        }
-        let exists =
-            self.ledger.obligations.values().any(|o| {
-                o.formation == formation && o.seat == seat && o.post == Some(post.sequence)
-            });
-        if exists {
-            return Ok(false);
-        }
-        self.assign(Task {
-            formation: formation.to_owned(),
-            seat: seat.to_owned(),
-            duty: Duty::Decide,
-            summary: replysummary(post),
-            post: Some(post.sequence),
-            artifact: None,
-            against: None,
-        })?;
-        Ok(true)
     }
 
     fn isbusy(&self, formation: &str, seat: &str) -> bool {

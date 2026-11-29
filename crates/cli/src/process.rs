@@ -50,7 +50,7 @@ pub fn validcwd(cwd: &Path) -> Outcome<()> {
 
 pub fn validtpl(store: &Store, template: &str) -> Outcome<()> {
     let tpl = store
-        .ledger
+        .ledger()
         .templates
         .get(template)
         .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {template}")))?;

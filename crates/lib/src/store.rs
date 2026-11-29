@@ -9,10 +9,14 @@ use std::path::{Path, PathBuf};
 
 pub struct Store {
     path: PathBuf,
-    pub ledger: Ledger,
+    pub(crate) ledger: Ledger,
 }
 
 impl Store {
+    pub fn ledger(&self) -> &Ledger {
+        &self.ledger
+    }
+
     pub fn read(home: &Path) -> Outcome<Self> {
         let path = home.join("ledger.json");
         let mut ledger = match fs::read_to_string(&path) {

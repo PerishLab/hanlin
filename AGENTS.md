@@ -113,14 +113,20 @@ dependency direction `cli -> lib`) providing:
   purely read-only without mutating cursors, revision or seat activity, an
   active `Obligation` triggers `idle_wake`, a fresh `@seat` mention to a busy
   worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
-  routes to `busy_append` when running or assigns a `Decide` `Obligation`
-  (without triggering `verifier` promotion) to wake an idle seat.
+  atomically assigns a `Decide` `Obligation` (without triggering `verifier`
+  promotion) regardless of seat activity, waking an idle seat or steering a
+  running turn via `busy_append` until both the reply and `Decide` obligation
+  settle.
 - **Recorded collaboration fact vs. observed execution (`unknown` freeze)**:
   Recording a `Post` and `Obligation` settles collaboration intent, whereas
   pipe write, input echo or backend `queued` status never proves model
-  consumption. When a disconnect leaves an active turn unconfirmed, `serve`
-  marks the binding `stale`, records `unknown` on that observation, halts blind
-  retries and unblocks `wait --settled` visibly.
+  consumption. Active bindings persist `inflight` obligations so a `serve`
+  restart while a turn was in flight, or any disconnect leaving an active turn
+  unconfirmed, marks the binding `stale`, records `unknown` on that observation,
+  halts blind retries and unblocks `wait --settled` visibly.
+- **Closed formations and cross-formation boundaries**: Closed formations
+  reject new mutations (`publish`, `assign`, `bind`, `submit`, `judge`), and
+  obligations reject cross-formation `against` references as policy faults.
 - **Single-session core harnesses only**: Workers run with vendor multi-agent
   and native swarm features disabled; each adaptor enforces and verifies single
   leaf-session execution under existing operator-custodied subscription logins.

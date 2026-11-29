@@ -1,5 +1,6 @@
 use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, validtpl};
 use hanlin::board::{Draft, targets};
+use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Activity, Binding, Lifecycle, Post, Seat, State, Status};
 use hanlin::store::Store;
@@ -65,7 +66,7 @@ pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
 impl Router<'_> {
     fn existing(&self, formation: &str, key: &str) -> Option<Post> {
         self.store
-            .ledger
+            .ledger()
             .posts
             .iter()
             .find(|p| p.formation == formation && p.key == key)
@@ -80,7 +81,7 @@ impl Router<'_> {
     }
 
     fn pendingboot(&self, formation: &str, mentions: &[String]) -> Option<(PathBuf, String)> {
-        let form = self.store.ledger.formations.get(formation)?;
+        let form = self.store.ledger().formations.get(formation)?;
         for seat in targets(mentions) {
             let slot = form.seats.get(&seat)?;
             let pending = self.haspending(formation, &seat);
@@ -145,7 +146,7 @@ impl Router<'_> {
     fn checkform(&self, formation: &str) -> Outcome<()> {
         let form = self
             .store
-            .ledger
+            .ledger()
             .formations
             .get(formation)
             .ok_or_else(|| Fault::new(Class::Missing, "unknown formation"))?;
@@ -161,7 +162,7 @@ impl Router<'_> {
     fn prepareseat(&mut self, formation: &str, seat: &str) -> Outcome<Option<(PathBuf, String)>> {
         let slot = self
             .store
-            .ledger
+            .ledger()
             .formations
             .get(formation)
             .and_then(|f| f.seats.get(seat))
@@ -185,26 +186,18 @@ impl Router<'_> {
         };
         validcwd(cwd)?;
         validtpl(self.store, tpl)?;
-        self.saveprofile(formation, seat, (cwd, tpl));
+        self.store.seed(Profile {
+            formation,
+            seat,
+            template: tpl,
+            cwd,
+        })?;
         Ok(pair)
-    }
-
-    fn saveprofile(&mut self, formation: &str, seat: &str, pair: (&Path, &str)) {
-        if let Some(form) = self.store.ledger.formations.get_mut(formation)
-            && let Some(slot) = form.seats.get_mut(seat)
-        {
-            if slot.cwd.is_none() {
-                slot.cwd = Some(pair.0.to_path_buf());
-            }
-            if slot.template.is_none() {
-                slot.template = Some(pair.1.to_owned());
-            }
-        }
     }
 
     fn haspending(&self, formation: &str, seat: &str) -> bool {
         self.store
-            .ledger
+            .ledger()
             .obligations
             .values()
             .any(|o| o.formation == formation && o.seat == seat && o.state == State::Pending)

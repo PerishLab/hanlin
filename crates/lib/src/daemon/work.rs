@@ -4,20 +4,28 @@ use super::{Runner, Worker};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Activity, Binding, Delivery, Duty, Obligation, Observation, Post, State};
+use crate::model::{Binding, Delivery, Duty, Obligation, Observation, Post};
 use crate::store::Store;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 impl Runner {
+    fn ctx<'a>(&'a self, seat: &'a str, binding: u64) -> Context<'a> {
+        Context {
+            exe: &self.cfg.exe,
+            home: &self.cfg.home,
+            formation: &self.cfg.formation,
+            seat,
+            binding,
+        }
+    }
+
     pub(super) fn settle(&mut self, seat: &str, event: Event) -> Outcome<()> {
-        let Some((binding, current)) = self.workers.get(seat).map(|w| (w.binding, w.current))
-        else {
+        let Some(binding) = self.workers.get(seat).map(|w| w.binding) else {
             return Ok(());
         };
         match event {
-            Event::Accepted(d) => self.accept(seat, (binding, current), d),
-            Event::Completed => self.finish(seat, binding, current),
+            Event::Accepted(d) => self.accept(seat, binding, d),
+            Event::Completed => self.finish(seat, binding),
             Event::Unknown(d) => self.halt(seat, (Delivery::Unknown, d)),
             Event::Limited(d) => self.halt(seat, (Delivery::Limited, d)),
             Event::Auth(d) => self.halt(seat, (Delivery::Auth, d)),
@@ -29,27 +37,34 @@ impl Runner {
         }
     }
 
-    fn accept(&mut self, seat: &str, pair: (u64, Option<u64>), detail: String) -> Outcome<()> {
-        let item = self.note(seat, pair.0, pair.1, (Delivery::Accepted, detail));
+    fn accept(&mut self, seat: &str, binding: u64, detail: String) -> Outcome<()> {
+        let ob = self
+            .workers
+            .get(seat)
+            .and_then(|w| w.inflight.iter().next().copied());
+        let item = self.note(seat, binding, ob, (Delivery::Accepted, detail));
         self.ackdispatch(seat, None, item)
     }
 
-    fn finish(&mut self, seat: &str, binding: u64, current: Option<u64>) -> Outcome<()> {
+    fn finish(&mut self, seat: &str, binding: u64) -> Outcome<()> {
+        let ids: Vec<u64> = self
+            .workers
+            .get(seat)
+            .map(|w| w.inflight.iter().copied().collect())
+            .unwrap_or_default();
         let pending = Store::query(&self.cfg.home, |s| {
-            Ok(current.and_then(|id| s.ledger.obligations.get(&id).cloned()))
+            Ok(s.firstpending(&self.cfg.formation, seat, &ids))
         })?;
-        if let Some(ob) = pending
-            && ob.state == State::Pending
-        {
+        if let Some(ob) = pending {
             return self.remind(seat, binding, &ob);
         }
         if let Some(w) = self.workers.get_mut(seat) {
-            w.current = None;
+            w.inflight.clear();
         }
         let item = self.note(
             seat,
             binding,
-            current,
+            ids.first().copied(),
             (Delivery::Completed, "turn completed".to_owned()),
         );
         self.ackdispatch(seat, None, item)
@@ -60,34 +75,42 @@ impl Runner {
             .workers
             .get_mut(seat)
             .is_some_and(|w| w.reminded.insert(ob.id));
+        let text = reminder(&self.ctx(seat, binding), ob);
         if first && let Some(w) = self.workers.get_mut(seat) {
-            let ctx = Context {
-                exe: &self.cfg.exe,
-                home: &self.cfg.home,
-                formation: &self.cfg.formation,
-                seat,
-                binding,
-            };
-            if let Err(err) = w.session.send(&reminder(&ctx, ob)) {
+            if let Err(err) = w.session.send(&text) {
                 return self.abort(seat, binding, (Some(ob.id), err));
             }
             return Ok(());
         }
-        self.halt(
+        self.freeze(
             seat,
+            binding,
             (
-                Delivery::Failed,
-                "turn ended without settling obligation".to_owned(),
+                Some(ob.id),
+                (
+                    Delivery::Failed,
+                    "turn ended without settling obligation".to_owned(),
+                ),
             ),
         )
     }
 
     fn halt(&mut self, seat: &str, pair: (Delivery, String)) -> Outcome<()> {
-        let Some((binding, current)) = self.workers.get(seat).map(|w| (w.binding, w.current))
+        let Some((binding, ids)) = self
+            .workers
+            .get(seat)
+            .map(|w| (w.binding, w.inflight.iter().copied().collect::<Vec<_>>()))
         else {
             return Ok(());
         };
-        self.freeze(seat, binding, (current, pair))
+        let ob = Store::query(&self.cfg.home, |s| {
+            Ok(s.firstpending(&self.cfg.formation, seat, &ids)
+                .map(|o| o.id))
+        })
+        .ok()
+        .flatten()
+        .or_else(|| ids.first().copied());
+        self.freeze(seat, binding, (ob, pair))
     }
 
     pub(super) fn dispatch(&mut self, snap: &Frame, ob: &Obligation) -> Outcome<()> {
@@ -110,30 +133,31 @@ impl Runner {
         }
         let origin = match (ob.duty, ob.against) {
             (Duty::Verify, Some(id)) => Store::query(&self.cfg.home, |s| {
-                Ok(origintarget(s, &self.cfg.formation, id))
+                Ok(s.origintarget(&self.cfg.formation, id))
             })?,
             _ => None,
-        };
-        let Some(w) = self.workers.get_mut(seat) else {
-            return Ok(());
-        };
-        if w.session.busy() || w.current == Some(ob.id) {
-            return Ok(());
-        }
-        let ctx = Context {
-            exe: &self.cfg.exe,
-            home: &self.cfg.home,
-            formation: &self.cfg.formation,
-            seat,
-            binding: b.id,
         };
         let pass = origin.as_ref().map(|(s, c)| Origin {
             seat: s,
             cwd: c.as_deref(),
         });
-        match w.session.send(&brief(&ctx, ob, pass)) {
+        let text = brief(&self.ctx(seat, b.id), ob, pass);
+        let ready = self
+            .workers
+            .get(seat)
+            .is_some_and(|w| !w.session.busy() && !w.inflight.contains(&ob.id));
+        if !ready {
+            return Ok(());
+        }
+        Store::mutate(&self.cfg.home, |s| {
+            s.flight(&self.cfg.formation, seat, (b.id, ob.id))
+        })?;
+        let Some(w) = self.workers.get_mut(seat) else {
+            return Ok(());
+        };
+        match w.session.send(&text) {
             Ok(delivery) => {
-                w.current = Some(ob.id);
+                w.inflight.insert(ob.id);
                 w.watermark = w.watermark.max(snap.latest);
                 if let Some(seq) = ob.post {
                     w.steered.insert(seq);
@@ -187,7 +211,7 @@ impl Runner {
                 seat: seat.to_owned(),
                 binding: b.id,
                 session,
-                current: None,
+                inflight: BTreeSet::new(),
                 reminded: BTreeSet::new(),
                 steered,
                 watermark: snap.latest,
@@ -196,12 +220,12 @@ impl Runner {
         Ok(())
     }
 
-    pub(super) fn push(&mut self, seat: &str, post: &Post) -> Outcome<()> {
-        let Some((bid, cur, busy)) = self
+    pub(super) fn push(&mut self, seat: &str, post: &Post, pending: &[Obligation]) -> Outcome<()> {
+        let Some((bid, busy)) = self
             .workers
             .get(seat)
             .filter(|w| fresh(post, &w.seat, w.watermark, &w.steered))
-            .map(|w| (w.binding, w.current, w.session.busy()))
+            .map(|w| (w.binding, w.session.busy()))
         else {
             return Ok(());
         };
@@ -217,84 +241,41 @@ impl Runner {
             }
             return Ok(());
         }
-        let ctx = Context {
-            exe: &self.cfg.exe,
-            home: &self.cfg.home,
-            formation: &self.cfg.formation,
-            seat,
-            binding: bid,
-        };
-        let text = nudge(&ctx, post);
+        let decide = post.reply.then(|| {
+            pending
+                .iter()
+                .find(|o| o.seat == seat && o.duty == Duty::Decide && o.post == Some(post.sequence))
+                .map(|o| o.id)
+        });
+        let decide = decide.flatten();
+        if post.reply && decide.is_none() {
+            if let Some(w) = self.workers.get_mut(seat) {
+                w.steered.insert(post.sequence);
+            }
+            return Store::mutate(&self.cfg.home, |s| {
+                s.deliver(&self.cfg.formation, seat, post.sequence)
+            });
+        }
+        let text = nudge(&self.ctx(seat, bid), post, decide);
+        if let Some(oid) = decide {
+            Store::mutate(&self.cfg.home, |s| {
+                s.flight(&self.cfg.formation, seat, (bid, oid))
+            })?;
+        }
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
+        let fallback = decide.or_else(|| w.inflight.iter().next().copied());
         match w.session.send(&text) {
             Ok(delivery) => {
                 w.steered.insert(post.sequence);
-                let item = self.note(seat, bid, cur, (delivery, "busy_append".to_owned()));
+                if let Some(oid) = decide {
+                    w.inflight.insert(oid);
+                }
+                let item = self.note(seat, bid, decide, (delivery, "busy_append".to_owned()));
                 self.ackdispatch(seat, Some(post.sequence), item)
             }
-            Err(err) => self.abort(seat, bid, (cur, err)),
+            Err(err) => self.abort(seat, bid, (fallback, err)),
         }
     }
-
-    pub(super) fn rescue(&mut self, snap: &Frame) -> Outcome<bool> {
-        let mut created = false;
-        let seats: Vec<String> = snap.bindings.keys().cloned().collect();
-        for seat in seats {
-            if self.eligible(snap, &seat) && self.enqueue(snap, &seat)? {
-                created = true;
-            }
-        }
-        Ok(created)
-    }
-
-    fn eligible(&self, snap: &Frame, seat: &str) -> bool {
-        let active = snap
-            .bindings
-            .get(seat)
-            .is_some_and(|b| !self.staled.contains(&b.id) && b.activity == Activity::Idle);
-        let free = self
-            .workers
-            .get(seat)
-            .is_none_or(|w| !w.session.busy() && w.current.is_none());
-        let pending = snap.pending.iter().any(|o| o.seat == seat);
-        active && free && !pending
-    }
-
-    fn enqueue(&self, snap: &Frame, seat: &str) -> Outcome<bool> {
-        let fb = || snap.delivered.get(seat).cloned().unwrap_or_default();
-        let steered = self
-            .workers
-            .get(seat)
-            .map_or_else(fb, |w| w.steered.clone());
-        let mut added = false;
-        for post in &snap.posts {
-            if post.reply && fresh(post, seat, 0, &steered) {
-                let hit = Store::mutate(&self.cfg.home, |s| {
-                    s.followup(&self.cfg.formation, seat, post)
-                })?;
-                added = added || hit;
-            }
-        }
-        Ok(added)
-    }
-}
-
-fn origintarget(store: &Store, formation: &str, id: u64) -> Option<(String, Option<PathBuf>)> {
-    let ob = store.ledger.obligations.get(&id)?;
-    let seat = store
-        .ledger
-        .formations
-        .get(formation)?
-        .seats
-        .get(&ob.seat)?;
-    let hist = ob
-        .author
-        .and_then(|bid| seat.history.iter().find(|b| b.id == bid));
-    Some((
-        ob.seat.clone(),
-        hist.and_then(|b| b.snapshot.cwd.clone())
-            .or_else(|| seat.cwd.clone()),
-    ))
 }
