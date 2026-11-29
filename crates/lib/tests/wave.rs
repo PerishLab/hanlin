@@ -24,8 +24,9 @@ fn corespec() -> Spec {
     Spec {
         name: "core".to_owned(),
         summary: "coding".to_owned(),
-        tier: Tier::Standard,
+        tier: Some(Tier::Standard),
         supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+        charter: None,
         policy: Some(Policy::Autonomous),
     }
 }
@@ -47,6 +48,18 @@ fn assign(form: &str) -> Assign {
     }
 }
 
+fn task(form: &str) -> Task {
+    Task {
+        formation: form.to_owned(),
+        seat: "author".to_owned(),
+        duty: Duty::Implement,
+        summary: "work".to_owned(),
+        post: None,
+        artifact: None,
+        against: None,
+    }
+}
+
 #[test]
 fn unknowns() {
     let dir = tempdir().expect("tempdir");
@@ -58,15 +71,7 @@ fn unknowns() {
             vec![("author".to_owned(), "author".to_owned())],
         )?;
         let b1 = s.bind(assign("f1"))?;
-        let ob = s.assign(Task {
-            formation: "f1".to_owned(),
-            seat: "author".to_owned(),
-            duty: Duty::Implement,
-            summary: "work".to_owned(),
-            post: None,
-            artifact: None,
-            against: None,
-        })?;
+        let ob = s.assign(task("f1"))?;
         s.observe(Observation {
             id: 0,
             formation: "f1".to_owned(),
@@ -116,15 +121,7 @@ fn since() {
             vec![("author".to_owned(), "author".to_owned())],
         )?;
         let b1 = s.bind(assign("f2"))?;
-        let ob = s.assign(Task {
-            formation: "f2".to_owned(),
-            seat: "author".to_owned(),
-            duty: Duty::Implement,
-            summary: "work".to_owned(),
-            post: None,
-            artifact: None,
-            against: None,
-        })?;
+        let ob = s.assign(task("f2"))?;
         s.submit(Submit {
             obligation: ob.id,
             binding: b1.id,
@@ -202,15 +199,7 @@ fn quiesce() {
             vec![("author".to_owned(), "author".to_owned())],
         )?;
         let b1 = s.bind(assign("f4"))?;
-        let ob = s.assign(Task {
-            formation: "f4".to_owned(),
-            seat: "author".to_owned(),
-            duty: Duty::Implement,
-            summary: "work".to_owned(),
-            post: None,
-            artifact: None,
-            against: None,
-        })?;
+        let ob = s.assign(task("f4"))?;
         s.observe(Observation {
             id: 0,
             formation: "f4".to_owned(),
@@ -263,4 +252,44 @@ fn quiesce() {
         view.seats[0].active.as_ref().map(|b| b.activity),
         Some(Activity::Idle)
     );
+}
+
+#[test]
+fn reserve() {
+    let dir = tempdir().expect("tempdir");
+    Store::mutate(dir.path(), |s| {
+        let mut spec = corespec();
+        spec.supply.push(candidate(Vendor::Codex, "codex"));
+        s.define(spec)?;
+        for form in ["released", "revoked"] {
+            s.create(
+                form,
+                "review",
+                vec![("author".to_owned(), "author".to_owned())],
+            )?;
+            s.ensure(form, "verifier", "verifier")?;
+            let binding = s.bind(assign(form))?;
+            let item = s.assign(task(form))?;
+            s.submit(Submit {
+                obligation: item.id,
+                binding: binding.id,
+                artifact: "artifact".to_owned(),
+                post: None,
+            })?;
+            if form == "released" {
+                s.release(form, "author", binding.id)?;
+            } else {
+                s.revoke(form, "author")?;
+            }
+            let mut req = assign(form);
+            req.distinct = true;
+            let err = s
+                .bind(req)
+                .expect_err("submitted author still needs review");
+            assert_eq!(err.class, Class::Policy);
+            assert!(err.detail.contains("no distinct-vendor healthy candidate"));
+        }
+        Ok(())
+    })
+    .expect("reserve");
 }

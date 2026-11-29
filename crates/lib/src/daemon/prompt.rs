@@ -14,14 +14,19 @@ pub struct Origin<'a> {
     pub cwd: Option<&'a Path>,
 }
 
-pub fn primer(exe: &Path, home: &Path, formation: &str, seat: &str) -> String {
-    format!(
+pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Option<&str>) -> String {
+    let (exe, home) = paths;
+    let mut text = format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
-         Never invoke vendor-native swarm or subagent tools.\n\
+         Never invoke vendor-native swarm or subagent tools. Route further delegation through @coordinator.\n\
          Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).",
         exe.display(),
         home.display(),
-    )
+    );
+    if let Some(charter) = charter.filter(|value| !value.trim().is_empty()) {
+        text.push_str(&format!("\n\nStanding seat charter:\n{charter}"));
+    }
+    text
 }
 
 pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> String {
@@ -37,10 +42,11 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
         None => String::new(),
     };
     let action = match ob.duty {
-        Duty::Implement | Duty::Repair | Duty::Decide => format!(
+        Duty::Implement | Duty::Repair => format!(
             "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
             ob.id, ctx.binding
         ),
+        Duty::Decide => answer(&cli, ob.id, ctx.binding),
         Duty::Verify => format!(
             "{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"<findings>\" --repair {owner}",
             ob.id, ctx.binding
@@ -54,8 +60,7 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
              - Task: {}\n\n\
              Steps:\n\
              1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
-             2. Publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key ob-{}-reply --body \"<answer>\"`\n\
-             3. REQUIRED before ending your turn — settle the obligation:\n\
+             2. Submit your answer before ending your turn. This records the board reply and settles the obligation:\n\
                 `{action}`",
             ob.id,
             ctx.seat,
@@ -65,10 +70,6 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
             ctx.formation,
             ctx.seat,
             ctx.formation,
-            ctx.formation,
-            ctx.seat,
-            ctx.binding,
-            ob.id,
         );
     }
     format!(
@@ -120,23 +121,18 @@ pub fn nudge(ctx: &Context<'_>, post: &Post, obligation: Option<u64>) -> String 
         );
     }
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
-    let settle = match obligation {
-        Some(oid) => format!(
-            "\nREQUIRED before ending your turn — settle obligation #{oid}: `{cli} obligation submit --obligation {oid} --binding {} --artifact \"<concise-answer>\"`",
-            ctx.binding
-        ),
-        None => String::new(),
-    };
+    let settle = obligation.map_or_else(String::new, |oid| {
+        let action = answer(&cli, oid, ctx.binding);
+        format!("\nSubmit your answer before ending your turn. This records the board reply and settles obligation #{oid}: `{action}`")
+    });
     format!(
-        "Live Hanlin board question (#{} from `{}` requiring a reply): {}\n\
-         Before ending your turn, publish your answer on the board: `{cli} post --formation {} --author {} --binding {} --key reply-{}-{} --body \"<answer>\"`{settle}",
-        post.sequence,
-        post.author,
-        post.body,
-        ctx.formation,
-        ctx.seat,
-        ctx.binding,
-        post.sequence,
-        ctx.seat
+        "Live Hanlin board question (#{} from `{}` requiring a reply): {}{settle}",
+        post.sequence, post.author, post.body
+    )
+}
+
+fn answer(cli: &str, id: u64, binding: u64) -> String {
+    format!(
+        "{cli} obligation submit --obligation {id} --binding {binding} --artifact \"<concise-answer>\""
     )
 }

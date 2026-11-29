@@ -26,14 +26,12 @@ for raw in sys.stdin:
         text = m["params"]["prompt"][0]["text"]
         sm = re.search(r"assigned to seat `([^`]+)`", text)
         if sm: seat = sm.group(1)
-        pm = re.search(r"`([^`]+post --formation [^`]+)`", text)
-        if pm and ("- Duty: Decide" in text or "requiring a reply" in text): subprocess.run(pm.group(1).replace("<answer>", "boundary_ok"), shell=True, check=True)
         cm = re.search(r"`([^`]+obligation submit[^`]+)`", text)
         if not cm: send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
         if seat == "alpha":
             touch("alpha.started")
             while not os.path.exists("gate.alpha"): time.sleep(0.02)
-            subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:alpha"), shell=True, check=True); touch("alpha.submitted")
+            subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:alpha").replace("<concise-answer>", "boundary_ok"), shell=True, check=True); touch("alpha.submitted")
             if os.path.exists("exit.alpha"): send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); sys.exit(0)
         elif seat in ("beta", "author"):
             subprocess.run(cm.group(1).replace("<concise-result-or-path>", f"artifact:{seat}"), shell=True, check=True); touch(f"{seat}.submitted")
@@ -97,11 +95,11 @@ impl Env {
     }
 
     fn cmd(&self, line: &str) -> Command {
-        let bin = env!("CARGO_BIN_EXE_hanlin");
         let line = line.replace("CWD", self.work.to_str().expect("utf8"));
         let args: Vec<&str> = line.split('|').collect();
-        let mut out = Command::new(bin);
-        out.env("HANLIN_MOCK_AGY", &self.agy)
+        let mut out = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        out.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", &self.agy)
             .env("HANLIN_MOCK_CODEX", &self.codex)
             .args(["--home", self.home.to_str().expect("utf8"), "--json"])
             .args(args);
@@ -275,6 +273,8 @@ fn assertrefused(env: &Env, form: &str, srv: &Output) {
     assert!(st["closable"] == false && st["waiting"].as_array().expect("w").len() == 1);
     assert!(st["waiting"][0]["duty"] == "verify" && st["reviews"][0]["state"] == "submitted");
     assert_eq!(st["seats"][1]["active"]["inflight"], Value::Array(vec![]));
+    assert_eq!(st["unknowns"][0]["delivery"], "failed");
+    assert_eq!(st["unknowns"][0]["seat"], "verifier");
 }
 
 #[test]

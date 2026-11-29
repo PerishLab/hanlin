@@ -1,3 +1,4 @@
+pub(crate) mod distinct;
 mod guard;
 mod seat;
 

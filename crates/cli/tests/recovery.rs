@@ -20,11 +20,7 @@ for raw in sys.stdin:
         if os.path.exists("hold.turn"):
             open("hold.seen", "w").write("1")
             while os.path.exists("hold.turn"): time.sleep(0.05)
-        pm = re.search(r"`([^`]+post --formation [^`]+)`", t)
-        if pm and "requiring a reply" in t:
-            subprocess.run(pm.group(1).replace("<answer>", "pending_ok"), shell=True, check=True)
-            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
-        cmd = re.search(r"`([^`]+obligation submit[^`]+)`", t).group(1).replace("<concise-result-or-path>", "artifact:ok")
+        cmd = re.search(r"`([^`]+obligation submit[^`]+)`", t).group(1).replace("<concise-result-or-path>", "artifact:ok").replace("<concise-answer>", "pending_ok")
         subprocess.run(cmd, shell=True, check=True); open("submitted.seen", "w").write("ok"); time.sleep(0.25)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
@@ -73,7 +69,8 @@ impl Env {
     fn exec(&self, line: &str) -> std::process::Output {
         let line = line.replace("CWD", s(&self.2));
         let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        c.env("HANLIN_MOCK_AGY", &self.3)
+        c.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", &self.3)
             .args(["--home", s(&self.1), "--json"])
             .args(line.split('|'));
         c.output().expect("run")
@@ -93,8 +90,10 @@ impl Env {
             bin
         };
         let mut c = Command::new(prog);
-        c.env("HANLIN_MOCK_AGY", &self.3).args(&args);
-        c.stdout(Stdio::null())
+        c.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", &self.3)
+            .args(&args)
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn")

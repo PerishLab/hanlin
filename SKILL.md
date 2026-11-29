@@ -46,6 +46,15 @@ hanlin status --formation <ID> --json
 3. Inside an `agy` coordinator session, `commission` (`--caller auto` by default, override with `--caller agy:<ID>` or `--caller none`) binds your session automatically via `ANTIGRAVITY_CONVERSATION_ID` and returns immediately: end your turn without calling `hanlin wait` and Hanlin's `Caller Adaptor` (`agentapi send-message`) will wake you natively on `@coordinator` mentions, quiescent settlement, or abnormal `unknown`/failure halts. In scripts or raw TUIs without callback binding, block without model polling via `hanlin wait --formation <ID> --settled --json`.
 4. Inspect `reviews`, `awaiting`, `closable`, `caller.error` and `unknowns` in `hanlin status --formation <ID> --json` (or the wake message / `wait` view). If commissioned without `--verify`, run `hanlin obligation judge` on `awaiting` IDs until `closable` is `true`. On an unresolved failure, recover with `hanlin seat revoke` plus `hanlin serve` (or `commission`), verify any remaining host gates, and close the formation (`hanlin formation close --id <ID>`).
 
+Set standing worker guidance with `hanlin template set --charter <TEXT>`.
+With `--tier`, the guidance applies to that tier and an empty value clears it.
+Omit `--supply` when the matching tier already has supply.
+
+Only the root coordinator delegates. Inside a worker seat, post findings to
+`@coordinator` when more help is needed. For a `Decide` obligation, submit the
+answer with `obligation submit --artifact <ANSWER>` to settle the obligation
+and record its board reply in one step.
+
 ### Citing and re-reading board posts
 
 Every `hanlin post` receipt and `hanlin inbox` item exposes both the formation board `sequence` (e.g. `2`) and collaborator `reference` (`"#2"`). Collaborators always cite `#<sequence>` (never internal `post.id`). Once `inbox --ack` advances a reader cursor, re-read any historical post `#<seq>` strictly read-only (without advancing cursors, mutating revision, or waking workers) via `hanlin read`:

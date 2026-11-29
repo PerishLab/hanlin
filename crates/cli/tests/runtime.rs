@@ -97,7 +97,8 @@ impl Env {
     fn cmd(&self, line: &str) -> Command {
         let line = line.replace("CWD", self.work.to_str().expect("utf8"));
         let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        c.env("HANLIN_MOCK_AGY", &self.agy)
+        c.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", &self.agy)
             .env("HANLIN_MOCK_CODEX", &self.codex)
             .env("HANLIN_MOCK_MODE", &self.mode)
             .args(["--home", self.home.to_str().expect("utf8"), "--json"])
@@ -132,9 +133,8 @@ impl Env {
     }
 
     fn wait(&self, form: &str, timeout: &str) -> Value {
-        self.run(&format!(
-            "wait|--formation|{form}|--settled|--timeout|{timeout}"
-        ))
+        let line = format!("wait|--formation|{form}|--settled|--timeout|{timeout}");
+        self.run(&line)
     }
 }
 

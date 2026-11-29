@@ -3,7 +3,7 @@ use super::{Assign, Link, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Tier, Vendor};
 use crate::store::Store;
-use crate::template::pick;
+use crate::template::{advance, exhausted, pick};
 use std::collections::BTreeSet;
 
 impl Store {
@@ -47,21 +47,22 @@ impl Store {
             }
             self.validmember(&req.template, &existing.snapshot, req.pin.as_ref())?;
             if strict && avoid.contains(&existing.snapshot.vendor) {
-                return Err(Fault::new(
-                    Class::Policy,
-                    format!(
-                        "no distinct-vendor healthy candidate in template: {}",
-                        req.template
-                    ),
-                ));
+                return Err(exhausted(&req.template));
             }
+            self.reserve(&req, &existing.snapshot)?;
             let out = existing.clone();
             self.setdistinct(&req.formation, req.distinct)?;
             return Ok(out);
         }
         let tier = req.tier.or(slot.tier).unwrap_or(Tier::Standard);
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let snapshot = self.select(&req, &avoid, (tier, strict))?;
+        let (snapshot, next) = self.select(&req, &avoid, (tier, strict))?;
+        self.reserve(&req, &snapshot)?;
+        if let Some(next) = next
+            && let Some(tpl) = self.ledger.templates.get_mut(&req.template)
+        {
+            advance(tpl, tier, next);
+        }
         let id = self.allocate();
         self.setdistinct(&req.formation, req.distinct)?;
         let slot = self.slot(&req.formation, &req.seat)?;
@@ -140,14 +141,19 @@ impl Store {
         Ok(slot)
     }
 
-    fn select(&mut self, req: &Assign, avoid: &[Vendor], opt: (Tier, bool)) -> Outcome<Snapshot> {
+    fn select(
+        &self,
+        req: &Assign,
+        avoid: &[Vendor],
+        opt: (Tier, bool),
+    ) -> Outcome<(Snapshot, Option<usize>)> {
         let (tier, distinct) = opt;
         let tpl = self
             .ledger
             .templates
-            .get_mut(&req.template)
+            .get(&req.template)
             .ok_or_else(|| missing("template", &req.template))?;
-        let (vendor, model, effort) = match &req.pin {
+        let (next, (vendor, model, effort)) = match &req.pin {
             Some((v, m, e)) => {
                 let pool = tpl.pool(tier);
                 if pool.is_empty() {
@@ -168,19 +174,16 @@ impl Store {
                     ));
                 }
                 if distinct && avoid.contains(v) {
-                    return Err(Fault::new(
-                        Class::Policy,
-                        format!(
-                            "no distinct-vendor healthy candidate in template: {}",
-                            req.template
-                        ),
-                    ));
+                    return Err(exhausted(&req.template));
                 }
-                (*v, m.clone(), e.clone())
+                (None, (*v, m.clone(), e.clone()))
             }
-            None => pick(tpl, tier, avoid, distinct)?,
+            None => {
+                let (next, choice) = pick(tpl, tier, avoid, distinct)?;
+                (Some(next), choice)
+            }
         };
-        Ok(Snapshot {
+        let snapshot = Snapshot {
             template: req.template.clone(),
             tier,
             vendor,
@@ -190,7 +193,9 @@ impl Store {
             confirmed: req.confirmed.clone(),
             cwd: req.cwd.clone(),
             policy: tpl.policy,
-        })
+            charter: tpl.charter(tier),
+        };
+        Ok((snapshot, next))
     }
 }
 

@@ -146,10 +146,12 @@ pub enum Preset {
         name: String,
         #[arg(long, default_value = "")]
         summary: String,
-        #[arg(long, value_enum, default_value_t = Level::Standard)]
-        tier: Level,
-        #[arg(long, required = true)]
+        #[arg(long, value_enum)]
+        tier: Option<Level>,
+        #[arg(long)]
         supply: Vec<String>,
+        #[arg(long)]
+        charter: Option<String>,
         #[arg(long, value_enum)]
         policy: Option<Access>,
     },

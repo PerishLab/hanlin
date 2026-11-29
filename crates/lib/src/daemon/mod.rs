@@ -1,19 +1,24 @@
 mod notify;
 pub mod prompt;
+mod provision;
 mod step;
 mod work;
 
 use crate::adaptor::Session;
 use crate::error::{Fault, Outcome};
-use crate::model::{Activity, Delivery, Obligation, Observation, State, Tier, Vendor};
+use crate::model::{
+    Activity, Binding, Delivery, Duty, Obligation, Observation, State, Tier, Vendor,
+};
 use crate::store::Store;
+pub use provision::preflight;
+use provision::provision;
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 pub use step::fresh;
-use step::{Frame, failure, promote, provision, snapshot};
+use step::{Frame, failure, snapshot};
 
 pub struct Config {
     pub home: PathBuf,
@@ -130,11 +135,14 @@ impl Runner {
     }
 
     fn step(&mut self) -> Outcome<bool> {
-        let snap = Store::mutate(&self.cfg.home, |s| {
-            promote(s, &self.cfg.formation)?;
-            provision(s, &self.cfg)?;
-            snapshot(s, &self.cfg.formation)
+        let (fault, snap) = Store::mutate(&self.cfg.home, |s| {
+            let fault = provision(s, &self.cfg)?;
+            Ok((fault, snapshot(s, &self.cfg.formation)?))
         })?;
+        if let Some(err) = fault {
+            self.notify();
+            return Err(err);
+        }
         if snap.closed {
             return Ok(true);
         }
@@ -166,6 +174,26 @@ impl Runner {
             return false;
         };
         !snap.bindings.contains_key(&ob.seat) || self.halted.contains(&(ob.id, *cur))
+    }
+
+    fn guardflight(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
+        Store::query(&self.cfg.home, |s| {
+            s.validmember(&b.snapshot.template, &b.snapshot, None)?;
+            if ob.duty == Duty::Verify {
+                s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
+            }
+            Ok(())
+        })
+    }
+
+    fn refuse(&mut self, ob: &Obligation, binding: u64, err: Fault) -> Outcome<()> {
+        self.freeze(
+            &ob.seat,
+            binding,
+            (Some(ob.id), (Delivery::Failed, err.to_string())),
+        )?;
+        self.notify();
+        Err(err)
     }
 
     fn abort(&mut self, seat: &str, binding: u64, info: (Option<u64>, Fault)) -> Outcome<()> {

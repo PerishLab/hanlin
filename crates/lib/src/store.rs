@@ -7,6 +7,7 @@ use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct Store {
     path: PathBuf,
     pub(crate) ledger: Ledger,

@@ -86,7 +86,10 @@ dependency direction `cli -> lib`) providing:
   a distinct vendor when available, while `--distinct` enforces strict
   cross-vendor supply) and snapshots the requested tier, model, effort,
   entrypoint and honestly observed backend-confirmed identity (`null` when the
-  backend omits it).
+  backend omits it). Set standing guidance with `template set --charter`.
+  An explicit `--tier` sets or clears that tier’s guidance. A binding snapshots
+  the template and tier guidance together for the worker session primer.
+  Charter updates can omit `--supply` for a configured tier.
 - **Post**: An idempotent, ordered board entry separating board sequence
   advancement from addressee mention, reader cursor acknowledgement and
   required response.
@@ -106,6 +109,9 @@ dependency direction `cli -> lib`) providing:
   agent owns task scoping, template selection, progress follow-up and result
   integration. Escalate to the human only on goal changes, authority expansion
   or unresolved boundary tradeoffs.
+- **One delegation layer**. Worker processes inherit `HANLIN_DEPTH=1`.
+  Only the root coordinator can run `commission` or `seat bind`. Workers
+  request further delegation by posting findings to `@coordinator`.
 - **Three orthogonal state dimensions**: Query worker execution activity,
   pending obligation ownership and artifact review status independently; never
   collapse them into a single `working/waiting/done` label.
@@ -113,7 +119,10 @@ dependency direction `cli -> lib`) providing:
   completion claim checks the active `Binding` identity so delayed requests
   from a replaced worker are refused rather than mutating live seat state.
   Independent verification binds to the specific artifact and its authoring
-  worker and binding, refusing self-review across role switches.
+  worker and binding, refusing self-review across role switches. Strict
+  dispatch requires a healthy verifier vendor distinct from active authors
+  and authors whose submissions await review. A provisioning failure records
+  a stale binding and wakes the coordinator with a failed observation.
 - **Board sequence, reader cursor, obligation and wakeup stay distinct**:
   Publishing a `Post` advances the formation's latest board sequence (exposed
   consistently as `#<sequence>` via `post.reference`) without advancing other
@@ -125,8 +134,9 @@ dependency direction `cli -> lib`) providing:
   worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
   atomically assigns a `Decide` `Obligation` (without triggering `verifier`
   promotion) regardless of seat activity, waking an idle seat or steering a
-  running turn via `busy_append` until both the reply and `Decide` obligation
-  settle.
+  running turn via `busy_append`. Submitting a `Decide` answer without an
+  explicit post links a reply already published by that binding or publishes
+  the answer and settles the obligation in one transaction.
 - **Recorded collaboration fact vs. observed execution (`unknown` freeze)**:
   Recording a `Post` and `Obligation` settles collaboration intent, whereas
   pipe write, input echo or backend `queued` status never proves model

@@ -1,10 +1,11 @@
 use crate::command::Command;
 use crate::parse::{caller, level, render};
 use crate::process::{
-    Boot, binary, resolve, spawnserve, stderrlog, validcwd, validdistinct, validserve, validtpl,
+    Boot, binary, resolve, spawnserve, stderrlog, validcwd, validserve, validtpl,
 };
+use hanlin::adaptor::caller::rootguard;
 use hanlin::board::Task;
-use hanlin::daemon::{Config, serve};
+use hanlin::daemon::{Config, preflight, serve};
 use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Duty, Status, Tier, View};
@@ -119,6 +120,7 @@ impl Host<'_> {
     }
 
     fn commission(&self, req: Request) -> Outcome<View> {
+        rootguard()?;
         if req.distinct && !req.verify {
             return Err(Fault::new(Class::Input, "--distinct requires --verify"));
         }
@@ -136,7 +138,6 @@ impl Host<'_> {
         let mut tier = Tier::Standard;
         let view = Store::mutate(self.home, |s| {
             tier = self.prepare(s, &req, &cwd)?;
-            errlog = Some(stderrlog(self.home, &req.formation)?);
             self.setup(s, &req, &cwd)?;
             s.attach(&req.formation, target, replace)?;
             s.assign(Task {
@@ -148,6 +149,17 @@ impl Host<'_> {
                 artifact: None,
                 against: None,
             })?;
+            preflight(
+                s,
+                &Profile {
+                    formation: &req.formation,
+                    seat: &req.seat,
+                    template: &req.template,
+                    tier: Some(tier),
+                    cwd: &cwd,
+                },
+            )?;
+            errlog = Some(stderrlog(self.home, &req.formation)?);
             s.inspect(&req.formation)
         })?;
         let boot = Boot {
@@ -162,7 +174,6 @@ impl Host<'_> {
     }
 
     fn prepare(&self, store: &mut Store, req: &Request, cwd: &Path) -> Outcome<Tier> {
-        let mut need = req.distinct;
         let tier = resolvetier(store, req);
         if let Some(form) = store.ledger().formations.get(&req.formation) {
             let blocked = form
@@ -181,10 +192,6 @@ impl Host<'_> {
                     format!("formation is closed: {}", req.formation),
                 ));
             }
-            let hasver = req.verify || form.seats.contains_key("verifier");
-            if form.distinct && hasver {
-                need = true;
-            }
             if form.seats.contains_key(&req.seat) {
                 store.configure(Profile {
                     formation: &req.formation,
@@ -197,9 +204,6 @@ impl Host<'_> {
         }
         validcwd(cwd)?;
         validtpl(store, &req.template, tier)?;
-        if need {
-            validdistinct(store, &req.formation, &req.template, tier)?;
-        }
         Ok(tier)
     }
 

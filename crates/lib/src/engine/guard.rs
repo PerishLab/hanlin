@@ -1,6 +1,7 @@
+use super::distinct::verifier;
 use super::{Pin, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Duty, Formation, Obligation, Snapshot, State, Vendor};
+use crate::model::{Candidate, Duty, Formation, Lifecycle, Obligation, Snapshot, State, Vendor};
 use crate::store::Store;
 
 impl Store {
@@ -144,12 +145,13 @@ impl Store {
         let Some(form) = self.ledger.formations.get(formation) else {
             return avoid;
         };
-        let isver =
-            seat == "verifier" || form.seats.get(seat).is_some_and(|s| s.role == "verifier");
-        if isver && avoid.is_empty() {
-            self.collectauthors(formation, &mut avoid);
-            self.collectseats(form, seat, false, &mut avoid);
-        } else if !isver && strict {
+        let isver = seat == "verifier" || form.seats.get(seat).is_some_and(verifier);
+        if isver {
+            if strict || avoid.is_empty() {
+                self.collectauthors(formation, &mut avoid);
+                self.collectseats(form, seat, false, &mut avoid);
+            }
+        } else if strict {
             self.collectseats(form, seat, true, &mut avoid);
         }
         avoid
@@ -164,7 +166,7 @@ impl Store {
             .map(|b| b.snapshot.vendor)
     }
 
-    fn collectauthors(&self, formation: &str, avoid: &mut Vec<Vendor>) {
+    pub(super) fn collectauthors(&self, formation: &str, avoid: &mut Vec<Vendor>) {
         for ob in self.ledger.obligations.values() {
             if ob.formation != formation || ob.state != State::Submitted {
                 continue;
@@ -178,9 +180,15 @@ impl Store {
         }
     }
 
-    fn collectseats(&self, form: &Formation, seat: &str, veronly: bool, avoid: &mut Vec<Vendor>) {
+    pub(super) fn collectseats(
+        &self,
+        form: &Formation,
+        seat: &str,
+        veronly: bool,
+        avoid: &mut Vec<Vendor>,
+    ) {
         for (name, slot) in &form.seats {
-            let isver = name == "verifier" || slot.role == "verifier";
+            let isver = verifier(slot);
             if name == seat || veronly != isver {
                 continue;
             }
@@ -188,7 +196,7 @@ impl Store {
                 && let Some(v) = slot
                     .history
                     .iter()
-                    .find(|b| b.id == cur)
+                    .find(|b| b.id == cur && b.lifecycle == Lifecycle::Active)
                     .map(|b| b.snapshot.vendor)
             {
                 pushunique(avoid, v);

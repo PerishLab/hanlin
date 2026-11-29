@@ -1,7 +1,6 @@
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Candidate, Duty, Snapshot, State, Tier, Vendor};
+use hanlin::model::Tier;
 use hanlin::store::Store;
-use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, OpenOptions};
 #[cfg(unix)]
@@ -121,98 +120,6 @@ pub fn validserve(
         return Ok(());
     }
     validtpl(store, template, Tier::Standard)
-}
-
-pub fn validdistinct(store: &Store, formation: &str, template: &str, tier: Tier) -> Outcome<()> {
-    let tpl = store
-        .ledger()
-        .templates
-        .get(template)
-        .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {template}")))?;
-    let pool = tpl.pool(tier);
-    if pool.is_empty() {
-        return Err(Fault::new(
-            Class::Policy,
-            format!("tier {} not configured in template: {template}", tier.tag()),
-        ));
-    }
-    let vendors: BTreeSet<Vendor> = pool
-        .iter()
-        .filter(|c| c.healthy)
-        .map(|c| c.vendor)
-        .collect();
-    if vendors.len() < 2 {
-        return Err(Fault::new(
-            Class::Policy,
-            format!("no distinct-vendor healthy candidate in template: {template}"),
-        ));
-    }
-    let Some(form) = store.ledger().formations.get(formation) else {
-        return Ok(());
-    };
-    let Some(vb) = form.seats.get("verifier").and_then(|v| {
-        v.current
-            .and_then(|id| v.history.iter().find(|b| b.id == id))
-    }) else {
-        return Ok(());
-    };
-    let snap = &vb.snapshot;
-    let healthy = store
-        .ledger()
-        .templates
-        .get(&snap.template)
-        .is_some_and(|t| t.pool(snap.tier).iter().any(|c| samecand(c, snap)));
-    if !healthy {
-        return Err(Fault::new(
-            Class::Policy,
-            format!(
-                "verifier binding not healthy in template: {}",
-                snap.template
-            ),
-        ));
-    }
-    if !pool.iter().any(|c| c.healthy && c.vendor != snap.vendor) {
-        return Err(Fault::new(
-            Class::Policy,
-            format!("no distinct-vendor healthy candidate in template: {template}"),
-        ));
-    }
-    let conflict = form
-        .seats
-        .iter()
-        .filter(|(n, s)| *n != "verifier" && s.role != "verifier")
-        .any(|(_, s)| {
-            s.current
-                .and_then(|id| s.history.iter().find(|b| b.id == id))
-                .is_some_and(|b| b.snapshot.vendor == snap.vendor)
-        });
-    let authored = store.ledger().obligations.values().any(|ob| {
-        let same = ob.formation == formation && matches!(ob.duty, Duty::Implement | Duty::Repair);
-        if !same || !matches!(ob.state, State::Pending | State::Submitted) {
-            return false;
-        }
-        ob.author.is_some_and(|bid| {
-            form.seats
-                .values()
-                .flat_map(|s| s.history.iter())
-                .find(|b| b.id == bid)
-                .is_some_and(|b| b.snapshot.vendor == snap.vendor)
-        })
-    });
-    if conflict || authored {
-        return Err(Fault::new(
-            Class::Policy,
-            "existing verifier vendor matches author under distinct policy",
-        ));
-    }
-    Ok(())
-}
-
-fn samecand(cand: &Candidate, snap: &Snapshot) -> bool {
-    if !cand.healthy || cand.vendor != snap.vendor {
-        return false;
-    }
-    cand.model == snap.model && cand.effort == snap.effort
 }
 
 pub fn binary() -> Outcome<PathBuf> {

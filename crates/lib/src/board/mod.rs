@@ -1,5 +1,6 @@
 mod read;
 mod reply;
+mod submit;
 
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Duty, Lifecycle, Obligation, Post, State};
@@ -126,39 +127,6 @@ impl Store {
         };
         self.ledger.obligations.insert(id, item.clone());
         Ok(item)
-    }
-
-    pub fn submit(&mut self, req: Submit) -> Outcome<Obligation> {
-        let (formation, seat, state) = {
-            let ob = self
-                .ledger
-                .obligations
-                .get(&req.obligation)
-                .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-            (ob.formation.clone(), ob.seat.clone(), ob.state)
-        };
-        self.checkopen(&formation)?;
-        if state != State::Pending {
-            return Err(Fault::new(Class::Conflict, "obligation is not pending"));
-        }
-        let worker = self.verify(&formation, &seat, req.binding)?;
-        let updated = {
-            let ob = self
-                .ledger
-                .obligations
-                .get_mut(&req.obligation)
-                .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-            ob.state = State::Submitted;
-            ob.artifact = Some(req.artifact);
-            if req.post.is_some() {
-                ob.post = req.post;
-            }
-            ob.author = Some(req.binding);
-            ob.worker = Some(worker);
-            ob.clone()
-        };
-        self.clearflight(&formation, &seat, Some(req.binding), req.obligation);
-        Ok(updated)
     }
 
     pub fn judge(&mut self, req: Review) -> Outcome<Obligation> {
