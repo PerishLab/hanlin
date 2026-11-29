@@ -4,6 +4,7 @@ use crate::parse::{
     caller, candidates, home, kind, level, pair, policy, render, runtime, signal, split,
 };
 use crate::post::{Notice, publish};
+use hanlin::adaptor::caller::rootguard;
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Outcome;
@@ -123,6 +124,7 @@ impl Context {
                 summary,
                 tier,
                 supply,
+                charter,
                 policy: mode,
             } => {
                 let items = candidates(&supply)?;
@@ -130,7 +132,8 @@ impl Context {
                     s.define(Spec {
                         name,
                         summary,
-                        tier: level(tier),
+                        tier: tier.map(level),
+                        charter,
                         supply: items,
                         policy: mode.map(policy),
                     })
@@ -193,6 +196,7 @@ impl Context {
                 session,
                 distinct,
             } => {
+                rootguard()?;
                 let pinned = pin.as_deref().map(pair).transpose()?;
                 let req = Assign {
                     formation,

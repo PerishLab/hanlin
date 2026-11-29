@@ -20,8 +20,9 @@ fn spec(name: &str, summary: &str, supply: Vec<Candidate>, policy: Policy) -> Sp
     Spec {
         name: name.to_owned(),
         summary: summary.to_owned(),
-        tier: Tier::Standard,
+        tier: Some(Tier::Standard),
         supply,
+        charter: None,
         policy: Some(policy),
     }
 }
@@ -230,7 +231,7 @@ fn strictregressions() {
         );
 
         let ab = s.bind(assign("f1", "author", "w1", "mono"))?;
-        let vb = s.bind(assign("f1", "verifier", "w2", "mono"))?;
+        s.bind(assign("f1", "verifier", "w2", "mono"))?;
         let mut idem = assign("f1", "verifier", "w2", "mono");
         idem.distinct = true;
         assert_eq!(
@@ -238,7 +239,6 @@ fn strictregressions() {
             Class::Policy
         );
         assert!(s.inspect("f1")?.seats[0].active.is_some());
-        let _ = vb;
         s.revoke("f1", "verifier")?;
 
         let mut dreq = assign("f1", "verifier", "w3", "dual");

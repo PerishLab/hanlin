@@ -1,3 +1,5 @@
+mod policy;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,6 +9,7 @@ use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
 const AGY: &str = r#"import json, os, queue, re, subprocess, sys, threading
+assert os.environ["HANLIN_DEPTH"] == "1"
 q = queue.Queue()
 threading.Thread(target=lambda: ([q.put(r) for r in sys.stdin], q.put(None)), daemon=True).start()
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
@@ -21,7 +24,9 @@ while True:
         m = json.loads(raw)
         rid, meth = m.get("id"), m.get("method")
         if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
-        elif meth in ("session/new", "session/load"): send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-sess-1"}})
+        elif meth in ("session/new", "session/load"):
+            open("agy.primer", "w").write(m["params"]["_meta"]["antigravity"]["systemPrompt"]["append"])
+            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-sess-1"}})
         elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {}})
         elif meth == "session/prompt":
             if first is None:
@@ -38,6 +43,7 @@ while True:
 "#;
 
 const CODEX: &str = r#"import json, os, queue, re, subprocess, sys, threading
+assert os.environ["HANLIN_DEPTH"] == "1"
 q = queue.Queue()
 threading.Thread(target=lambda: ([q.put(r) for r in sys.stdin], q.put(None)), daemon=True).start()
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
@@ -101,20 +107,24 @@ impl Env {
     }
 
     fn invoke(&self, args: &[&str]) -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
-            .env("HANLIN_MOCK_AGY", &self.agy)
-            .env("HANLIN_MOCK_CODEX", &self.codex)
-            .env("HANLIN_MOCK_MODE", &self.mode)
-            .args(["--home", self.home.to_str().expect("utf8"), "--json"])
-            .args(args)
-            .output()
-            .expect("run hanlin");
+        let out = self.command(args).output().expect("run hanlin");
         assert!(
             out.status.success(),
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
         serde_json::from_slice(&out.stdout).expect("json")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        cmd.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", &self.agy)
+            .env("HANLIN_MOCK_CODEX", &self.codex)
+            .env("HANLIN_MOCK_MODE", &self.mode)
+            .args(["--home", self.home.to_str().expect("utf8"), "--json"])
+            .args(args);
+        cmd
     }
 
     fn launch(&self, form: &str, supply: &str) {

@@ -102,6 +102,7 @@ pub fn launch(
         c
     };
     cmd.current_dir(cwd)
+        .env("HANLIN_DEPTH", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

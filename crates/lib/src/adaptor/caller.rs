@@ -6,6 +6,19 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+pub fn rootguard() -> Outcome<()> {
+    if let Some(raw) = env::var_os("HANLIN_DEPTH") {
+        let text = raw.to_string_lossy();
+        if !text.trim().is_empty() && text != "0" {
+            return Err(Fault::new(
+                Class::Policy,
+                "nested delegation forbidden inside worker seat (max depth 1); post findings to @coordinator",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn resolve(spec: &str) -> Outcome<Option<Caller>> {
     resolvewith(spec, |key| env::var(key).ok())
 }

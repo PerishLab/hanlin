@@ -21,8 +21,9 @@ fn spec(name: &str, tier: Tier, supply: Vec<Candidate>, policy: Option<Policy>) 
     Spec {
         name: name.to_owned(),
         summary: String::new(),
-        tier,
+        tier: Some(tier),
         supply,
+        charter: None,
         policy,
     }
 }
@@ -200,6 +201,7 @@ fn legacyledger() {
         let tpl = s.ledger().templates.get("legacy").expect("tpl");
         assert_eq!(tpl.pool(Tier::Standard).len(), 1);
         assert!(tpl.pool(Tier::Heavy).is_empty());
+        assert_eq!(tpl.charter(Tier::Standard), None);
         assert_eq!(tpl.pool(Tier::Standard)[0].effort, None);
         let form = s.ledger().formations.get("f1").expect("f1");
         let seat = form.seats.get("author").expect("author");
@@ -207,6 +209,7 @@ fn legacyledger() {
         let snap = &seat.history[0].snapshot;
         assert_eq!(snap.tier, Tier::Standard);
         assert_eq!(snap.effort, None);
+        assert_eq!(snap.charter, None);
         let up = s.define(spec(
             "legacy",
             Tier::Heavy,

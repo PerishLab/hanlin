@@ -41,11 +41,12 @@ fn setup(store: &mut Store, form: &str) -> u64 {
             .define(Spec {
                 name: "core".to_owned(),
                 summary: "coding".to_owned(),
-                tier: Tier::Standard,
+                tier: Some(Tier::Standard),
                 supply: vec![
                     cand(Vendor::Agy, "gemini-4-hydrogen-high"),
                     cand(Vendor::Codex, "gpt-6.2-sol"),
                 ],
+                charter: None,
                 policy: Some(Policy::Autonomous),
             })
             .expect("tpl");

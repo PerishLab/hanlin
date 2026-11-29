@@ -43,6 +43,7 @@ for raw in sys.stdin:
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"userAgent": "mock"}})
     elif meth in ("thread/start", "thread/resume"):
         open("codex.eff", "w").write(os.environ.get("HANLIN_EFFORT", ""))
+        open("codex.primer", "w").write(m["params"]["developerInstructions"])
         send({"jsonrpc": "2.0", "id": rid, "result": {"thread": {"id": "codex-wave-1"}, "model": m["params"].get("model", "gpt-6.2-sol")}})
     elif meth == "turn/start":
         open("prompts.log", "a").write("codex\n")
@@ -78,7 +79,10 @@ def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
     m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
-    elif meth == "session/new": send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "grok-1"}})
+    elif meth == "session/new":
+        assert os.environ["HANLIN_DEPTH"] == "1"
+        open("grok.primer", "w").write(m["params"]["_meta"]["rules"])
+        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "grok-1"}})
     elif meth == "session/load": send({"jsonrpc": "2.0", "id": rid, "result": {"models": {"currentModelId": "pre"}}})
     elif meth == "session/set_model":
         res = {} if os.path.exists("empty.model") else {"_meta": {"model": {"Ok": m["params"]["modelId"]}}}
@@ -89,10 +93,8 @@ for raw in sys.stdin:
     elif meth == "session/prompt":
         open("grok.prompts", "a").write("p\n")
         t = m["params"]["prompt"][0]["text"]
-        pm = re.search(r"`([^`]+post --formation [^`]+)`", t)
-        if "- Duty: Decide" in t and pm: subprocess.run(pm.group(1).replace("<answer>", "ans"), shell=True, check=True)
         cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
-        subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:grok-v1"), shell=True, check=True)
+        subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:grok-v1").replace("<concise-answer>", "ans"), shell=True, check=True)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
@@ -114,6 +116,7 @@ impl Env {
         let line = line.replace("CWD", self.2.to_str().expect("utf8"));
         let args: Vec<&str> = line.split('|').collect();
         Command::new(env!("CARGO_BIN_EXE_hanlin"))
+            .env_remove("HANLIN_DEPTH")
             .env("HANLIN_MOCK_AGY", self.0.path().join("agy.py"))
             .env("HANLIN_MOCK_CODEX", self.0.path().join("codex.py"))
             .env("HANLIN_MOCK_GROK", self.0.path().join("grok.py"))
@@ -229,17 +232,22 @@ fn tiersgrok() {
     );
     env.deny("commission|--formation|f-miss|--goal|g|--cwd|CWD|--template|systems|--tier|heavy|--summary|t", "policy:");
 
-    let tpl = env.run("template|set|--name|systems|--tier|heavy|--supply|grok:grok-5@high|--supply|codex:gpt-6.2-sol@xhigh|--supply|agy:gemini-4-hydrogen@high");
+    let tpl = env.run("template|set|--name|systems|--tier|heavy|--charter|tier rule|--supply|grok:grok-5@high|--supply|codex:gpt-6.2-sol@xhigh|--supply|agy:gemini-4-hydrogen@high");
     assert_eq!(tpl["tiers"]["light"].as_array().expect("l").len(), 1);
     assert_eq!(tpl["tiers"]["standard"].as_array().expect("s").len(), 1);
     assert_eq!(tpl["tiers"]["heavy"].as_array().expect("h").len(), 3);
 
+    env.run("template|set|--name|systems|--charter| base rule ");
     env.run("commission|--formation|f-tier|--goal|ship|--cwd|CWD|--template|systems|--tier|heavy|--verify|--distinct|--summary|deliver|--idle|6");
     let done = env.wait("f-tier");
     assert!(done["unknowns"].as_array().expect("u").is_empty());
     let seats = done["seats"].as_array().expect("seats");
     let au = &seats.iter().find(|s| s["seat"] == "author").expect("au")["active"]["snapshot"];
     let ve = &seats.iter().find(|s| s["seat"] == "verifier").expect("ve")["active"]["snapshot"];
+    for file in ["grok.primer", "codex.primer"] {
+        let primer = fs::read_to_string(env.2.join(file)).expect(file);
+        assert!(primer.ends_with("Standing seat charter:\nbase rule\n\ntier rule"));
+    }
     assert_eq!(au["vendor"], "grok");
     assert_eq!(au["tier"], "heavy");
     assert_eq!(au["effort"], "high");

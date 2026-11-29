@@ -96,8 +96,9 @@ fn lookup() {
         s.define(Spec {
             name: "core".to_owned(),
             summary: "coding".to_owned(),
-            tier: Tier::Standard,
+            tier: Some(Tier::Standard),
             supply: vec![candidate(Vendor::Agy, "gemini-4-hydrogen-high")],
+            charter: None,
             policy: Some(Policy::Autonomous),
         })?;
         s.create(
@@ -205,7 +206,7 @@ fn lookup() {
 fn prompts() {
     let dir = tempdir().expect("tempdir");
     let exe = Path::new("/tmp/hanlin");
-    let p = primer(exe, dir.path(), "f1", "author");
+    let p = primer((exe, dir.path()), "f1", "author", None);
     assert!(p.contains("read --formation f1 --sequence <seq>"));
 
     let ob = Store::mutate(dir.path(), |s| {
@@ -252,7 +253,7 @@ fn prompts() {
     assert!(n.contains("#2"));
     assert!(!n.contains("#11"));
     assert!(!n.contains("reply-11"));
-    assert!(n.contains("reply-2-author"));
+    assert!(n.contains("records the board reply"));
     assert!(n.contains(&format!(
         "obligation submit --obligation {} --binding 5 --artifact \"<concise-answer>\"",
         ob.id

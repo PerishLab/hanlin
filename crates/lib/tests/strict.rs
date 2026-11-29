@@ -1,4 +1,4 @@
-use hanlin::board::{Review, Submit, Task};
+use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
 use hanlin::model::{Candidate, Duty, Policy, Tier, Vendor};
@@ -52,11 +52,12 @@ fn unhealthyreuse() {
             s.define(Spec {
                 name: name.to_owned(),
                 summary: "two".to_owned(),
-                tier: Tier::Standard,
+                tier: Some(Tier::Standard),
                 supply: vec![
                     cand(Vendor::Agy, "m1", true),
                     cand(Vendor::Codex, "m2", true),
                 ],
+                charter: None,
                 policy: Some(Policy::Autonomous),
             })?;
         }
@@ -146,4 +147,144 @@ fn unhealthyreuse() {
         Ok(())
     })
     .expect("unhealthyreuse");
+}
+
+fn preset(tier: Option<Tier>, charter: Option<&str>, supply: Vec<Candidate>) -> Spec {
+    Spec {
+        name: "dual".to_owned(),
+        summary: String::new(),
+        tier,
+        supply,
+        policy: None,
+        charter: charter.map(str::to_owned),
+    }
+}
+
+#[test]
+fn charters() {
+    let dir = tempdir().expect("tempdir");
+    Store::mutate(dir.path(), |s| {
+        let missing = s
+            .define(preset(None, Some("shared"), vec![]))
+            .expect_err("new template needs supply");
+        assert_eq!(missing.class, Class::Input);
+        let pool = vec![
+            cand(Vendor::Agy, "m1", true),
+            cand(Vendor::Codex, "m2", true),
+        ];
+        s.define(preset(None, Some(" shared "), pool.clone()))?;
+        let missing = s
+            .define(preset(Some(Tier::Heavy), Some("heavy"), vec![]))
+            .expect_err("new tier needs supply");
+        assert_eq!(missing.class, Class::Input);
+        s.define(preset(Some(Tier::Heavy), Some(" heavy "), pool.clone()))?;
+        s.create(
+            "f",
+            "ship",
+            vec![("author".to_owned(), "author".to_owned())],
+        )?;
+        let std = s.bind(assign("f", "author", "worker", "dual"))?;
+        assert_eq!(std.snapshot.charter.as_deref(), Some("shared"));
+        let before = s.ledger().templates["dual"].clone();
+        let mut spec = preset(Some(Tier::Standard), Some(" standard "), vec![]);
+        spec.summary = "route work".to_owned();
+        spec.policy = Some(Policy::Inherit);
+        let tpl = s.define(spec)?;
+        assert_eq!(tpl.summary, "route work");
+        assert_eq!(tpl.policy, Policy::Inherit);
+        assert_eq!((&tpl.supply, &tpl.tiers), (&before.supply, &before.tiers));
+        assert_eq!(
+            (&tpl.cursor, &tpl.cursors),
+            (&before.cursor, &before.cursors)
+        );
+
+        let tpl = s.define(preset(Some(Tier::Standard), None, pool))?;
+        assert_eq!(
+            tpl.charter(Tier::Standard).as_deref(),
+            Some("shared\n\nstandard")
+        );
+        assert_eq!(tpl.charter(Tier::Heavy).as_deref(), Some("shared\n\nheavy"));
+        let tpl = s.define(preset(Some(Tier::Standard), Some(" "), vec![]))?;
+        assert!(!tpl.charters.contains_key(&Tier::Standard));
+        assert_eq!(tpl.charter(Tier::Standard).as_deref(), Some("shared"));
+        let tpl = s.define(preset(None, Some(" "), vec![]))?;
+        assert_eq!(tpl.charter(Tier::Standard), None);
+        assert_eq!(tpl.charter(Tier::Heavy).as_deref(), Some("heavy"));
+        assert_eq!(
+            s.bind(assign("f", "author", "worker", "dual"))?
+                .snapshot
+                .charter,
+            std.snapshot.charter
+        );
+        Ok(())
+    })
+    .expect("charters");
+}
+
+fn draft(key: &str, binding: Option<u64>, body: &str) -> Draft {
+    Draft {
+        formation: "f".to_owned(),
+        author: if binding.is_some() {
+            "author"
+        } else {
+            "coordinator"
+        }
+        .to_owned(),
+        binding,
+        key: key.to_owned(),
+        body: body.to_owned(),
+        mentions: binding
+            .is_none()
+            .then(|| "author".to_owned())
+            .into_iter()
+            .collect(),
+        reply: binding.is_none(),
+    }
+}
+
+#[test]
+fn answers() {
+    let dir = tempdir().expect("tempdir");
+    Store::mutate(dir.path(), |s| {
+        s.define(preset(None, None, vec![cand(Vendor::Agy, "m", true)]))?;
+        s.create(
+            "f",
+            "answer",
+            vec![("author".to_owned(), "author".to_owned())],
+        )?;
+        let binding = s.bind(assign("f", "author", "worker", "dual"))?.id;
+        let mut before = s
+            .publish(draft("old", Some(binding), "old reply"))?
+            .sequence;
+        for (key, manual) in [("first", false), ("second", true)] {
+            let question = s.publish(draft(key, None, "what now?"))?;
+            assert_eq!(question.sequence, before + 1);
+            let id = s.inspect("f")?.waiting[0].id;
+            if manual {
+                s.publish(draft("manual", Some(binding), "manual reply"))?;
+            }
+            let answer = s.submit(Submit {
+                obligation: id,
+                binding,
+                artifact: "done".to_owned(),
+                post: None,
+            })?;
+            before = question.sequence + 1;
+            assert_eq!(answer.post, Some(before));
+            let post = s.lookup("f", &before.to_string())?;
+            assert_eq!(post.binding, Some(binding));
+            assert_eq!(post.author, "author");
+            if manual {
+                assert_eq!(post.body, "manual reply");
+            } else {
+                assert_eq!(post.key, format!("ob-{id}-reply"));
+                assert_eq!(post.body, "done");
+                assert_eq!(post.mentions, vec!["coordinator"]);
+                assert!(!post.reply);
+            }
+            assert_eq!(s.inspect("f")?.sequence, before);
+        }
+        Ok(())
+    })
+    .expect("answers");
 }

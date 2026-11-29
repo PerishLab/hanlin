@@ -27,7 +27,7 @@ for raw in sys.stdin:
         dump(f"{seat}.json", {"proc": os.getcwd(), "rpccwd": rpccwd, "model": modelid, "prompt": t})
         if seat == "one":
             while not os.path.exists(os.path.join(rec, "gate.one")): time.sleep(0.02)
-        subprocess.run(cm.group(1).replace("<concise-result-or-path>", f"art:{seat}"), shell=True, check=True)
+        subprocess.run(cm.group(1).replace("<concise-result-or-path>", f"art:{seat}").replace("<concise-answer>", f"ans:{seat}"), shell=True, check=True)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
@@ -67,13 +67,13 @@ impl Env {
         if let Some(d) = dir {
             cmd.current_dir(d);
         }
-        let args: Vec<&str> = line.split('|').collect();
-        cmd.env("HANLIN_MOCK_AGY", self.path("agy.py"))
+        cmd.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", self.path("agy.py"))
             .env("HANLIN_TEST_REC", self.path("rec"))
             .arg("--home")
             .arg(self.path("state"))
             .arg("--json")
-            .args(&args)
+            .args(line.split('|'))
             .output()
             .expect("run hanlin")
     }

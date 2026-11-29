@@ -27,8 +27,6 @@ for raw in sys.stdin:
             send({"jsonrpc": "2.0", "id": old, "result": {"stopReason": "end_turn"}})
             while not os.path.exists(os.path.join(rec, "gate.release")): time.sleep(0.02)
             if not os.path.exists(os.path.join(rec, "skip.decide")):
-                pm = re.search(r"`([^`]+post --formation [^`]+)`", txt)
-                if pm: subprocess.run(pm.group(1).replace("<answer>", f"ans:{seat}"), shell=True, check=True)
                 dm = re.search(r"`([^`]+obligation submit[^`]+)`", txt)
                 if dm: subprocess.run(dm.group(1).replace("<concise-answer>", f"ans:{seat}"), shell=True, check=True)
             subprocess.run(sub, shell=True, check=True); pending = None
@@ -38,9 +36,7 @@ for raw in sys.stdin:
             pending, hold = (rid, sub), ""; touch(f"{seat}.started"); continue
         if os.path.exists(os.path.join(rec, "skip.decide")):
             send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
-        pm = re.search(r"`([^`]+post --formation [^`]+)`", txt)
-        if ("- Duty: Decide" in txt or "requiring a reply" in txt) and pm: subprocess.run(pm.group(1).replace("<answer>", f"ans:{seat}"), shell=True, check=True)
-        sub = re.search(r"`([^`]+obligation submit[^`]+)`", txt).group(1).replace("<concise-result-or-path>", "art:reply").replace("<concise-answer>", "ans:self")
+        sub = re.search(r"`([^`]+obligation submit[^`]+)`", txt).group(1).replace("<concise-result-or-path>", "art:reply").replace("<concise-answer>", f"ans:{seat}")
         subprocess.run(sub, shell=True, check=True); send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
@@ -76,7 +72,8 @@ impl Env {
 
     fn cmd(&self, line: &str, hold: &str) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        c.env("HANLIN_MOCK_AGY", self.0.path().join("agy.py"))
+        c.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", self.0.path().join("agy.py"))
             .env("HANLIN_MOCK_CODEX", self.0.path().join("codex.py"))
             .env("HANLIN_TEST_REC", &self.3);
         if !hold.is_empty() {

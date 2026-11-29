@@ -1,0 +1,36 @@
+use super::{Binding, Caller, Obligation, Observation, Post, Status};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    pub seat: String,
+    pub role: String,
+    pub active: Option<Binding>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    pub revision: u64,
+    pub formation: String,
+    pub goal: String,
+    pub status: Status,
+    pub sequence: u64,
+    pub caller: Option<Caller>,
+    pub seats: Vec<Slot>,
+    pub waiting: Vec<Obligation>,
+    pub reviews: Vec<Obligation>,
+    pub awaiting: Vec<u64>,
+    pub closable: bool,
+    pub unknowns: Vec<Observation>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Inbox {
+    pub revision: u64,
+    pub formation: String,
+    pub reader: String,
+    pub cursor: u64,
+    pub sequence: u64,
+    pub posts: Vec<Post>,
+    pub obligations: Vec<Obligation>,
+}

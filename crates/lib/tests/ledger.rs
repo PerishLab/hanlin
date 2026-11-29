@@ -24,8 +24,9 @@ fn spec(name: &str, summary: &str, supply: Vec<Candidate>) -> Spec {
     Spec {
         name: name.to_owned(),
         summary: summary.to_owned(),
-        tier: Tier::Standard,
+        tier: Some(Tier::Standard),
         supply,
+        charter: None,
         policy: Some(Policy::Autonomous),
     }
 }

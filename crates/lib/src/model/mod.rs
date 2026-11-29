@@ -1,3 +1,7 @@
+mod view;
+
+pub use view::{Inbox, Slot, View};
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -59,9 +63,23 @@ pub struct Template {
     pub cursors: BTreeMap<Tier, usize>,
     #[serde(default)]
     pub policy: Policy,
+    #[serde(default)]
+    pub charter: String,
+    #[serde(default)]
+    pub charters: BTreeMap<Tier, String>,
 }
 
 impl Template {
+    pub fn charter(&self, tier: Tier) -> Option<String> {
+        let local = self.charters.get(&tier).map_or("", |text| text.trim());
+        let text = [self.charter.trim(), local]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        (!text.is_empty()).then_some(text)
+    }
+
     pub fn pool(&self, tier: Tier) -> &[Candidate] {
         if let Some(list) = self.tiers.get(&tier) {
             return list;
@@ -88,6 +106,8 @@ pub struct Snapshot {
     pub cwd: Option<PathBuf>,
     #[serde(default)]
     pub policy: Policy,
+    #[serde(default)]
+    pub charter: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -253,38 +273,4 @@ pub struct Ledger {
     pub cursors: BTreeMap<String, u64>,
     pub obligations: BTreeMap<u64, Obligation>,
     pub observations: Vec<Observation>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Slot {
-    pub seat: String,
-    pub role: String,
-    pub active: Option<Binding>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct View {
-    pub revision: u64,
-    pub formation: String,
-    pub goal: String,
-    pub status: Status,
-    pub sequence: u64,
-    pub caller: Option<Caller>,
-    pub seats: Vec<Slot>,
-    pub waiting: Vec<Obligation>,
-    pub reviews: Vec<Obligation>,
-    pub awaiting: Vec<u64>,
-    pub closable: bool,
-    pub unknowns: Vec<Observation>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Inbox {
-    pub revision: u64,
-    pub formation: String,
-    pub reader: String,
-    pub cursor: u64,
-    pub sequence: u64,
-    pub posts: Vec<Post>,
-    pub obligations: Vec<Obligation>,
 }

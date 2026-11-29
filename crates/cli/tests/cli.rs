@@ -48,6 +48,7 @@ impl Host {
 
     fn call(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_hanlin"))
+            .env_remove("HANLIN_DEPTH")
             .args(["--home", s(&self.home), "--json"])
             .args(args)
             .output()
@@ -69,16 +70,15 @@ impl Host {
     }
 
     fn comm(&self, form: &str, cwd: &Path, tpl: &str, extra: &[&str]) -> Output {
-        let head = format!(
-            "--home|{}|--json|commission|--formation|{form}|--goal|g|--cwd",
-            s(&self.home)
-        );
-        let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        c.args(head.split('|'))
+        Command::new(env!("CARGO_BIN_EXE_hanlin"))
+            .env_remove("HANLIN_DEPTH")
+            .args(["--home", s(&self.home), "--json", "commission"])
+            .args(["--formation", form, "--goal", "g", "--cwd"])
             .arg(cwd)
             .args(["--template", tpl, "--summary", "s"])
-            .args(extra);
-        c.output().expect("run hanlin")
+            .args(extra)
+            .output()
+            .expect("run hanlin")
     }
 }
 
@@ -194,6 +194,7 @@ fn survival() {
         s(&h.work)
     );
     let out = Command::new("python3")
+        .env_remove("HANLIN_DEPTH")
         .args(["-u", s(&dp), s(&lpgid), env!("CARGO_BIN_EXE_hanlin")])
         .envs(envs)
         .args(tail.split('|'))

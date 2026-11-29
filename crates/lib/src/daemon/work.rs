@@ -133,7 +133,8 @@ impl Runner {
         if !idle {
             return Ok(());
         }
-        self.guardflight(ob, b)?;
+        self.guardflight(ob, b)
+            .or_else(|err| self.refuse(ob, b.id, err))?;
         if !self.workers.contains_key(seat)
             && let Err(err) = self.connect(snap, b, seat)
         {
@@ -152,7 +153,8 @@ impl Runner {
         let text = brief(&self.ctx(seat, b.id), ob, pass);
         Store::mutate(&self.cfg.home, |s| {
             s.flight(&self.cfg.formation, seat, (b.id, ob.id))
-        })?;
+        })
+        .or_else(|err| self.refuse(ob, b.id, err))?;
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
@@ -168,16 +170,6 @@ impl Runner {
             }
             Err(err) => self.abort(seat, b.id, (Some(ob.id), err)),
         }
-    }
-
-    fn guardflight(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
-        Store::query(&self.cfg.home, |s| {
-            s.validmember(&b.snapshot.template, &b.snapshot, None)?;
-            if ob.duty == Duty::Verify {
-                s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
-            }
-            Ok(())
-        })
     }
 
     fn ackdispatch(&self, seat: &str, post: Option<u64>, item: Observation) -> Outcome<()> {
@@ -201,7 +193,12 @@ impl Runner {
             model: b.snapshot.model.clone(),
             effort: b.snapshot.effort.clone(),
             cwd,
-            primer: primer(&self.cfg.exe, &self.cfg.home, &self.cfg.formation, seat),
+            primer: primer(
+                (&self.cfg.exe, &self.cfg.home),
+                &self.cfg.formation,
+                seat,
+                b.snapshot.charter.as_deref(),
+            ),
             resume: b.session.clone(),
             policy: b.snapshot.policy,
         })?;

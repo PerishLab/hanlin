@@ -6,47 +6,48 @@ use std::collections::BTreeMap;
 pub struct Spec {
     pub name: String,
     pub summary: String,
-    pub tier: Tier,
+    pub tier: Option<Tier>,
+    pub charter: Option<String>,
     pub supply: Vec<Candidate>,
     pub policy: Option<Policy>,
 }
 
 impl Store {
     pub fn define(&mut self, spec: Spec) -> Outcome<Template> {
-        if spec.name.trim().is_empty() || spec.supply.is_empty() {
-            return Err(Fault::new(
-                Class::Input,
-                "template name and supply required",
-            ));
+        if spec.name.trim().is_empty() {
+            return Err(Fault::new(Class::Input, "template name required"));
         }
-        let mut item = match self.ledger.templates.get(&spec.name).cloned() {
-            Some(mut old) => {
-                if !spec.summary.trim().is_empty() {
-                    old.summary = spec.summary;
-                }
-                if let Some(mode) = spec.policy {
-                    old.policy = mode;
-                }
-                migrate(&mut old);
-                old
-            }
-            None => Template {
+        let mut item = self
+            .ledger
+            .templates
+            .get(&spec.name)
+            .cloned()
+            .unwrap_or_else(|| Template {
                 name: spec.name.clone(),
-                summary: spec.summary,
+                summary: String::new(),
                 supply: Vec::new(),
                 cursor: 0,
                 tiers: BTreeMap::new(),
                 cursors: BTreeMap::new(),
-                policy: spec.policy.unwrap_or(Policy::Autonomous),
-            },
-        };
-        let prev = cursorof(&item, spec.tier);
-        let cursor = prev % spec.supply.len();
-        item.tiers.insert(spec.tier, spec.supply.clone());
-        item.cursors.insert(spec.tier, cursor);
-        if spec.tier == Tier::Standard {
-            item.supply = spec.supply;
-            item.cursor = cursor;
+                policy: Policy::Autonomous,
+                charter: String::new(),
+                charters: BTreeMap::new(),
+            });
+        let tier = spec.tier.unwrap_or_default();
+        if spec.supply.is_empty() && item.pool(tier).is_empty() {
+            return Err(Fault::new(Class::Input, "template tier supply required"));
+        }
+        if !spec.supply.is_empty() {
+            replace(&mut item, tier, spec.supply);
+        }
+        if !spec.summary.trim().is_empty() {
+            item.summary = spec.summary;
+        }
+        if let Some(mode) = spec.policy {
+            item.policy = mode;
+        }
+        if let Some(text) = spec.charter {
+            charter(&mut item, spec.tier, text.trim());
         }
         self.ledger.templates.insert(spec.name, item.clone());
         Ok(item)
@@ -89,11 +90,11 @@ impl Store {
 pub(crate) type Choice = (Vendor, String, Option<String>);
 
 pub(crate) fn pick(
-    tpl: &mut Template,
+    tpl: &Template,
     tier: Tier,
     avoid: &[Vendor],
     distinct: bool,
-) -> Outcome<Choice> {
+) -> Outcome<(usize, Choice)> {
     let total = tpl.pool(tier).len();
     if total == 0 {
         return Err(Fault::new(
@@ -108,23 +109,53 @@ pub(crate) fn pick(
     let start = cursorof(tpl, tier) % total;
     for blocked in rules(avoid, distinct) {
         if let Some((idx, chosen)) = scan(tpl.pool(tier), start, blocked) {
-            let next = (idx + 1) % total;
-            tpl.cursors.insert(tier, next);
-            if tier == Tier::Standard {
-                tpl.cursor = next;
-            }
-            return Ok(chosen);
+            return Ok(((idx + 1) % total, chosen));
         }
     }
-    let msg = if distinct && !avoid.is_empty() {
-        format!(
-            "no distinct-vendor healthy candidate in template: {}",
-            tpl.name
-        )
-    } else {
-        "no healthy candidate in template".to_owned()
-    };
-    Err(Fault::new(Class::Policy, msg))
+    if distinct && !avoid.is_empty() {
+        return Err(exhausted(&tpl.name));
+    }
+    Err(Fault::new(
+        Class::Policy,
+        "no healthy candidate in template",
+    ))
+}
+
+pub(crate) fn exhausted(template: &str) -> Fault {
+    Fault::new(
+        Class::Policy,
+        format!("no distinct-vendor healthy candidate in template: {template}"),
+    )
+}
+
+pub(crate) fn advance(tpl: &mut Template, tier: Tier, next: usize) {
+    tpl.cursors.insert(tier, next);
+    if tier == Tier::Standard {
+        tpl.cursor = next;
+    }
+}
+
+fn charter(item: &mut Template, tier: Option<Tier>, text: &str) {
+    match tier {
+        None => item.charter = text.to_owned(),
+        Some(tier) if text.is_empty() => {
+            item.charters.remove(&tier);
+        }
+        Some(tier) => {
+            item.charters.insert(tier, text.to_owned());
+        }
+    }
+}
+
+fn replace(item: &mut Template, tier: Tier, supply: Vec<Candidate>) {
+    migrate(item);
+    let cursor = cursorof(item, tier) % supply.len();
+    item.tiers.insert(tier, supply.clone());
+    item.cursors.insert(tier, cursor);
+    if tier == Tier::Standard {
+        item.supply = supply;
+        item.cursor = cursor;
+    }
 }
 
 fn migrate(old: &mut Template) {

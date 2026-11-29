@@ -66,8 +66,6 @@ while True:
         late = True; touch("fail1.sent")
     if not late and os.path.exists("gate.late1"):
         if os.path.exists("gate.submit1"):
-            pm = re.search(r"`([^`]+post --formation [^`]+)`", steer_text or "")
-            if pm: subprocess.run(pm.group(1).replace("<answer>", "codex_ack"), shell=True, check=True)
             dm = re.search(r"`([^`]+obligation submit[^`]+)`", steer_text or "")
             if dm: subprocess.run(dm.group(1).replace("<concise-answer>", "codex_ack"), shell=True, check=True)
             subprocess.run(cmd, shell=True, check=True)
@@ -104,6 +102,7 @@ impl Env {
 
     fn invoke(&self, args: &[&str]) -> Value {
         let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
+            .env_remove("HANLIN_DEPTH")
             .env("HANLIN_MOCK_CODEX", &self.codex)
             .args(["--home", self.home.to_str().expect("utf8"), "--json"])
             .args(args)

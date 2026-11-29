@@ -1,11 +1,7 @@
-use super::Config;
 use crate::adaptor::{Event, classify};
 use crate::board::Task;
-use crate::engine::Assign;
 use crate::error::{Fault, Outcome};
-use crate::model::{
-    Binding, Delivery, Duty, Lifecycle, Obligation, Post, Seat, State, Status, Tier,
-};
+use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -72,83 +68,6 @@ fn promotable(ob: &Obligation, formation: &str, store: &Store) -> bool {
         .obligations
         .values()
         .any(|other| other.against == Some(ob.id))
-}
-
-pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<()> {
-    let seats: Vec<String> = store
-        .ledger
-        .obligations
-        .values()
-        .filter(|o| o.formation == cfg.formation && o.state == State::Pending)
-        .map(|o| o.seat.clone())
-        .collect();
-    for seat in seats {
-        let spec = store
-            .ledger
-            .formations
-            .get(&cfg.formation)
-            .and_then(|f| f.seats.get(&seat))
-            .filter(|s| s.current.is_none())
-            .map(|s| target(store, cfg, s));
-        if let Some((template, tier, cwd)) = spec {
-            let tag = store.allocate();
-            store.bind(Assign {
-                formation: cfg.formation.clone(),
-                seat: seat.clone(),
-                worker: format!("{seat}-{tag}"),
-                role: None,
-                template,
-                tier: Some(tier),
-                pin: None,
-                entry: "resident".to_owned(),
-                confirmed: None,
-                session: None,
-                cwd: Some(cwd),
-                distinct: false,
-            })?;
-        }
-    }
-    Ok(())
-}
-
-fn target(store: &Store, cfg: &Config, slot: &Seat) -> (String, Tier, PathBuf) {
-    if slot.name == "verifier" || slot.role == "verifier" {
-        let origin = verifysource(store, cfg, &slot.name);
-        let tpl = origin
-            .and_then(|s| s.template.as_deref())
-            .or(slot.template.as_deref())
-            .unwrap_or(&cfg.template)
-            .to_owned();
-        let tier = origin
-            .and_then(|s| s.tier)
-            .or(slot.tier)
-            .unwrap_or(cfg.tier);
-        let cwd = origin
-            .and_then(|s| s.cwd.clone())
-            .or_else(|| slot.cwd.clone())
-            .unwrap_or_else(|| cfg.cwd.clone());
-        return (tpl, tier, cwd);
-    }
-    let tpl = slot.template.as_deref().unwrap_or(&cfg.template).to_owned();
-    let tier = slot.tier.unwrap_or(cfg.tier);
-    let cwd = slot.cwd.clone().unwrap_or_else(|| cfg.cwd.clone());
-    (tpl, tier, cwd)
-}
-
-fn verifysource<'a>(store: &'a Store, cfg: &Config, seat: &str) -> Option<&'a Seat> {
-    let ob = store.ledger.obligations.values().find(|o| {
-        if o.formation != cfg.formation || o.seat != seat {
-            return false;
-        }
-        o.duty == Duty::Verify && o.state == State::Pending
-    })?;
-    let against = store.ledger.obligations.get(&ob.against?)?;
-    store
-        .ledger
-        .formations
-        .get(&cfg.formation)?
-        .seats
-        .get(&against.seat)
 }
 
 pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {

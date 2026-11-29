@@ -75,7 +75,8 @@ impl Env {
             c.env(format!("HANLIN_MOCK_{k}"), self.p(v));
         }
         let line = line.replace("CWD", self.p("work").to_str().expect("utf8"));
-        c.env("ANTIGRAVITY_CONVERSATION_ID", &self.1)
+        c.env_remove("HANLIN_DEPTH")
+            .env("ANTIGRAVITY_CONVERSATION_ID", &self.1)
             .args(["--home", self.p("state").to_str().expect("utf8"), "--json"])
             .args(line.split_whitespace());
         c
@@ -131,9 +132,7 @@ impl Env {
     }
 
     fn events(&self) -> Vec<Value> {
-        let Ok(raw) = fs::read_to_string(self.p("caller.jsonl")) else {
-            return Vec::new();
-        };
+        let raw = fs::read_to_string(self.p("caller.jsonl")).unwrap_or_default();
         raw.lines()
             .filter(|l| !l.trim().is_empty())
             .map(|l| serde_json::from_str(l).expect("json"))
