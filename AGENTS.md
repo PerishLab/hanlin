@@ -65,6 +65,9 @@ dependency direction `cli -> lib`) providing:
   that wakes immediately on full settlement or any
   `unknown`/`failed`/`limited`/`auth` observation.
 
+Wharf packages the Linux x86_64 GNU executable for the release authority in
+`plumb.toml`. The release also declares the Hanlin skill for Depot.
+
 ## Core objects
 
 - **Formation**: One bounded multi-seat collaboration unit declaring its goal,
@@ -209,6 +212,5 @@ dependency direction `cli -> lib`) providing:
 
 ## Gaps
 
-- Resident subprocess adaptor for `claude` (`stream-json`) and Wharf stable
-  release packaging are not yet implemented; tracked under
+- The resident subprocess adaptor for `claude` (`stream-json`) is tracked under
   [PerishLab/hanlin#1](https://github.com/PerishLab/hanlin/issues/1).
