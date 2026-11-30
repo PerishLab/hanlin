@@ -126,6 +126,7 @@ impl Store {
             status: form.status,
             sequence: form.sequence,
             caller: form.caller.clone(),
+            unavailable: None,
             origin: form.origin.clone(),
             seats,
             waiting,

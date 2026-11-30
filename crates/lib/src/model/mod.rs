@@ -167,6 +167,12 @@ pub enum Status {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Held<T> {
+    pub event: T,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Caller {
     pub vendor: Vendor,
     pub target: String,
@@ -174,6 +180,12 @@ pub struct Caller {
     pub digest: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held<u64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helddigest: Option<Held<String>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

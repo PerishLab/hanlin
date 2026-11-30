@@ -1,5 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Caller, Formation, Ledger};
+use crate::model::{Caller, Formation, Held, Ledger};
 use radicula_lock::file::Gate;
 use radicula_lock::{Policy, Wait};
 use std::fmt::Display;
@@ -91,7 +91,14 @@ impl Store {
             && samecaller(caller, target)
         {
             caller.cursor = caller.cursor.max(sequence);
-            caller.error = None;
+            if caller
+                .held
+                .as_ref()
+                .is_some_and(|item| item.event == sequence)
+            {
+                caller.held = None;
+            }
+            caller.error = outstanding(caller);
         }
         Ok(())
     }
@@ -102,7 +109,54 @@ impl Store {
             && samecaller(caller, target)
         {
             caller.digest = Some(digest.to_owned());
-            caller.error = None;
+            if caller
+                .helddigest
+                .as_ref()
+                .is_some_and(|item| item.event == digest)
+            {
+                caller.helddigest = None;
+            }
+            caller.error = outstanding(caller);
+        }
+        Ok(())
+    }
+
+    pub fn holdpost(
+        &mut self,
+        formation: &str,
+        target: &Caller,
+        sequence: u64,
+        detail: &str,
+    ) -> Outcome<()> {
+        if let Some(form) = self.ledger.formations.get_mut(formation)
+            && let Some(caller) = &mut form.caller
+            && samecaller(caller, target)
+        {
+            caller.held = Some(Held {
+                event: sequence,
+                reason: detail.to_owned(),
+            });
+            caller.error = Some(detail.to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn holddigest(
+        &mut self,
+        formation: &str,
+        target: &Caller,
+        digest: &str,
+        detail: &str,
+    ) -> Outcome<()> {
+        if let Some(form) = self.ledger.formations.get_mut(formation)
+            && let Some(caller) = &mut form.caller
+            && samecaller(caller, target)
+        {
+            caller.helddigest = Some(Held {
+                event: digest.to_owned(),
+                reason: detail.to_owned(),
+            });
+            caller.error = Some(detail.to_owned());
         }
         Ok(())
     }
@@ -145,8 +199,16 @@ fn named(home: &Path, name: &str, policy: Policy) -> Outcome<Gate> {
     Gate::new(file, policy).map_err(state)
 }
 
+fn outstanding(caller: &Caller) -> Option<String> {
+    caller
+        .held
+        .as_ref()
+        .map(|held| held.reason.clone())
+        .or_else(|| caller.helddigest.as_ref().map(|held| held.reason.clone()))
+}
+
 fn samecaller(left: &Caller, right: &Caller) -> bool {
-    left.vendor == right.vendor && left.target == right.target
+    left.vendor == right.vendor && left.target == right.target && left.instance == right.instance
 }
 
 fn state(error: impl Display) -> Fault {

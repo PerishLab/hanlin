@@ -3,7 +3,7 @@ use crate::command::{Cli, Command};
 use crate::launch::control;
 use crate::mount::read;
 use crate::parse::{
-    caller, candidates, home, kind, level, origin, pair, policy, render, runtime, signal, split,
+    candidates, home, kind, level, origin, pair, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
 use hanlin::adaptor::caller::rootguard;
@@ -170,10 +170,10 @@ impl Context {
                 caller: spec,
             } => {
                 let specs: Outcome<Vec<(String, String)>> = seat.iter().map(|r| split(r)).collect();
-                let target = spec.as_deref().map(caller).transpose()?.flatten();
+                let caller = target(spec.as_deref())?;
                 self.emit(&Store::mutate(&self.dir, |s| {
                     s.create(&id, &goal, specs?)?;
-                    s.attach(&id, target, true)
+                    s.attach(&id, caller, true)
                 })?)
             }
             Team::Close { id } => self.emit(&Store::mutate(&self.dir, |s| s.close(&id))?),

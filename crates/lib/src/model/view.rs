@@ -17,6 +17,8 @@ pub struct View {
     pub sequence: u64,
     pub caller: Option<Caller>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
     pub seats: Vec<Slot>,
     pub waiting: Vec<Obligation>,

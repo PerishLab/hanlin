@@ -1,5 +1,5 @@
 use clap::ValueEnum;
-use hanlin::adaptor::caller::{resolve, supported};
+pub use hanlin::adaptor::caller::bind as caller;
 use hanlin::engine::Pin;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Caller, Candidate, Delivery, Duty, Origin, Policy, Tier, Vendor};
@@ -120,12 +120,14 @@ pub fn split(raw: &str) -> Outcome<(String, String)> {
     Ok((left.to_owned(), right.to_owned()))
 }
 
-pub fn caller(spec: &str) -> Outcome<Option<Caller>> {
-    let resolved = resolve(spec)?;
-    if let Some(ref item) = resolved {
-        supported(item)?;
+pub fn target(spec: Option<&str>) -> Outcome<Option<Caller>> {
+    let Some(bound) = spec.map(caller).transpose()? else {
+        return Ok(None);
+    };
+    if let Some(reason) = bound.unavailable {
+        eprintln!("{reason}");
     }
-    Ok(resolved)
+    Ok(bound.caller)
 }
 
 pub fn origin(parts: &[String]) -> Outcome<Option<Origin>> {

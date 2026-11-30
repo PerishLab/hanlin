@@ -1,4 +1,5 @@
-use hanlin::adaptor::caller::{attempt, deliver, fallbacks, resolvewith};
+mod faults;
+use hanlin::adaptor::caller::{attempt, bindwith, deliver, fallbacks, resolvewith};
 use hanlin::error::Class;
 use hanlin::model::{Caller, Vendor};
 use hanlin::store::Store;
@@ -74,6 +75,51 @@ fn resolveguard() {
     )
     .expect("envnone");
     assert_eq!(envnone, None);
+
+    let agyfirst = bindwith(
+        "auto",
+        lookup(&[
+            ("ANTIGRAVITY_CONVERSATION_ID", "agy-conv"),
+            ("CODEX_THREAD_ID", "thread-a"),
+            ("HANLIN_CODEX_ENDPOINT", "unix:///tmp/hanlin-not-used.sock"),
+        ]),
+    )
+    .expect("agy wins");
+    assert_eq!(agyfirst.caller.expect("agy").vendor, Vendor::Agy);
+    assert!(agyfirst.unavailable.is_none());
+
+    let absent = bindwith(
+        "auto",
+        lookup(&[
+            ("CODEX_THREAD_ID", "thread-a"),
+            ("CODEX_HOME", "/tmp/hanlin-no-codex-home"),
+        ]),
+    )
+    .expect("downgrade");
+    assert!(absent.caller.is_none());
+    let note = absent.unavailable.expect("note");
+    assert!(note.contains("thread-a") && note.contains("no addressable"));
+
+    let blocked = bindwith(
+        "auto",
+        lookup(&[
+            ("CODEX_THREAD_ID", "thread-a"),
+            ("HANLIN_MOCK_CODEX", "/tmp/codex.py"),
+            ("HOME", "/tmp/hanlin-no-home-41"),
+        ]),
+    )
+    .expect("mock blocks auto");
+    assert!(blocked.caller.is_none() && blocked.unavailable.is_none());
+
+    let skipped = bindwith("none", lookup(&[("CODEX_THREAD_ID", "thread-a")])).expect("none");
+    assert!(skipped.caller.is_none() && skipped.unavailable.is_none());
+
+    let claude = bindwith("claude:desk", lookup(&[])).expect_err("claude");
+    assert_eq!(claude.class, Class::Policy);
+    let remote = bindwith("codex:wss://example|thread-a", lookup(&[])).expect_err("wss");
+    assert!(remote.detail.contains("unsupported"));
+    let distant = bindwith("codex:ws://10.1.1.1:9|thread-a", lookup(&[])).expect_err("remote");
+    assert!(distant.detail.contains("non-loopback"));
 }
 
 #[test]
@@ -91,6 +137,9 @@ fn attachpreserve() {
             cursor: 0,
             digest: None,
             error: None,
+            instance: None,
+            held: None,
+            helddigest: None,
         };
         s.attach("f1", Some(first.clone()), false)?;
         s.advance("f1", &first, 4)?;
@@ -102,6 +151,9 @@ fn attachpreserve() {
             cursor: 0,
             digest: None,
             error: None,
+            instance: None,
+            held: None,
+            helddigest: None,
         };
         let kept = s.attach("f1", Some(same), true)?.caller.expect("caller");
         assert_eq!(kept.cursor, 4);
@@ -113,6 +165,9 @@ fn attachpreserve() {
             cursor: 0,
             digest: None,
             error: None,
+            instance: None,
+            held: None,
+            helddigest: None,
         };
         let implicit = s
             .attach("f1", Some(other.clone()), false)?
@@ -143,113 +198,15 @@ fn attachpreserve() {
 #[test]
 fn unsupportedvendor() {
     let caller = Caller {
-        vendor: Vendor::Codex,
+        vendor: Vendor::Claude,
         target: "thread-1".to_owned(),
         cursor: 0,
         digest: None,
         error: None,
+        instance: None,
+        held: None,
+        helddigest: None,
     };
     let err = deliver(&caller, "title", "body").expect_err("policy fault");
     assert_eq!(err.class, Class::Policy);
-}
-
-#[test]
-fn callererrorguard() {
-    let dir = tempdir().expect("tempdir");
-    Store::mutate(dir.path(), |s| {
-        s.create(
-            "f1",
-            "caller error",
-            vec![("author".to_owned(), "author".to_owned())],
-        )?;
-        let c1 = Caller {
-            vendor: Vendor::Agy,
-            target: "c-1".to_owned(),
-            cursor: 0,
-            digest: None,
-            error: None,
-        };
-        let c2 = Caller {
-            vendor: Vendor::Agy,
-            target: "c-2".to_owned(),
-            cursor: 0,
-            digest: None,
-            error: None,
-        };
-        s.attach("f1", Some(c1.clone()), true)?;
-        s.callererr("f1", &c1, "boom-1")?;
-        assert_eq!(
-            s.inspect("f1")?.caller.expect("c").error.as_deref(),
-            Some("boom-1")
-        );
-        s.attach("f1", Some(c2.clone()), true)?;
-        s.callererr("f1", &c1, "stale-boom")?;
-        assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
-        s.callererr("f1", &c2, "boom-2")?;
-        assert_eq!(
-            s.inspect("f1")?.caller.expect("c").error.as_deref(),
-            Some("boom-2")
-        );
-        s.advance("f1", &c2, 1)?;
-        assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
-        s.callererr("f1", &c2, "boom-3")?;
-        s.stamped("f1", &c2, "dig-1")?;
-        assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
-        Ok(())
-    })
-    .expect("callererr");
-}
-
-#[test]
-fn stale() {
-    let list = fallbacks(lookup(&[
-        ("ANTIGRAVITY_AGENTAPI_EXE", "/missing/stale/agy"),
-        ("HOME", "/home/perish"),
-    ]));
-    assert_eq!(list.len(), 4);
-    assert_eq!(list[0].1, "/missing/stale/agy");
-    assert!(list[0].2);
-    assert_eq!(list[1].1, "agentapi");
-    assert!(!list[1].2);
-    assert_eq!(list[2].1, "agy");
-    assert!(list[2].2);
-    assert!(list[3].1.contains(".local"));
-    assert!(list[3].2);
-
-    let cargo = env!("CARGO").to_owned();
-    let ok = [
-        (
-            "agy agentapi",
-            "/missing/stale/agy".to_owned(),
-            &["agentapi"][..],
-        ),
-        (
-            "agentapi",
-            "/missing/stale/agentapi".to_owned(),
-            &["send"][..],
-        ),
-        ("cargo", cargo.clone(), &["--version"][..]),
-    ];
-    attempt(&ok).expect("fallback after NotFound");
-
-    let bad = [
-        (
-            "agy agentapi",
-            "/missing/stale/agy".to_owned(),
-            &["agentapi"][..],
-        ),
-        ("cargo", cargo.clone(), &["--definitely-invalid-flag"][..]),
-        ("cargo", cargo, &["--version"][..]),
-    ];
-    let err = attempt(&bad).expect_err("real exit error preserved");
-    assert_eq!(err.class, Class::State);
-    assert!(err.detail.contains("cargo"));
-
-    let none = [(
-        "agy agentapi",
-        "/missing/stale/agy".to_owned(),
-        &["agentapi"][..],
-    )];
-    let missing = attempt(&none).expect_err("all missing");
-    assert!(missing.detail.contains("executable not found"));
 }

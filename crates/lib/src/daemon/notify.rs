@@ -1,7 +1,7 @@
 use super::Runner;
 use crate::adaptor::caller::deliver;
 use crate::error::Outcome;
-use crate::model::{Caller, Post, View};
+use crate::model::{Caller, Post, Vendor, View};
 use crate::store::Store;
 use crate::view::settled;
 use std::fmt::Write;
@@ -12,6 +12,34 @@ impl Runner {
         let m = self.mentions();
         let q = self.quiescent();
         m || q
+    }
+
+    fn callback(&self, caller: &Caller, event: Notice<'_>, title: &str, body: &str) -> Outcome<()> {
+        if caller.vendor == Vendor::Codex {
+            self.record(
+                caller,
+                &event,
+                "pending: callback acknowledgement outstanding",
+            )?;
+        }
+        if let Err(error) = deliver(caller, title, body) {
+            self.record(caller, &event, &error.to_string())?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn record(&self, caller: &Caller, event: &Notice<'_>, detail: &str) -> Outcome<()> {
+        let id = &self.cfg.formation;
+        Store::mutate(&self.cfg.home, |store| match (caller.vendor, event) {
+            (Vendor::Codex, Notice::Mention(sequence)) => {
+                store.holdpost(id, caller, *sequence, detail)
+            }
+            (Vendor::Codex, Notice::Settlement(digest)) => {
+                store.holddigest(id, caller, digest, detail)
+            }
+            _ => store.callererr(id, caller, detail),
+        })
     }
 
     fn mentions(&mut self) -> bool {
@@ -32,11 +60,9 @@ impl Runner {
                 "Formation `{}` post {} from `{}`: {}",
                 self.cfg.formation, post.reference, post.author, post.body
             );
-            if let Err(err) = deliver(&caller, &title, &body) {
+            if let Err(err) = self.callback(&caller, Notice::Mention(post.sequence), &title, &body)
+            {
                 eprintln!("caller notify post #{}: {err}", post.sequence);
-                let _ = Store::mutate(&self.cfg.home, |s| {
-                    s.callererr(&self.cfg.formation, &caller, &err.to_string())
-                });
                 self.failedposts
                     .insert((caller.vendor, caller.target, post.sequence));
                 return sent;
@@ -67,7 +93,7 @@ impl Runner {
             return false;
         }
         let digest = fingerprint(&view);
-        if caller.digest.as_deref() == Some(digest.as_str()) {
+        if caller.digest.as_deref() == Some(digest.as_str()) || caller.helddigest.is_some() {
             return false;
         }
         if self
@@ -77,11 +103,8 @@ impl Runner {
             return false;
         }
         let (title, body) = summary(&view, &self.cfg.home);
-        if let Err(err) = deliver(&caller, &title, &body) {
+        if let Err(err) = self.callback(&caller, Notice::Settlement(&digest), &title, &body) {
             eprintln!("caller notify settlement: {err}");
-            let _ = Store::mutate(&self.cfg.home, |s| {
-                s.callererr(&self.cfg.formation, &caller, &err.to_string())
-            });
             self.faileddigests
                 .insert((caller.vendor, caller.target, digest));
             return false;
@@ -106,7 +129,7 @@ impl Runner {
             return Ok(false);
         }
         let digest = fingerprint(&view);
-        if caller.digest.as_deref() == Some(digest.as_str()) {
+        if caller.digest.as_deref() == Some(digest.as_str()) || caller.helddigest.is_some() {
             return Ok(false);
         }
         Ok(!self
@@ -115,11 +138,15 @@ impl Runner {
     }
 
     fn nextpost(&self, store: &Store, caller: &Caller) -> Option<Post> {
+        if caller.held.is_some() {
+            return None;
+        }
+        let floor = caller.cursor;
         let post = store
             .ledger
             .posts
             .iter()
-            .find(|p| relevant(p, &self.cfg.formation, caller.cursor))?;
+            .find(|p| relevant(p, &self.cfg.formation, floor))?;
         if self
             .failedposts
             .contains(&(caller.vendor, caller.target.clone(), post.sequence))
@@ -128,6 +155,11 @@ impl Runner {
         }
         Some(post.clone())
     }
+}
+
+enum Notice<'a> {
+    Mention(u64),
+    Settlement(&'a str),
 }
 
 fn current(store: &Store, formation: &str) -> Option<Caller> {
