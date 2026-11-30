@@ -25,7 +25,9 @@ hanlin commission --formation <ID> --goal "<GOAL>" --cwd <PATH> --template kerne
 # Read-only single-repo reconnaissance on light tier:
 hanlin commission --formation <ID> --goal "<GOAL>" --cwd <PATH> --template scout --tier light --summary "<TASK>" --json
 # Supply & pin format: `<vendor>:<model>[@<effort>]` (`low|medium|high|xhigh`; vendors: `agy`, `codex`, `grok`, `claude`).
-# Inside agy sessions (`--caller auto`), end your turn after `commission` to be woken natively.
+# In an agy session, run commission directly. Child scripts inherit the caller environment.
+# Let the script inherit ANTIGRAVITY_CONVERSATION_ID and omit --caller. End your turn after dispatch.
+# To wake a different conversation intentionally, pass --caller agy:<target-id>.
 # For non-callback scripts or raw TUIs, wait explicitly:
 hanlin wait --formation <ID> --settled --timeout 600 --json
 hanlin status --formation <ID> --json
