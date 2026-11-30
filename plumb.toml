@@ -24,6 +24,12 @@ note = "Hanlin agent skill promise."
 [identity]
 ns = "hanlin"
 
+[release]
+authority = "https://releases.hanlin.perish.uk"
+binaries = ["hanlin"]
+targets = ["x86_64-unknown-linux-gnu"]
+skill = true
+
 [[ectropy.grant]]
 paths = ["crates/lib/src/**/*.rs", "crates/cli/src/**/*.rs", "crates/*/tests/**/*.rs"]
 syntax = "environment"
