@@ -25,7 +25,20 @@ worker. Use `--distinct` for cross-vendor review. In agy, commission directly
 or let child scripts
 inherit ANTIGRAVITY_CONVERSATION_ID. Omit `--caller` and end the turn after
 dispatch for native wakeup. Use `--caller agy:<target-id>` for another
-conversation. In scripts or raw TUIs without a callback, use
+conversation. In Codex, omit `--caller` when the coordinator thread is loaded
+on an addressable app-server and end the turn after commission. The default
+TUI uses `$CODEX_HOME/app-server-control/app-server-control.sock`, or
+`~/.codex/app-server-control/app-server-control.sock` when `CODEX_HOME` is
+unset. Set `HANLIN_CODEX_ENDPOINT` to `unix://ABSOLUTE` or loopback
+`ws://HOST:PORT` for an explicit server, or pass
+`--caller codex:<endpoint>|<thread>`. The receipt `caller.target` is
+`<endpoint>|<thread>` and `caller.instance` is that server's `codexHome`.
+An idle thread gets one `turn/start`; a busy thread gets one `turn/steer`
+of the active turn returned by a read-only thread query. A `notLoaded` rollout is disk state and is refused.
+`stdio` app-server, `codex exec`, `--no-daemon`, non-loopback `ws`, and `wss`
+leave `unavailable` on the receipt and still delegate. A rejected or unknown
+delivery stays on `caller.error` and on each outstanding receipt. `held` identifies the post sequence and `helddigest` identifies the settlement digest. Each contains its own `event` and `reason`. An interrupted send leaves the same receipt outstanding across daemon restarts. After reconciling the original thread, explicitly disable and rebind the caller to start a new notification cursor if needed. `--caller none` disables callback. agy still wins
+when `ANTIGRAVITY_CONVERSATION_ID` is set. In scripts or raw TUIs without a callback, use
 `hanlin wait --formation ID --settled --json`. Inspect unknowns, awaiting
 reviews, caller errors and closable status. Resolve uncertain delivery before
 reassignment. Close the formation after settlement.

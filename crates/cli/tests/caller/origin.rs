@@ -129,7 +129,15 @@ fn legacy() {
     let env = Env::new("", true);
     let mut initial = commission(&env, "legacy", "");
     initial.env("CODEX_THREAD_ID", "unknown-instance");
-    assert!(env.ok(&mut initial).get("origin").is_none());
+    let receipt = env.ok(&mut initial);
+    assert!(receipt.get("origin").is_none());
+    assert!(receipt["caller"].is_null());
+    assert!(
+        receipt["unavailable"]
+            .as_str()
+            .expect("unavailable")
+            .contains("no addressable")
+    );
     wait(&env, "legacy", 1);
     let mut later = commission(&env, "legacy", "");
     later

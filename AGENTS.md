@@ -48,10 +48,16 @@ dependency direction `cli -> lib`) providing:
   and `turn/steer`) and `grok` (`grok agent --no-leader [--always-approve] stdio`
   over ACP JSON-RPC with `session/new`, `session/load`, `session/set_model`,
   `session/set_config_option` `reasoning_effort` and `session/prompt` handoff),
-  paired symmetrically with an upstream `Caller Adaptor` (`agy`
-  `agentapi send-message` auto-binding via `--caller` /
-  `ANTIGRAVITY_CONVERSATION_ID`, forwarding `@coordinator` mentions and
-  idempotent quiescent settlement or abnormal halt wakeups).
+  paired symmetrically with an upstream `Caller Adaptor`. `agy` auto-binds
+  `ANTIGRAVITY_CONVERSATION_ID` and wakes through `agentapi send-message`.
+  `codex` auto-binds a live app-server thread on the default control socket
+  or an explicit loopback `ws://` / `unix://` endpoint and wakes through one
+  `turn/start` or one exact-turn `turn/steer`. Both forward `@coordinator`
+  mentions and idempotent quiescent settlement or abnormal halt wakeups.
+  A Codex entry with no inbound socket (`stdio` app-server, `codex exec`,
+  `--no-daemon`), a non-loopback or `wss` endpoint, or a thread that is only
+  `notLoaded` on disk reports that callback is unavailable and does not
+  blindly resend.
 - Formation daemon (`hanlin serve`), one-command delegation
   (`hanlin commission`), reply-required seat wakeup/steer
   (`hanlin post ... --mention <seat> --reply`), read-only historical post
@@ -74,7 +80,9 @@ Wharf packages the Linux x86_64 GNU executable for the release authority in
   required seats, delegation topology, completion authority, optional
   `distinct` cross-vendor verification enforcement, and optional upstream
   `Caller` callback target (`vendor`, `target`, mention `cursor`, idempotent
-  settlement `digest` and latest callback `error`). An optional `Origin`
+  settlement `digest`, latest callback `error`, and for Codex the bound
+  `instance` plus `held` / `helddigest` watermarks that keep an unreachable
+  or unknown delivery from being resent). An optional `Origin`
   identifies the session that commissioned the formation by runtime, instance
   namespace and native session ID, independently of its callback target.
 - **Seat**: A named responsibility slot within a `Formation` (such as author or

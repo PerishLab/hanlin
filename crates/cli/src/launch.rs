@@ -136,7 +136,7 @@ impl Host<'_> {
                 "seat verifier is reserved for verification",
             ));
         }
-        let target = caller(&req.caller)?;
+        let bound = caller(&req.caller)?;
         let replace = req.caller != "auto";
         let source = if req.skip {
             None
@@ -147,10 +147,10 @@ impl Host<'_> {
         let exe = binary()?;
         let mut errlog = None;
         let mut tier = Tier::Standard;
-        let view = Store::mutate(self.home, |s| {
+        let mut view = Store::mutate(self.home, |s| {
             tier = self.prepare(s, &req, &cwd, source.as_ref())?;
             self.setup(s, &req, &cwd, source)?;
-            s.attach(&req.formation, target, replace)?;
+            s.attach(&req.formation, bound.caller.clone(), replace)?;
             s.assign(Task {
                 formation: req.formation.clone(),
                 seat: req.seat.clone(),
@@ -173,6 +173,9 @@ impl Host<'_> {
             errlog = Some(stderrlog(self.home, &req.formation)?);
             s.inspect(&req.formation)
         })?;
+        if view.caller.is_none() {
+            view.unavailable = bound.unavailable;
+        }
         let boot = Boot {
             formation: req.formation,
             cwd,
