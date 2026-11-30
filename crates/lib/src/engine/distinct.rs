@@ -33,8 +33,9 @@ impl Store {
         let mut avoid = vec![snap.vendor];
         self.collectauthors(formation, &mut avoid);
         self.collectseats(form, seat, false, &mut avoid);
+        let tier = slot.tier.unwrap_or(snap.tier);
         if !tpl
-            .pool(snap.tier)
+            .pool(tier)
             .iter()
             .any(|c| c.healthy && !avoid.contains(&c.vendor))
         {

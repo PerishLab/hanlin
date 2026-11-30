@@ -268,7 +268,9 @@ fn reserve() {
                 vec![("author".to_owned(), "author".to_owned())],
             )?;
             s.ensure(form, "verifier", "verifier")?;
-            let binding = s.bind(assign(form))?;
+            let mut first = assign(form);
+            first.pin = Some((Vendor::Agy, "gemini-4-hydrogen-high".to_owned(), None));
+            let binding = s.bind(first)?;
             let item = s.assign(task(form))?;
             s.submit(Submit {
                 obligation: item.id,
@@ -283,6 +285,7 @@ fn reserve() {
             }
             let mut req = assign(form);
             req.distinct = true;
+            req.pin = Some((Vendor::Codex, "codex".to_owned(), None));
             let err = s
                 .bind(req)
                 .expect_err("submitted author still needs review");

@@ -173,12 +173,6 @@ fn exhaustion() {
     assert_eq!(snap["charter"], "shared\n\nlocal");
     let primer = fs::read_to_string(env.work.join("agy.primer")).expect("primer");
     assert!(primer.ends_with("Standing seat charter:\nshared\n\nlocal"));
-    denied(
-        env.command(&commission(&env, "beta"))
-            .output()
-            .expect("commission"),
-        DISTINCT,
-    );
     assert_eq!(
         env.status("wave")["seats"].as_array().expect("seats").len(),
         2

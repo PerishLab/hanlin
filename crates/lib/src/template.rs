@@ -87,40 +87,6 @@ impl Store {
     }
 }
 
-pub(crate) type Choice = (Vendor, String, Option<String>);
-
-pub(crate) fn pick(
-    tpl: &Template,
-    tier: Tier,
-    avoid: &[Vendor],
-    distinct: bool,
-) -> Outcome<(usize, Choice)> {
-    let total = tpl.pool(tier).len();
-    if total == 0 {
-        return Err(Fault::new(
-            Class::Policy,
-            format!(
-                "tier {} not configured in template: {}",
-                tier.tag(),
-                tpl.name
-            ),
-        ));
-    }
-    let start = cursorof(tpl, tier) % total;
-    for blocked in rules(avoid, distinct) {
-        if let Some((idx, chosen)) = scan(tpl.pool(tier), start, blocked) {
-            return Ok(((idx + 1) % total, chosen));
-        }
-    }
-    if distinct && !avoid.is_empty() {
-        return Err(exhausted(&tpl.name));
-    }
-    Err(Fault::new(
-        Class::Policy,
-        "no healthy candidate in template",
-    ))
-}
-
 pub(crate) fn exhausted(template: &str) -> Fault {
     Fault::new(
         Class::Policy,
@@ -165,7 +131,7 @@ fn migrate(old: &mut Template) {
     }
 }
 
-fn cursorof(tpl: &Template, tier: Tier) -> usize {
+pub(crate) fn cursorof(tpl: &Template, tier: Tier) -> usize {
     if let Some(pos) = tpl.cursors.get(&tier).copied() {
         return pos;
     }
@@ -175,7 +141,7 @@ fn cursorof(tpl: &Template, tier: Tier) -> usize {
     0
 }
 
-fn rules(avoid: &[Vendor], distinct: bool) -> Vec<&[Vendor]> {
+pub(crate) fn rules(avoid: &[Vendor], distinct: bool) -> Vec<&[Vendor]> {
     if distinct && !avoid.is_empty() {
         return vec![avoid];
     }
@@ -186,17 +152,4 @@ fn rules(avoid: &[Vendor], distinct: bool) -> Vec<&[Vendor]> {
         return vec![avoid, &[]];
     }
     vec![&[]]
-}
-
-fn scan(pool: &[Candidate], start: usize, blocked: &[Vendor]) -> Option<(usize, Choice)> {
-    let total = pool.len();
-    for offset in 0..total {
-        let idx = (start + offset) % total;
-        let cand = &pool[idx];
-        if !cand.healthy || blocked.contains(&cand.vendor) {
-            continue;
-        }
-        return Some((idx, (cand.vendor, cand.model.clone(), cand.effort.clone())));
-    }
-    None
 }

@@ -3,7 +3,7 @@ use super::{Assign, Link, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Tier, Vendor};
 use crate::store::Store;
-use crate::template::{advance, exhausted, pick};
+use crate::template::{advance, cursorof, exhausted, rules};
 use std::collections::BTreeSet;
 
 impl Store {
@@ -148,54 +148,124 @@ impl Store {
         opt: (Tier, bool),
     ) -> Outcome<(Snapshot, Option<usize>)> {
         let (tier, distinct) = opt;
+        let Some((v, m, e)) = &req.pin else {
+            let (snapshot, next) = self.browse(req, avoid, (tier, distinct))?;
+            return Ok((snapshot, Some(next)));
+        };
         let tpl = self
             .ledger
             .templates
             .get(&req.template)
             .ok_or_else(|| missing("template", &req.template))?;
-        let (next, (vendor, model, effort)) = match &req.pin {
-            Some((v, m, e)) => {
-                let pool = tpl.pool(tier);
-                if pool.is_empty() {
-                    return Err(Fault::new(
-                        Class::Policy,
-                        format!(
-                            "tier {} not configured in template: {}",
-                            tier.tag(),
-                            req.template
-                        ),
-                    ));
-                }
-                let member = pool.iter().any(|c| matches(c, *v, m, e.as_deref()));
-                if !member {
-                    return Err(Fault::new(
-                        Class::Policy,
-                        format!("pinned candidate not healthy in template: {}", req.template),
-                    ));
-                }
-                if distinct && avoid.contains(v) {
-                    return Err(exhausted(&req.template));
-                }
-                (None, (*v, m.clone(), e.clone()))
-            }
-            None => {
-                let (next, choice) = pick(tpl, tier, avoid, distinct)?;
-                (Some(next), choice)
-            }
-        };
+        let pool = tpl.pool(tier);
+        if pool.is_empty() {
+            return Err(Fault::new(
+                Class::Policy,
+                format!(
+                    "tier {} not configured in template: {}",
+                    tier.tag(),
+                    req.template
+                ),
+            ));
+        }
+        let member = pool.iter().any(|c| matches(c, *v, m, e.as_deref()));
+        if !member {
+            return Err(Fault::new(
+                Class::Policy,
+                format!("pinned candidate not healthy in template: {}", req.template),
+            ));
+        }
+        if distinct && avoid.contains(v) {
+            return Err(exhausted(&req.template));
+        }
+        let vendor = *v;
         let snapshot = Snapshot {
             template: req.template.clone(),
             tier,
             vendor,
-            model,
-            effort,
+            model: m.clone(),
+            effort: e.clone(),
             entry: label(&req.entry, vendor),
             confirmed: req.confirmed.clone(),
             cwd: req.cwd.clone(),
             policy: tpl.policy,
             charter: tpl.charter(tier),
         };
-        Ok((snapshot, next))
+        Ok((snapshot, None))
+    }
+
+    fn browse(
+        &self,
+        req: &Assign,
+        avoid: &[Vendor],
+        opt: (Tier, bool),
+    ) -> Outcome<(Snapshot, usize)> {
+        let (tier, distinct) = opt;
+        let name;
+        let policy;
+        let charter;
+        let pool;
+        let start;
+        {
+            let tpl = self
+                .ledger
+                .templates
+                .get(&req.template)
+                .ok_or_else(|| missing("template", &req.template))?;
+            let rows = tpl.pool(tier);
+            if rows.is_empty() {
+                return Err(Fault::new(
+                    Class::Policy,
+                    format!(
+                        "tier {} not configured in template: {}",
+                        tier.tag(),
+                        req.template
+                    ),
+                ));
+            }
+            start = cursorof(tpl, tier) % rows.len();
+            name = tpl.name.clone();
+            policy = tpl.policy;
+            charter = tpl.charter(tier);
+            pool = rows.to_vec();
+        }
+        let total = pool.len();
+        let mut captured = None;
+        for blocked in rules(avoid, distinct) {
+            for offset in 0..total {
+                let idx = (start + offset) % total;
+                let cand = &pool[idx];
+                if !cand.healthy || blocked.contains(&cand.vendor) {
+                    continue;
+                }
+                let snapshot = Snapshot {
+                    template: req.template.clone(),
+                    tier,
+                    vendor: cand.vendor,
+                    model: cand.model.clone(),
+                    effort: cand.effort.clone(),
+                    entry: label(&req.entry, cand.vendor),
+                    confirmed: req.confirmed.clone(),
+                    cwd: req.cwd.clone(),
+                    policy,
+                    charter: charter.clone(),
+                };
+                match self.reserve(req, &snapshot) {
+                    Ok(()) => return Ok((snapshot, (idx + 1) % total)),
+                    Err(fault) => captured = captured.or(Some(fault)),
+                }
+            }
+        }
+        if let Some(fault) = captured {
+            return Err(fault);
+        }
+        if distinct && !avoid.is_empty() {
+            return Err(exhausted(&name));
+        }
+        Err(Fault::new(
+            Class::Policy,
+            "no healthy candidate in template",
+        ))
     }
 }
 
