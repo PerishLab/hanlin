@@ -1,7 +1,7 @@
+mod setup;
 use crate::command::Command;
 use crate::parse::{caller, codex, level, origin, render};
 use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, validserve};
-use crate::setup::{Request, prepare, setup};
 use hanlin::adaptor::caller::rootguard;
 use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
@@ -10,6 +10,7 @@ use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Duty, Tier, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
+use setup::{Request, prepare, setup};
 use std::path::Path;
 
 struct Host<'a> {

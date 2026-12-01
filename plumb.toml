@@ -17,10 +17,6 @@ note = "Git attribute policy."
 name = ["Cargo.toml", "Cargo.lock"]
 note = "Rust workspace anchors."
 
-[[layout.file]]
-name = ["SKILL.md"]
-note = "Hanlin agent skill promise."
-
 [identity]
 ns = "hanlin"
 

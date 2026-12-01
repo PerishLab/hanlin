@@ -1,6 +1,7 @@
 use crate::action::{Mount, Preset, Roster, Team, Work};
 use crate::parse::{Level, Signal};
 use clap::{ArgAction, Parser, Subcommand};
+use plumb::skill::command::Deed;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -149,6 +150,10 @@ pub enum Command {
             help = "Skip automatic Codex origin recording"
         )]
         skip: bool,
+    },
+    Skill {
+        #[command(subcommand)]
+        action: Deed,
     },
 }
 
