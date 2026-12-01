@@ -20,7 +20,7 @@ for raw in sys.stdin:
         seat = (re.search(r"assigned to seat `([^`]+)`", t) or [0, "unknown"])[1]
         jm = re.search(r"`([^`]+obligation judge[^`]+)`", t)
         if jm:
-            vc += 1; dump(f"verify-{vc}.json", {"proc": os.getcwd(), "rpccwd": rpccwd, "model": modelid, "prompt": t})
+            vc += 1; dump(f"verify-{os.getpid()}-{vc}.json", {"proc": os.getcwd(), "rpccwd": rpccwd, "model": modelid, "prompt": t})
             cmd = re.sub(r" --repair \S+", "", jm.group(1).replace("<true|false>", "true").replace("<findings>", "ok"))
             subprocess.run(cmd, shell=True, check=True); send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
         cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
@@ -147,13 +147,12 @@ impl Env {
             .expect("json")
     }
 
-    fn hascwd(&self, count: usize, dir: &Path) -> bool {
+    #[rustfmt::skip]
+    fn hascwd(&self, dir: &Path) -> bool {
         let needle = format!("- Target cwd: {}", dir.display());
-        (1..=count).any(|i| {
-            self.record(&format!("verify-{i}.json"))["prompt"]
-                .as_str()
-                .expect("p")
-                .contains(&needle)
+        fs::read_dir(self.path("rec")).expect("rec").flatten().any(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("verify-") && self.record(&n)["prompt"].as_str().is_some_and(|p| p.contains(&needle))
         })
     }
 
@@ -276,7 +275,7 @@ fn rebindverify() {
     until(|| env.revlen(2));
     env.settle();
     for d in [&env.worka, &env.workb, &workc] {
-        assert!(env.hascwd(3, d));
+        assert!(env.hascwd(d));
     }
 }
 
@@ -295,5 +294,5 @@ fn fallbackcwd() {
     env.release("legacy", b1);
     env.start("legacy", &env.workb, "--template|alpha|--verify");
     env.settle();
-    assert!(env.hascwd(1, &env.workb));
+    assert!(env.hascwd(&env.workb));
 }

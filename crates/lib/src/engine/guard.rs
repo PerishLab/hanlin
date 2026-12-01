@@ -1,7 +1,9 @@
-use super::distinct::verifier;
+use super::distinct::{reservedseat, verifier, verifierslot};
 use super::{Pin, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Duty, Formation, Lifecycle, Obligation, Snapshot, State, Vendor};
+use crate::model::{
+    Candidate, Duty, Formation, Lifecycle, Obligation, Seat, Snapshot, State, Vendor,
+};
 use crate::store::Store;
 
 impl Store {
@@ -145,10 +147,10 @@ impl Store {
         let Some(form) = self.ledger.formations.get(formation) else {
             return avoid;
         };
-        let isver = seat == "verifier" || form.seats.get(seat).is_some_and(verifier);
+        let isver = reservedseat(seat) || form.seats.get(seat).is_some_and(verifier);
         if isver {
             if strict || avoid.is_empty() {
-                self.collectauthors(formation, &mut avoid);
+                self.collectauthors(formation, seat, &mut avoid);
                 self.collectseats(form, seat, false, &mut avoid);
             }
         } else if strict {
@@ -166,13 +168,21 @@ impl Store {
             .map(|b| b.snapshot.vendor)
     }
 
-    pub(super) fn collectauthors(&self, formation: &str, avoid: &mut Vec<Vendor>) {
+    pub(super) fn collectauthors(&self, formation: &str, vseat: &str, avoid: &mut Vec<Vendor>) {
+        let Some(form) = self.ledger.formations.get(formation) else {
+            return;
+        };
         for ob in self.ledger.obligations.values() {
             if ob.formation != formation || ob.state != State::Submitted {
                 continue;
             }
-            if matches!(ob.duty, Duty::Implement | Duty::Repair)
-                && let Some(bid) = ob.author
+            if !matches!(ob.duty, Duty::Implement | Duty::Repair) {
+                continue;
+            }
+            if verifierslot(form, &ob.seat) != Some(vseat) {
+                continue;
+            }
+            if let Some(bid) = ob.author
                 && let Some(v) = self.vendor(formation, bid)
             {
                 pushunique(avoid, v);
@@ -187,20 +197,20 @@ impl Store {
         veronly: bool,
         avoid: &mut Vec<Vendor>,
     ) {
+        if veronly {
+            if let Some(vseat) = verifierslot(form, seat) {
+                pushactive(form.seats.get(vseat), avoid);
+            }
+            return;
+        }
         for (name, slot) in &form.seats {
-            let isver = verifier(slot);
-            if name == seat || veronly != isver {
+            if name == seat || verifier(slot) {
                 continue;
             }
-            if let Some(cur) = slot.current
-                && let Some(v) = slot
-                    .history
-                    .iter()
-                    .find(|b| b.id == cur && b.lifecycle == Lifecycle::Active)
-                    .map(|b| b.snapshot.vendor)
-            {
-                pushunique(avoid, v);
+            if verifierslot(form, name) != Some(seat) {
+                continue;
             }
+            pushactive(Some(slot), avoid);
         }
     }
 }
@@ -222,6 +232,21 @@ fn samepin(snap: &Snapshot, pin: &Pin) -> bool {
 fn pushunique(list: &mut Vec<Vendor>, vendor: Vendor) {
     if !list.contains(&vendor) {
         list.push(vendor);
+    }
+}
+
+fn pushactive(slot: Option<&Seat>, avoid: &mut Vec<Vendor>) {
+    let Some(slot) = slot else {
+        return;
+    };
+    if let Some(cur) = slot.current
+        && let Some(v) = slot
+            .history
+            .iter()
+            .find(|b| b.id == cur && b.lifecycle == Lifecycle::Active)
+            .map(|b| b.snapshot.vendor)
+    {
+        pushunique(avoid, v);
     }
 }
 

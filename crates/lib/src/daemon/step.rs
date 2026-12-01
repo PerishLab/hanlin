@@ -1,5 +1,6 @@
 use crate::adaptor::{Event, classify};
 use crate::board::Task;
+use crate::engine::verifierslot;
 use crate::error::{Fault, Outcome};
 use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
 use crate::store::Store;
@@ -17,32 +18,30 @@ pub struct Frame {
 }
 
 pub fn promote(store: &mut Store, formation: &str) -> Outcome<()> {
-    let verifier = store
-        .ledger
-        .formations
-        .get(formation)
-        .is_some_and(|f| f.seats.contains_key("verifier"));
-    if !verifier {
+    lift(store, formation).map_err(|(_, err)| err)
+}
+
+pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
+    let Some(form) = store.ledger.formations.get(formation) else {
         return Ok(());
-    }
-    let waiting =
-        store.ledger.obligations.values().any(|o| {
-            o.formation == formation && o.duty != Duty::Verify && o.state == State::Pending
-        });
-    if waiting {
-        return Ok(());
-    }
-    let ready: Vec<Obligation> = store
+    };
+    let ready: Vec<(String, Obligation)> = store
         .ledger
         .obligations
         .values()
         .filter(|o| promotable(o, formation, store))
-        .cloned()
+        .filter_map(|sub| {
+            let vseat = verifierslot(form, &sub.seat)?;
+            if delayed(store, formation, vseat) {
+                return None;
+            }
+            Some((vseat.to_owned(), sub.clone()))
+        })
         .collect();
-    for sub in ready {
-        store.assign(Task {
+    for (vseat, sub) in ready {
+        let err = store.assign(Task {
             formation: formation.to_owned(),
-            seat: "verifier".to_owned(),
+            seat: vseat.clone(),
             duty: Duty::Verify,
             summary: format!(
                 "Independently verify obligation #{} ({})",
@@ -51,9 +50,43 @@ pub fn promote(store: &mut Store, formation: &str) -> Outcome<()> {
             post: sub.post,
             artifact: sub.artifact,
             against: Some(sub.id),
-        })?;
+        });
+        if let Err(err) = err {
+            return Err((vseat, err));
+        }
     }
     Ok(())
+}
+
+pub(super) fn readyvseats(store: &Store, formation: &str) -> Vec<String> {
+    let Some(form) = store.ledger.formations.get(formation) else {
+        return Vec::new();
+    };
+    store
+        .ledger
+        .obligations
+        .values()
+        .filter(|o| promotable(o, formation, store))
+        .filter_map(|sub| {
+            let vseat = verifierslot(form, &sub.seat)?;
+            if delayed(store, formation, vseat) {
+                return None;
+            }
+            Some(vseat.to_owned())
+        })
+        .collect()
+}
+
+fn delayed(store: &Store, formation: &str, vseat: &str) -> bool {
+    let Some(form) = store.ledger.formations.get(formation) else {
+        return false;
+    };
+    store.ledger.obligations.values().any(|o| {
+        if o.formation != formation || o.duty == Duty::Verify {
+            return false;
+        }
+        o.state == State::Pending && verifierslot(form, &o.seat) == Some(vseat)
+    })
 }
 
 fn promotable(ob: &Obligation, formation: &str, store: &Store) -> bool {

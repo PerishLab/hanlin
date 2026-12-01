@@ -19,10 +19,26 @@ hanlin commission --formation ID --goal "goal" --cwd PATH --template craft --ver
 hanlin status --formation ID --json
 ```
 
-Omitting `--tier` reuses the seat's tier or selects standard. Use `--seat`
-for parallel work in the same formation. Verification requires a different
-worker. Use `--distinct` for cross-vendor review. In agy, commission directly
-or let child scripts
+Omitting `--tier` reuses the seat's tier or selects standard. Verification
+requires a different worker; `--distinct` enforces cross-vendor review. For
+disjoint parallel slices in one wave, commission the same `--formation WAVE`
+with distinct named `--seat`s and isolated `--cwd`s in one turn (`verifier`
+and `verifier-*` are reserved verifier seat names). With `--verify`, default
+`author` pairs with `verifier`, while a named `<seat>` pairs with
+`verifier-<seat>` in that seat's `--cwd`, promoting each submission immediately
+when that verifier seat has no pending same-seat obligation—without waiting
+on sibling seats. `--distinct` filters only against the reviewed author's
+vendor rather than across sibling seats (another healthy vendor must still be
+available in that tier's pool). One `settled` wakeup fires only after the
+whole wave settles (`@coordinator` mentions and failures still wake
+immediately).
+
+```sh
+hanlin commission --formation wave-1 --seat api --goal "wave" --cwd /tmp/w-api --template craft --verify --distinct --summary "api slice" --json
+hanlin commission --formation wave-1 --seat ui  --goal "wave" --cwd /tmp/w-ui  --template craft --verify --distinct --summary "ui slice"  --json
+```
+
+In agy, commission directly or let child scripts
 inherit ANTIGRAVITY_CONVERSATION_ID. Omit `--caller` and end the turn after
 dispatch for native wakeup. Use `--caller agy:<target-id>` for another
 conversation. In Codex, omit `--caller` when the coordinator thread is loaded
