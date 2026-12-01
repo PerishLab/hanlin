@@ -6,6 +6,7 @@ mod mount;
 mod parse;
 mod post;
 mod process;
+mod setup;
 
 use clap::Parser;
 use command::Cli;

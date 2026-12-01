@@ -1,3 +1,5 @@
+mod parallel;
+mod tiers;
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -9,7 +11,7 @@ use tempfile::{TempDir, tempdir};
 const AGY: &str = r#"import json, os, re, subprocess, sys, time
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 def touch(n): open(n + ".t", "w").write("ok"); os.replace(n + ".t", n)
-seat = "unknown"
+seat, beta_round = "unknown", 0
 for raw in sys.stdin:
     m = json.loads(raw); rid, meth = m.get("id"), m.get("method")
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
@@ -20,17 +22,29 @@ for raw in sys.stdin:
         t = m["params"]["prompt"][0]["text"]
         sm = re.search(r"assigned to seat `([^`]+)`", t)
         if sm: seat = sm.group(1)
-        dm = re.search(r"- Duty: (\w+)", t); duty = dm.group(1) if dm else "Implement"
-        cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
-        if seat == "alpha":
-            while not os.path.exists("gate.alpha"): time.sleep(0.02)
-            subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:alpha-v1"), shell=True, check=True); touch("alpha.submitted")
-        elif seat == "beta" and duty == "Implement":
-            touch("beta.started")
-            while not os.path.exists("gate.beta"): time.sleep(0.02)
-            subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:beta-v1"), shell=True, check=True); touch("beta.submitted")
-        elif seat == "beta" and duty == "Repair":
-            subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:beta-v2"), shell=True, check=True); touch("beta.repaired")
+        jm = re.search(r"`([^`]+obligation judge[^`]+)`", t)
+        if jm:
+            b = jm.group(1)
+            if "--repair beta" in b:
+                beta_round += 1
+                cmd = b.replace("<true|false>", "false").replace("<findings>", "beta-needs-v2") if beta_round == 1 else b.replace("<true|false>", "true").replace("<findings>", "beta-ok").replace(" --repair beta", "")
+            else:
+                cmd = re.sub(r" --repair \S+", "", b.replace("<true|false>", "true").replace("<findings>", "ok"))
+            subprocess.run(cmd, shell=True, check=True)
+        else:
+            dm = re.search(r"- Duty: (\w+)", t); duty = dm.group(1) if dm else "Implement"
+            cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
+            if seat == "alpha":
+                while not os.path.exists("gate.alpha"): time.sleep(0.02)
+                subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:alpha-v1"), shell=True, check=True); touch("alpha.submitted")
+            elif seat == "beta" and duty == "Implement":
+                touch("beta.started")
+                while not os.path.exists("gate.beta"): time.sleep(0.02)
+                subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:beta-v1"), shell=True, check=True); touch("beta.submitted")
+            elif seat == "beta" and duty == "Repair":
+                subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:beta-v2"), shell=True, check=True); touch("beta.repaired")
+            else:
+                subprocess.run(cm.group(1).replace("<concise-result-or-path>", f"artifact:{seat}").replace("<concise-answer>", "ans"), shell=True, check=True)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
@@ -52,11 +66,11 @@ for raw in sys.stdin:
         jm = re.search(r"`([^`]+obligation judge[^`]+)`", t)
         if jm:
             b = jm.group(1)
-            if "--repair alpha" in b or "--repair author" in b:
-                cmd = re.sub(r" --repair \S+", "", b.replace("<true|false>", "true").replace("<findings>", "ok"))
-            else:
-                assert "--repair beta" in b, b; beta_round += 1
+            if "--repair beta" in b:
+                beta_round += 1
                 cmd = b.replace("<true|false>", "false").replace("<findings>", "beta-needs-v2") if beta_round == 1 else b.replace("<true|false>", "true").replace("<findings>", "beta-ok").replace(" --repair beta", "")
+            else:
+                cmd = re.sub(r" --repair \S+", "", b.replace("<true|false>", "true").replace("<findings>", "ok"))
             subprocess.run(cmd, shell=True, check=True)
         else:
             sm = re.search(r"assigned to seat `([^`]+)`", t); seat = sm.group(1) if sm else "unknown"
@@ -71,6 +85,8 @@ for raw in sys.stdin:
                 subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:beta-v1"), shell=True, check=True); touch("beta.submitted")
             elif seat == "beta" and duty == "Repair":
                 subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:beta-v2"), shell=True, check=True); touch("beta.repaired")
+            else:
+                subprocess.run(cm.group(1).replace("<concise-result-or-path>", f"artifact:{seat}").replace("<concise-answer>", "ans"), shell=True, check=True)
         send({"jsonrpc": "2.0", "method": "turn/completed", "params": {"threadId": "codex-wave-1", "turn": {"id": tid, "status": "completed"}}})
 "#;
 
@@ -93,12 +109,21 @@ for raw in sys.stdin:
     elif meth == "session/prompt":
         open("grok.prompts", "a").write("p\n")
         t = m["params"]["prompt"][0]["text"]
-        cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
-        subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:grok-v1").replace("<concise-answer>", "ans"), shell=True, check=True)
+        jm = re.search(r"`([^`]+obligation judge[^`]+)`", t)
+        if jm:
+            cmd = re.sub(r" --repair \S+", "", jm.group(1).replace("<true|false>", "true").replace("<findings>", "ok"))
+            subprocess.run(cmd, shell=True, check=True)
+        else:
+            cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
+            subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:grok-v1").replace("<concise-answer>", "ans"), shell=True, check=True)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
-struct Env(TempDir, PathBuf, PathBuf);
+struct Env {
+    dir: TempDir,
+    home: PathBuf,
+    work: PathBuf,
+}
 
 impl Env {
     fn new() -> Self {
@@ -109,21 +134,24 @@ impl Env {
         for (n, s) in [("agy.py", AGY), ("codex.py", CODEX), ("grok.py", GROK)] {
             fs::write(p.join(n), s).expect(n);
         }
-        Self(dir, home, work)
+        Self { dir, home, work }
+    }
+
+    fn cmd(&self, line: &str) -> Command {
+        let line = line.replace("CWD", self.work.to_str().expect("utf8"));
+        let args: Vec<&str> = line.split('|').collect();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        cmd.env_remove("HANLIN_DEPTH")
+            .env("HANLIN_MOCK_AGY", self.dir.path().join("agy.py"))
+            .env("HANLIN_MOCK_CODEX", self.dir.path().join("codex.py"))
+            .env("HANLIN_MOCK_GROK", self.dir.path().join("grok.py"))
+            .args(["--home", self.home.to_str().expect("utf8"), "--json"])
+            .args(&args);
+        cmd
     }
 
     fn raw(&self, line: &str) -> Output {
-        let line = line.replace("CWD", self.2.to_str().expect("utf8"));
-        let args: Vec<&str> = line.split('|').collect();
-        Command::new(env!("CARGO_BIN_EXE_hanlin"))
-            .env_remove("HANLIN_DEPTH")
-            .env("HANLIN_MOCK_AGY", self.0.path().join("agy.py"))
-            .env("HANLIN_MOCK_CODEX", self.0.path().join("codex.py"))
-            .env("HANLIN_MOCK_GROK", self.0.path().join("grok.py"))
-            .args(["--home", self.1.to_str().expect("utf8"), "--json"])
-            .args(&args)
-            .output()
-            .expect("run hanlin")
+        self.cmd(line).output().expect("run hanlin")
     }
 
     fn run(&self, line: &str) -> Value {
@@ -174,6 +202,26 @@ fn lines(path: &PathBuf) -> usize {
         .unwrap_or(0)
 }
 
+fn midready(waiting: &[Value], reviews: &[Value]) -> bool {
+    if !waiting.iter().any(|o| o["seat"] == "beta") {
+        return false;
+    }
+    if waiting.iter().any(|o| o["duty"] == "verify") {
+        return false;
+    }
+    approved(reviews)
+}
+
+fn approved(reviews: &[Value]) -> bool {
+    let done = reviews
+        .iter()
+        .any(|o| o["seat"] == "alpha" && o["state"] == "approved");
+    let verified = reviews
+        .iter()
+        .any(|o| o["duty"] == "verify" && o["state"] == "approved");
+    done && verified
+}
+
 #[test]
 fn wave() {
     let env = Env::new();
@@ -182,19 +230,16 @@ fn wave() {
     );
     assert!(env.comm("f-wave", "alpha", "task a").status.success());
     assert!(env.comm("f-wave", "beta", "task b").status.success());
-    fs::write(env.2.join("gate.alpha"), "go").expect("gate alpha");
-    until(|| env.2.join("alpha.submitted").exists() && env.2.join("beta.started").exists());
-    thread::sleep(Duration::from_millis(200));
+    fs::write(env.work.join("gate.alpha"), "go").expect("gate alpha");
+    until(|| env.work.join("alpha.submitted").exists() && env.work.join("beta.started").exists());
+    until(|| {
+        let mid = env.status("f-wave");
+        let waiting = mid["waiting"].as_array().expect("waiting");
+        let reviews = mid["reviews"].as_array().expect("reviews");
+        midready(waiting, reviews)
+    });
 
-    let mid = env.status("f-wave");
-    let waiting = mid["waiting"].as_array().expect("waiting");
-    let reviews = mid["reviews"].as_array().expect("reviews");
-    assert_eq!((waiting.len(), reviews.len()), (1, 1));
-    assert_eq!(waiting[0]["seat"], "beta");
-    assert_eq!(reviews[0]["seat"], "alpha");
-    assert!(!waiting.iter().any(|o| o["duty"] == "verify"));
-
-    fs::write(env.2.join("gate.beta"), "go").expect("gate beta");
+    fs::write(env.work.join("gate.beta"), "go").expect("gate beta");
     let done = env.wait("f-wave");
     assert!(done["waiting"].as_array().expect("waiting").is_empty());
     assert!(done["unknowns"].as_array().expect("unknowns").is_empty());
@@ -203,7 +248,7 @@ fn wave() {
     assert_eq!(all.iter().filter(|o| o["state"] == "approved").count(), 4);
     assert_eq!(all.iter().filter(|o| o["state"] == "rejected").count(), 2);
 
-    let log = env.2.join("prompts.log");
+    let log = env.work.join("prompts.log");
     let before = lines(&log);
     env.run("post|--formation|f-wave|--author|coordinator|--key|w1|--body|b1");
     let p2 = env.run("post|--formation|f-wave|--author|coordinator|--key|w2|--body|b2");
@@ -219,82 +264,4 @@ fn wave() {
     env.run("formation|close|--id|f-wave");
     let closed = env.comm("f-wave", "gamma", "late task");
     assert!(!closed.status.success() && stderr(&closed).contains("policy:"));
-}
-
-#[test]
-fn tiersgrok() {
-    let env = Env::new();
-    env.run("template|set|--name|systems|--tier|light|--supply|agy:gemini-fast@low");
-    env.run("template|set|--name|systems|--tier|standard|--supply|codex:gpt-6.2-sol@medium");
-    env.deny(
-        "template|set|--name|systems|--supply|grok:m@bogus",
-        "input:",
-    );
-    env.deny("commission|--formation|f-miss|--goal|g|--cwd|CWD|--template|systems|--tier|heavy|--summary|t", "policy:");
-
-    let tpl = env.run("template|set|--name|systems|--tier|heavy|--charter|tier rule|--supply|grok:grok-5@high|--supply|codex:gpt-6.2-sol@xhigh|--supply|agy:gemini-4-hydrogen@high");
-    assert_eq!(tpl["tiers"]["light"].as_array().expect("l").len(), 1);
-    assert_eq!(tpl["tiers"]["standard"].as_array().expect("s").len(), 1);
-    assert_eq!(tpl["tiers"]["heavy"].as_array().expect("h").len(), 3);
-
-    env.run("template|set|--name|systems|--charter| base rule ");
-    env.run("commission|--formation|f-tier|--goal|ship|--cwd|CWD|--template|systems|--tier|heavy|--verify|--distinct|--summary|deliver|--idle|6");
-    let done = env.wait("f-tier");
-    assert!(done["unknowns"].as_array().expect("u").is_empty());
-    let seats = done["seats"].as_array().expect("seats");
-    let au = &seats.iter().find(|s| s["seat"] == "author").expect("au")["active"]["snapshot"];
-    let ve = &seats.iter().find(|s| s["seat"] == "verifier").expect("ve")["active"]["snapshot"];
-    for file in ["grok.primer", "codex.primer"] {
-        let primer = fs::read_to_string(env.2.join(file)).expect(file);
-        assert!(primer.ends_with("Standing seat charter:\nbase rule\n\ntier rule"));
-    }
-    assert_eq!(au["vendor"], "grok");
-    assert_eq!(au["tier"], "heavy");
-    assert_eq!(au["effort"], "high");
-    assert_eq!(au["entry"], "grok-acp");
-    assert_eq!(au["confirmed"], "grok-5");
-    assert_eq!(ve["vendor"], "codex");
-    assert_eq!(ve["tier"], "heavy");
-    assert_eq!(ve["effort"], "xhigh");
-    assert_eq!(
-        fs::read_to_string(env.2.join("grok.eff")).expect("ge"),
-        "high"
-    );
-    assert_eq!(
-        fs::read_to_string(env.2.join("codex.eff")).expect("ce"),
-        "xhigh"
-    );
-    env.deny("commission|--formation|f-tier|--goal|ship|--cwd|CWD|--template|systems|--tier|light|--summary|clash", "conflict:");
-
-    let h = env.run("template|health|--name|systems|--vendor|codex|--healthy|false");
-    assert_eq!(h["tiers"]["standard"][0]["healthy"], false);
-    assert_eq!(h["tiers"]["heavy"][1]["healthy"], false);
-
-    env.run("template|set|--name|heavyonly|--tier|heavy|--supply|grok:grok-5@high|--supply|agy:gemini-4-hydrogen@high");
-    env.run("commission|--formation|f-h|--goal|h|--cwd|CWD|--template|heavyonly|--tier|heavy|--summary|build|--idle|0");
-    let h1 = env.wait("f-h");
-    assert_eq!(h1["seats"][0]["active"]["snapshot"]["confirmed"], "grok-5");
-    until(|| {
-        env.run("serve|--formation|f-h|--cwd|CWD|--template|heavyonly|--tier|heavy|--idle|0")
-            == true
-    });
-
-    fs::write(env.2.join("empty.model"), "1").expect("empty");
-    env.run("post|--formation|f-h|--author|coordinator|--key|r1|--body|q|--mention|author|--reply|--template|heavyonly|--idle|0");
-    let h2 = env.wait("f-h");
-    assert!(h2["seats"][0]["active"]["snapshot"]["confirmed"].is_null());
-    until(|| {
-        env.run("serve|--formation|f-h|--cwd|CWD|--template|heavyonly|--tier|heavy|--idle|0")
-            == true
-    });
-    env.deny("post|--formation|f-h|--author|coordinator|--key|r2|--body|q|--mention|author|--reply|--tier|light", "policy:");
-
-    env.run("template|health|--name|heavyonly|--vendor|grok|--healthy|false");
-    env.run("obligation|assign|--formation|f-h|--seat|author|--duty|implement|--summary|late");
-    let before = lines(&env.2.join("grok.prompts"));
-    env.deny(
-        "serve|--formation|f-h|--cwd|CWD|--template|heavyonly|--tier|heavy|--idle|1",
-        "policy:",
-    );
-    assert_eq!(lines(&env.2.join("grok.prompts")), before);
 }

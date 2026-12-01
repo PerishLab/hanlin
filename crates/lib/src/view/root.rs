@@ -1,6 +1,7 @@
 use super::mount::{Response, Row, Scope};
 use super::text::{Frame, Text, paginate};
 use super::token::{Target, formkey, stableid};
+use crate::engine::verifierslot;
 use crate::error::Outcome;
 use crate::model::{Activity, Delivery, Duty, Formation, Obligation, Origin, State, Status, View};
 use crate::store::Store;
@@ -180,10 +181,11 @@ fn verifycount(form: &Formation, view: &View) -> usize {
         .iter()
         .filter(|ob| ob.duty == Duty::Verify)
         .count();
-    if !form.seats.contains_key("verifier") {
-        return pending;
-    }
-    let unpromoted = view.reviews.iter().filter(|ob| unlinked(ob, view)).count();
+    let unpromoted = view
+        .reviews
+        .iter()
+        .filter(|ob| unlinked(ob, view) && verifierslot(form, &ob.seat).is_some())
+        .count();
     pending + unpromoted
 }
 

@@ -10,15 +10,14 @@ use crate::model::{
     Activity, Binding, Delivery, Duty, Obligation, Observation, State, Tier, Vendor,
 };
 use crate::store::Store;
-pub use provision::preflight;
-use provision::provision;
+pub use provision::{preflight, provision};
 use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
-pub use step::fresh;
 use step::{Frame, failure, snapshot};
+pub use step::{fresh, lift, promote};
 
 pub struct Config {
     pub home: PathBuf,

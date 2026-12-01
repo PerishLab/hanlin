@@ -1,3 +1,5 @@
+mod repair;
+mod slot;
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;

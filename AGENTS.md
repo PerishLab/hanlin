@@ -53,7 +53,9 @@ dependency direction `cli -> lib`) providing:
   `codex` auto-binds a live app-server thread on the default control socket
   or an explicit loopback `ws://` / `unix://` endpoint and wakes through one
   `turn/start` or one exact-turn `turn/steer`. Both forward `@coordinator`
-  mentions and idempotent quiescent settlement or abnormal halt wakeups.
+  mentions and abnormal halt wakeups immediately, while `quiescent` settlement
+  fires once idempotently only after all author and verification obligations
+  across the formation settle.
   A Codex entry with no inbound socket (`stdio` app-server, `codex exec`,
   `--no-daemon`), a non-loopback or `wss` endpoint, or a thread that is only
   `notLoaded` on disk reports that callback is unavailable and does not
@@ -65,7 +67,10 @@ dependency direction `cli -> lib`) providing:
   origin-scoped mount provider (`hanlin [--home DIR] mount read` over
   stdin/stdout JSON v1 with opaque origin-bound pages/cursors, terminal-safe
   text and 32-row / 64 KiB response bounds), automatic
-  `Author -> Verifier -> Repair` promotion,
+  `Author -> Verifier -> Repair` promotion (pairing default `author` with
+  `verifier` and each named `<seat>` with `verifier-<seat>` in that seat's
+  `cwd`, `template` and `tier`, with manual `verifier` fallback, promoting each
+  submitted author obligation immediately without waiting on sibling seats),
   native upstream caller wakeups, and zero-token blocking
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
   that wakes immediately on full settlement or any
@@ -85,9 +90,15 @@ Wharf packages the Linux x86_64 GNU executable for the release authority in
   or unknown delivery from being resent). An optional `Origin`
   identifies the session that commissioned the formation by runtime, instance
   namespace and native session ID, independently of its callback target.
-- **Seat**: A named responsibility slot within a `Formation` (such as author or
-  verifier) that may exist vacant before a worker binds, hold one active
-  binding, or await reassignment while preserving pending obligations.
+- **Seat**: A named responsibility slot within a `Formation` (default
+  `author` paired with `verifier`, or named parallel `<seat>` paired with
+  reserved `verifier-<seat>`; `verifier` and `verifier-*` are reserved verifier
+  seat names) that may exist vacant before a worker binds, hold one active
+  binding, or await reassignment while preserving pending obligations. Under
+  `--verify`, `verifier-<seat>` inherits the reviewed target's `cwd`,
+  `template` and `tier`, automatically rebinding to align process `cwd` if the
+  target configuration changes while the verifier seat is idle; a manually
+  bound single `verifier` remains supported as a fallback.
 - **Binding**: One monotonic lease associating a registered worker instance and
   ephemeral role with a `Seat`. Voluntary release, observed disconnect and
   authority revocation are distinct events; superseded bindings cannot speak
@@ -98,9 +109,12 @@ Wharf packages the Linux x86_64 GNU executable for the release authority in
   permission `Policy` (`autonomous` default or `inherit`) calibrated for bounded
   whole-problem work. Routine dispatch names a template domain and optional
   `--tier` (defaulting to the seat's saved tier or `standard`) while Hanlin
-  selects a healthy candidate (`--verify` binds an independent seat and prefers
-  a distinct vendor when available, while `--distinct` enforces strict
-  cross-vendor supply) and snapshots the requested tier, model, effort,
+  selects a healthy candidate (`--verify` binds an independent seat—`verifier`
+  for `author`, or `verifier-<seat>` for a named `<seat>` inheriting target
+  `cwd`, `template` and `tier`—and prefers a distinct vendor when available,
+  while `--distinct` enforces strict cross-vendor supply scoped to the
+  author vendor(s) reviewed by that verifier seat) and snapshots the requested
+  tier, model, effort,
   entrypoint and honestly observed backend-confirmed identity (`null` when the
   backend omits it). Set standing guidance with `template set --charter`.
   An explicit `--tier` sets or clears that tier’s guidance. A binding snapshots
@@ -142,10 +156,20 @@ Wharf packages the Linux x86_64 GNU executable for the release authority in
   completion claim checks the active `Binding` identity so delayed requests
   from a replaced worker are refused rather than mutating live seat state.
   Independent verification binds to the specific artifact and its authoring
-  worker and binding, refusing self-review across role switches. Strict
-  dispatch requires a healthy verifier vendor distinct from active authors
-  and authors whose submissions await review. A provisioning failure records
-  a stale binding and wakes the coordinator with a failed observation.
+  worker and binding, refusing self-review across role switches. Default
+  `author` pairs with `verifier`, while a named `<seat>` under `--verify`
+  pairs with `verifier-<seat>` (inheriting target `cwd`, `template` and `tier`,
+  auto-rebinding when idle if target configuration changes, with manual single
+  `verifier` fallback). Each submitted author obligation promotes immediately
+  to `Verify` whenever its paired verifier seat has no same-seat pending
+  obligation blocking it, without waiting on parallel sibling author seats.
+  Strict `--distinct` dispatch compares per verifier seat—requiring a healthy
+  verifier vendor distinct from the author vendor(s) reviewed by that verifier
+  seat rather than the union across independent sibling seats. Formation
+  `quiescent` settlement fires a single idempotent callback only after all
+  author and verification obligations in the wave settle. A provisioning
+  failure records a stale binding and wakes the coordinator with a failed
+  observation.
 - **Board sequence, reader cursor, obligation and wakeup stay distinct**:
   Publishing a `Post` advances the formation's latest board sequence (exposed
   consistently as `#<sequence>` via `post.reference`) without advancing other

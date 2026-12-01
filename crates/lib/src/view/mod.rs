@@ -7,6 +7,7 @@ mod root;
 mod text;
 mod token;
 
+use crate::engine::verifierslot;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Activity, Delivery, Duty, Formation, Obligation, Observation, Origin, Slot, State, View,
@@ -102,15 +103,11 @@ impl Store {
             .filter(|o| o.formation == formation && o.state != State::Pending)
             .cloned()
             .collect();
-        let awaiting = if form.seats.contains_key("verifier") {
-            Vec::new()
-        } else {
-            reviews
-                .iter()
-                .filter(|o| submittedwork(o))
-                .map(|o| o.id)
-                .collect()
-        };
+        let awaiting = reviews
+            .iter()
+            .filter(|o| submittedwork(o) && verifierslot(form, &o.seat).is_none())
+            .map(|o| o.id)
+            .collect();
         let closable = waiting.is_empty() && !reviews.iter().any(submittedwork);
         let unknowns = self
             .ledger
@@ -184,10 +181,21 @@ pub fn settled(view: &View) -> bool {
     }) {
         return false;
     }
-    let verifier = view.seats.iter().any(|s| s.seat == "verifier");
-    !view.reviews.iter().any(|o| {
-        verifier && o.state == State::Submitted && matches!(o.duty, Duty::Implement | Duty::Repair)
-    })
+    !view
+        .reviews
+        .iter()
+        .any(|o| submittedwork(o) && paired(view, o))
+}
+
+fn paired(view: &View, ob: &Obligation) -> bool {
+    view.seats.iter().any(|s| matchver(s, &ob.seat))
+}
+
+fn matchver(slot: &Slot, author: &str) -> bool {
+    if slot.role != "verifier" {
+        return false;
+    }
+    slot.seat == "verifier" || slot.seat == format!("verifier-{author}")
 }
 
 pub fn wait(home: &Path, formation: &str, since: u64, timeout: u64) -> Outcome<View> {

@@ -2,6 +2,8 @@ pub(crate) mod distinct;
 mod guard;
 mod seat;
 
+pub use distinct::{reservedseat, verifier, verifierseat, verifierslot};
+
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier, Vendor,
