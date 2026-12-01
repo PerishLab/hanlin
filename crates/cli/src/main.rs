@@ -6,10 +6,10 @@ mod mount;
 mod parse;
 mod post;
 mod process;
-mod setup;
+mod skill;
 
 use clap::Parser;
-use command::Cli;
+use command::{Cli, Command};
 use dispatch::execute;
 use std::process::exit;
 
@@ -19,6 +19,14 @@ fn main() {
         exit(1);
     }
     let cli = Cli::parse();
+    if let Cli {
+        home,
+        command: Some(Command::Skill { action }),
+        ..
+    } = cli
+    {
+        exit(skill::run(home, action));
+    }
     match execute(cli) {
         Ok(output) => println!("{output}"),
         Err(fault) => {

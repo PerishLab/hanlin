@@ -77,7 +77,9 @@ dependency direction `cli -> lib`) providing:
   `unknown`/`failed`/`limited`/`auth` observation.
 
 Wharf packages the Linux x86_64 GNU executable for the release authority in
-`plumb.toml`. The release also declares the Hanlin skill for Depot.
+`plumb.toml`. The `hanlin` CLI provides `hanlin skill` to manage hosted agent
+seats; `hanlin skill --help` owns those commands. Product Skill is delivered
+through Wharf Depot as the sole authority for each release generation.
 
 ## Core objects
 

@@ -2,6 +2,8 @@ use super::{Env, until};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 const ACP: &str = r#"import json, os, re, subprocess, sys, time
 rec, rpccwd = os.environ.get("HANLIN_TEST_REC"), None
@@ -241,6 +243,12 @@ fn quiesceonce() {
         .output()
         .expect("wait");
     assert!(done.status.success(), "{}", super::stderr(&done));
+    until(|| {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("settled")
+    });
+    thread::sleep(Duration::from_millis(120));
     let body = fs::read_to_string(&log).expect("log");
     let settled = body.lines().filter(|l| l.contains("settled")).count();
     assert_eq!(settled, 1);
