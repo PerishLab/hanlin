@@ -231,20 +231,24 @@ impl Context {
                 formation,
                 seat,
                 duty,
+                window,
                 summary,
                 post,
                 artifact,
                 against,
             } => self.mutate(|s| {
-                s.assign(Task {
-                    formation,
-                    seat,
-                    duty: kind(duty),
-                    summary,
-                    post,
-                    artifact,
-                    against,
-                })
+                s.assignwith(
+                    Task {
+                        formation,
+                        seat,
+                        duty: kind(duty),
+                        summary,
+                        post,
+                        artifact,
+                        against,
+                    },
+                    window,
+                )
             }),
             Work::Submit {
                 obligation,

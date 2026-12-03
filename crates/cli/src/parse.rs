@@ -50,6 +50,15 @@ pub enum Level {
     Heavy,
 }
 
+pub fn windowhelp() -> String {
+    use hanlin::model::Window;
+    format!(
+        "Remind the caller once from the obligation's first started observation (short {} min, medium {} min)",
+        Window::Short.minutes(),
+        Window::Medium.minutes()
+    )
+}
+
 pub fn render<T: Serialize>(value: &T, pretty: bool) -> Outcome<String> {
     if pretty {
         serde_json::to_string_pretty(value).map_err(|e| Fault::new(Class::State, e.to_string()))

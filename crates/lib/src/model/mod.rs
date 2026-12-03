@@ -1,6 +1,9 @@
 mod origin;
 mod supply;
 mod view;
+mod window;
+
+pub use window::{Timing, Window};
 
 pub use origin::Origin;
 pub use view::{Inbox, Slot, View};
@@ -255,6 +258,8 @@ pub struct Obligation {
     pub author: Option<u64>,
     pub worker: Option<String>,
     pub verdict: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<Timing>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -10,12 +10,13 @@ mod token;
 use crate::engine::verifierslot;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Activity, Delivery, Duty, Formation, Obligation, Observation, Origin, Slot, State, View,
+    Activity, Delivery, Duty, Formation, Lifecycle, Obligation, Observation, Origin, Slot, State,
+    View,
 };
 use crate::store::Store;
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub struct Waiter<'a> {
     pub home: &'a Path,
@@ -35,15 +36,23 @@ impl Store {
             .collect()
     }
 
-    pub fn observe(&mut self, mut item: Observation) -> Outcome<Observation> {
-        let pending = item.obligation.is_some_and(|oid| {
-            self.ledger
-                .obligations
-                .get(&oid)
-                .is_some_and(|o| o.state == State::Pending)
+    pub fn observe(&mut self, item: Observation) -> Outcome<Observation> {
+        self.observeat(item, SystemTime::now())
+    }
+
+    pub fn observeat(
+        &mut self,
+        mut item: Observation,
+        observed: SystemTime,
+    ) -> Outcome<Observation> {
+        let pending = item.obligation.filter(|id| {
+            self.ledger.obligations.get(id).is_some_and(|ob| {
+                ob.formation == item.formation && ob.seat == item.seat && ob.state == State::Pending
+            })
         });
         let id = self.allocate();
         let slot = self.slot(&item.formation, &item.seat)?;
+        let current = slot.current == Some(item.binding);
         let Some(entry) = slot.history.iter_mut().find(|b| b.id == item.binding) else {
             return Err(Fault::new(Class::Missing, "unknown binding"));
         };
@@ -55,13 +64,19 @@ impl Store {
             Delivery::Unknown | Delivery::Failed => Activity::Unknown,
         };
         match item.delivery {
-            Delivery::Started | Delivery::Queued if pending => {
-                if let Some(oid) = item.obligation {
+            Delivery::Started | Delivery::Queued => {
+                if let Some(oid) = pending {
                     entry.inflight.insert(oid);
                 }
             }
             Delivery::Completed => entry.inflight.clear(),
             _ => {}
+        }
+        if current && entry.lifecycle == Lifecycle::Active && item.delivery == Delivery::Started {
+            let ob = pending.and_then(|id| self.ledger.obligations.get_mut(&id));
+            if let Some(timing) = ob.and_then(|ob| ob.timing.as_mut()) {
+                timing.started.get_or_insert(observed);
+            }
         }
         item.id = id;
         self.ledger.observations.push(item.clone());

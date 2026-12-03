@@ -120,7 +120,7 @@ impl Store {
             formation: item.form.clone(),
             author: item.seat.clone(),
             binding: req.binding,
-            key: self.keyfor(&item.form, req.obligation),
+            key: self.keyfor(&item.form, format!("ob-{}-escalated", req.obligation)),
             body,
             mentions: vec!["coordinator".to_owned()],
             reply: false,
@@ -132,28 +132,6 @@ impl Store {
             ));
         }
         Ok(())
-    }
-
-    fn keyfor(&self, formation: &str, id: u64) -> String {
-        let base = format!("ob-{id}-escalated");
-        if !self.haspost(formation, &base) {
-            return base;
-        }
-        let mut suffix = 2usize;
-        loop {
-            let key = format!("{base}-{suffix}");
-            if !self.haspost(formation, &key) {
-                return key;
-            }
-            suffix += 1;
-        }
-    }
-
-    fn haspost(&self, formation: &str, key: &str) -> bool {
-        self.ledger
-            .posts
-            .iter()
-            .any(|p| p.formation == formation && p.key == key)
     }
 
     fn repairs(&self, formation: &str, start: u64) -> usize {

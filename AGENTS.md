@@ -127,6 +127,15 @@ through Wharf Depot as the sole authority for each release generation.
   Charter updates can omit `--supply` for a configured tier.
   Commission accepts mutually exclusive `--vendor <agy|codex|claude|grok>`
   and `--pin <vendor:model[@effort]>` to save a seat preference in its tier.
+  For a delivery reminder, pass `--window short` (15 minutes) or
+  `--window medium` (45 minutes) on `commission` or `obligation assign`.
+  Each obligation starts its clock at its first `started` observation.
+  A verification or repair inherits the reviewed obligation's window and starts
+  a fresh clock. A separate commission without a window disables reminders for
+  that delegation. Author submission and verifier judgment end their respective
+  windows. When a window expires, `serve` records one board post mentioning
+  `@coordinator` with the seat, obligation, expected duration and elapsed time.
+  The existing caller callback delivers it while work continues.
   Paired verifiers choose their own supply. `seat bind` accepts the same flags
   to select a vendor or exact candidate for the binding.
 - **Post**: An idempotent, ordered board entry separating board sequence

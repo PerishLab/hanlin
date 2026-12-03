@@ -67,6 +67,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             verify,
             distinct,
             repairs,
+            window,
             idle,
             caller,
             origin,
@@ -85,6 +86,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 verify,
                 distinct,
                 repairs,
+                window,
                 idle,
                 caller,
                 origin,
@@ -135,15 +137,18 @@ impl Host<'_> {
             tier = prepare(s, &req, &cwd, source.as_ref())?;
             setup(s, &req, &cwd, source)?;
             s.attach(&req.formation, bound.caller.clone(), replace)?;
-            s.assign(Task {
-                formation: req.formation.clone(),
-                seat: req.seat.clone(),
-                duty: Duty::Implement,
-                summary: req.summary.clone(),
-                post: None,
-                artifact: None,
-                against: None,
-            })?;
+            s.assignwith(
+                Task {
+                    formation: req.formation.clone(),
+                    seat: req.seat.clone(),
+                    duty: Duty::Implement,
+                    summary: req.summary.clone(),
+                    post: None,
+                    artifact: None,
+                    against: None,
+                },
+                req.window,
+            )?;
             preflight(
                 s,
                 &Profile {

@@ -2,9 +2,10 @@ mod judge;
 mod read;
 mod reply;
 mod submit;
+mod window;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Lifecycle, Obligation, Post, State};
+use crate::model::{Duty, Lifecycle, Obligation, Post, State, Timing, Window};
 use crate::store::Store;
 
 pub use read::sequence;
@@ -93,6 +94,10 @@ impl Store {
     }
 
     pub fn assign(&mut self, task: Task) -> Outcome<Obligation> {
+        self.assignwith(task, None)
+    }
+
+    pub fn assignwith(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
         let form = self.checkopen(&task.formation)?;
         let seat = form
             .seats
@@ -111,6 +116,11 @@ impl Store {
                 let _ = self.origin(&task.formation, target)?;
             }
         }
+        let inherited = task
+            .against
+            .and_then(|id| self.ledger.obligations.get(&id))
+            .and_then(|ob| ob.timing)
+            .map(|timing| timing.window);
         let id = self.allocate();
         let item = Obligation {
             id,
@@ -125,6 +135,7 @@ impl Store {
             author: None,
             worker: None,
             verdict: None,
+            timing: window.or(inherited).map(Timing::new),
         };
         self.ledger.obligations.insert(id, item.clone());
         Ok(item)
@@ -157,6 +168,27 @@ impl Store {
                 item.inflight.remove(&oid);
             }
         }
+    }
+
+    fn keyfor(&self, formation: &str, base: String) -> String {
+        if !self.haspost(formation, &base) {
+            return base;
+        }
+        let mut suffix = 2usize;
+        loop {
+            let key = format!("{base}-{suffix}");
+            if !self.haspost(formation, &key) {
+                return key;
+            }
+            suffix += 1;
+        }
+    }
+
+    fn haspost(&self, formation: &str, key: &str) -> bool {
+        self.ledger
+            .posts
+            .iter()
+            .any(|p| p.formation == formation && p.key == key)
     }
 
     pub fn verify(&self, formation: &str, seat: &str, binding: u64) -> Outcome<String> {

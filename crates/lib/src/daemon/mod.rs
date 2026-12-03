@@ -15,7 +15,7 @@ use radicula_lock::Wait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use step::{Frame, failure, snapshot};
 pub use step::{fresh, lift, promote};
 
@@ -136,6 +136,7 @@ impl Runner {
     fn step(&mut self) -> Outcome<bool> {
         let (fault, snap) = Store::mutate(&self.cfg.home, |s| {
             let fault = provision(s, &self.cfg)?;
+            s.overdue(&self.cfg.formation, SystemTime::now())?;
             Ok((fault, snapshot(s, &self.cfg.formation)?))
         })?;
         if let Some(err) = fault {

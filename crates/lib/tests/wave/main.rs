@@ -3,6 +3,7 @@ mod prompt;
 mod repair;
 mod slot;
 mod supply;
+mod window;
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
