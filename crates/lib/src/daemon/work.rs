@@ -7,6 +7,7 @@ use crate::error::Outcome;
 use crate::model::{Binding, Delivery, Duty, Obligation, Observation, Post};
 use crate::store::Store;
 use std::collections::BTreeSet;
+use std::time::SystemTime;
 
 impl Runner {
     fn ctx<'a>(&'a self, seat: &'a str, binding: u64) -> Context<'a> {
@@ -173,11 +174,12 @@ impl Runner {
     }
 
     fn ackdispatch(&self, seat: &str, post: Option<u64>, item: Observation) -> Outcome<()> {
+        let observed = SystemTime::now();
         Store::mutate(&self.cfg.home, |s| {
             if let Some(seq) = post {
                 s.deliver(&self.cfg.formation, seat, seq)?;
             }
-            s.observe(item)
+            s.observeat(item, observed)
         })?;
         Ok(())
     }

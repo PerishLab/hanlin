@@ -1,5 +1,6 @@
 use crate::parse::{Access, Kind, Level, Runtime};
 use clap::{ArgAction, Subcommand};
+use hanlin::model::Window;
 
 #[derive(Subcommand)]
 pub enum Preset {
@@ -122,6 +123,8 @@ pub enum Work {
         seat: String,
         #[arg(long)]
         duty: Kind,
+        #[arg(long, value_name = "short|medium", help = crate::parse::windowhelp())]
+        window: Option<Window>,
         #[arg(long)]
         summary: String,
         #[arg(long)]

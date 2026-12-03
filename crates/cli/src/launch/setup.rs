@@ -1,7 +1,7 @@
 use crate::process::{validcwd, validtpl};
 use hanlin::engine::{Pin, Profile, Supply, reservedseat, verifier, verifierseat};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Origin, Status, Tier, Vendor};
+use hanlin::model::{Origin, Status, Tier, Vendor, Window};
 use hanlin::store::Store;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,7 @@ pub struct Request {
     pub verify: bool,
     pub distinct: bool,
     pub repairs: Option<usize>,
+    pub window: Option<Window>,
     pub idle: u64,
     pub caller: String,
     pub origin: Vec<String>,

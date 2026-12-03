@@ -1,6 +1,7 @@
 use crate::action::{Mount, Preset, Roster, Team, Work};
 use crate::parse::{Level, Runtime, Signal};
 use clap::{ArgAction, Parser, Subcommand};
+use hanlin::model::Window;
 use plumb::skill::command::Deed;
 use std::path::PathBuf;
 
@@ -153,6 +154,8 @@ pub enum Command {
         distinct: bool,
         #[arg(long)]
         repairs: Option<usize>,
+        #[arg(long, value_name = "short|medium", help = crate::parse::windowhelp())]
+        window: Option<Window>,
         #[arg(long, default_value_t = 180)]
         idle: u64,
         #[arg(long, default_value = "auto")]

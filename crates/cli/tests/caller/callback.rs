@@ -101,8 +101,9 @@ fn autowake() {
     let env = Env::new("idle");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
-        "commission --goal deliver --summary work --idle 2 --formation f-wake --cwd CWD --template solo --seat author",
+        "commission --goal deliver --summary work --idle 2 --formation f-wake --cwd CWD --template solo --seat author --window medium",
     );
+    assert_eq!(view["waiting"][0]["timing"]["window"], "medium");
     assert_eq!(
         view["caller"]["target"],
         format!("ws://{}|thread-a", env.hub.address)
@@ -223,5 +224,90 @@ fn separate() {
     );
     assert_eq!(caller["cursor"], 0);
     assert!(caller["digest"].is_null());
+    assert_eq!(count(&env.hub.entries(), "turn/start"), 2);
+}
+
+fn resumed(mode: &'static str) -> (Env, u64) {
+    use hanlin::model::{Delivery, Observation};
+    use hanlin::store::Store;
+    use std::time::SystemTime;
+
+    let env = Env::new(mode);
+    env.ok("template set --name solo --supply codex:gpt-6.2-sol");
+    env.ok("formation create --id f --goal deliver --seat author:author --caller auto");
+    let binding =
+        env.ok("seat bind --formation f --seat author --worker first --template solo")["id"]
+            .as_u64()
+            .unwrap();
+    let id = env.ok("obligation assign --formation f --seat author --summary work --duty implement --window short")["id"].as_u64().unwrap();
+    let started = SystemTime::now() - Duration::from_secs(1000);
+    Store::mutate(&env.dir.path().join("state"), |s| {
+        s.observeat(
+            Observation {
+                id: 0,
+                formation: "f".into(),
+                seat: "author".into(),
+                binding,
+                obligation: Some(id),
+                delivery: Delivery::Started,
+                detail: "first dispatch".into(),
+            },
+            started,
+        )?;
+        s.release("f", "author", binding)
+    })
+    .unwrap();
+    let serve = "serve --formation f --cwd CWD --template solo --idle 0";
+    env.ok(serve);
+    env.ok(serve);
+    (env, id)
+}
+
+#[test]
+fn overdue() {
+    let (env, id) = resumed("idle");
+    let log = env.hub.entries();
+    let wakes: Vec<_> = log
+        .iter()
+        .filter(|line| line.starts_with("turn/start thread-a"))
+        .collect();
+    assert_eq!(wakes.len(), 2);
+    let reminder = wakes[0];
+    for detail in [
+        "Formation `f`",
+        "seat `author`",
+        &format!("obligation #{id}"),
+        "Expected 15 min",
+        "elapsed ",
+        " s since started",
+    ] {
+        assert!(reminder.contains(detail), "{reminder}");
+    }
+    assert!(wakes[1].contains("settled"));
+    let view = env.ok("status --formation f");
+    assert_eq!(view["reviews"][0]["state"], "submitted");
+    assert_eq!(
+        view["caller"]["cursor"],
+        view["reviews"][0]["timing"]["notice"]
+    );
+}
+
+#[test]
+fn heldwindow() {
+    let (env, _) = resumed("drop");
+    let view = env.ok("status --formation f");
+    let caller = &view["caller"];
+    assert_eq!(
+        caller["held"]["event"],
+        view["reviews"][0]["timing"]["notice"]
+    );
+    assert!(
+        caller["held"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("unknown:")
+    );
+    assert_eq!(caller["cursor"], 0);
+    assert_eq!(view["reviews"][0]["state"], "submitted");
     assert_eq!(count(&env.hub.entries(), "turn/start"), 2);
 }
