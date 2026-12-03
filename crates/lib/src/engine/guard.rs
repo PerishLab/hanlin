@@ -1,5 +1,5 @@
+use super::Pin;
 use super::distinct::{reservedseat, verifier, verifierslot};
-use super::{Pin, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Candidate, Duty, Formation, Lifecycle, Obligation, Seat, Snapshot, State, Vendor,
@@ -74,7 +74,7 @@ impl Store {
             .flat_map(|s| s.history.iter())
             .find(|b| b.id == binding)
         {
-            self.validmember(&vb.snapshot.template, &vb.snapshot, None)?;
+            self.validmember(&vb.snapshot)?;
         }
         let Some(abid) = author else {
             return Ok(());
@@ -92,35 +92,10 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn validmember(
-        &self,
-        template: &str,
-        snap: &Snapshot,
-        pin: Option<&Pin>,
-    ) -> Outcome<()> {
-        let tpl = self
-            .ledger
-            .templates
-            .get(template)
-            .ok_or_else(|| missing("template", template))?;
-        if let Some(want) = pin
-            && !samepin(snap, want)
-        {
-            return Err(Fault::new(
-                Class::Conflict,
-                "pinned candidate mismatches existing binding",
-            ));
-        }
+    pub(crate) fn validmember(&self, snap: &Snapshot) -> Outcome<()> {
+        let template = &snap.template;
+        let tpl = self.poolof(template, snap.tier)?;
         let pool = tpl.pool(snap.tier);
-        if pool.is_empty() {
-            return Err(Fault::new(
-                Class::Policy,
-                format!(
-                    "tier {} not configured in template: {template}",
-                    snap.tier.tag()
-                ),
-            ));
-        }
         let ok = pool
             .iter()
             .any(|c| matches(c, snap.vendor, &snap.model, snap.effort.as_deref()));
@@ -222,7 +197,7 @@ pub(super) fn matches(cand: &Candidate, vendor: Vendor, model: &str, effort: Opt
     cand.model == model && cand.effort.as_deref() == effort
 }
 
-fn samepin(snap: &Snapshot, pin: &Pin) -> bool {
+pub(super) fn samepin(snap: &Snapshot, pin: &Pin) -> bool {
     if pin.0 != snap.vendor || pin.1 != snap.model {
         return false;
     }

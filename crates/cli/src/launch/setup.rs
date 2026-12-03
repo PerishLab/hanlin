@@ -1,7 +1,7 @@
 use crate::process::{validcwd, validtpl};
-use hanlin::engine::{Profile, reservedseat, verifier, verifierseat};
+use hanlin::engine::{Pin, Profile, Supply, reservedseat, verifier, verifierseat};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Origin, Status, Tier};
+use hanlin::model::{Origin, Status, Tier, Vendor};
 use hanlin::store::Store;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +11,8 @@ pub struct Request {
     pub cwd: PathBuf,
     pub template: String,
     pub tier: Option<Tier>,
+    pub vendor: Option<Vendor>,
+    pub pin: Option<Pin>,
     pub summary: String,
     pub seat: String,
     pub verify: bool,
@@ -44,14 +46,9 @@ pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {
     Ok(())
 }
 
-pub fn prepare(
-    store: &mut Store,
-    req: &Request,
-    cwd: &Path,
-    origin: Option<&Origin>,
-) -> Outcome<Tier> {
+pub fn prepare(store: &Store, req: &Request, cwd: &Path, origin: Option<&Origin>) -> Outcome<Tier> {
     guarded(store, req)?;
-    let tier = resolvetier(store, req);
+    let tier = req.resolvetier(store);
     if let Some(form) = store.ledger().formations.get(&req.formation) {
         if form.status == Status::Closed {
             return Err(Fault::new(
@@ -73,15 +70,16 @@ pub fn prepare(
                 ),
             ));
         }
-        if form.seats.contains_key(&req.seat) {
-            store.configure(Profile {
-                formation: &req.formation,
-                seat: &req.seat,
-                template: &req.template,
-                tier: req.tier,
-                cwd,
-            })?;
-        }
+    }
+    let prof = req.profile(cwd);
+    store.checksupply(&prof, req.supply())?;
+    if store
+        .ledger()
+        .formations
+        .get(&req.formation)
+        .is_some_and(|f| f.seats.contains_key(&req.seat))
+    {
+        store.checkprofile(&prof)?;
     }
     validcwd(cwd)?;
     validtpl(store, &req.template, tier)?;
@@ -89,13 +87,6 @@ pub fn prepare(
 }
 
 pub fn setup(store: &mut Store, req: &Request, cwd: &Path, origin: Option<Origin>) -> Outcome<()> {
-    let prof = Profile {
-        formation: &req.formation,
-        seat: &req.seat,
-        template: &req.template,
-        tier: req.tier,
-        cwd,
-    };
     if !store.ledger().formations.contains_key(&req.formation) {
         let mut seats = vec![(req.seat.clone(), "author".to_owned())];
         if req.verify {
@@ -103,10 +94,10 @@ pub fn setup(store: &mut Store, req: &Request, cwd: &Path, origin: Option<Origin
         }
         store.establish(&req.formation, &req.goal, seats, origin)?;
         store.setdistinct(&req.formation, req.distinct)?;
-        return store.configure(prof);
+        return store.configurewith(req.profile(cwd), req.supply());
     }
     store.ensure(&req.formation, &req.seat, "author")?;
-    store.configure(prof)?;
+    store.configurewith(req.profile(cwd), req.supply())?;
     if req.verify {
         for name in authors(store, &req.formation) {
             store.ensure(&req.formation, &verifierseat(&name), "verifier")?;
@@ -130,23 +121,39 @@ fn authors(store: &Store, formation: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn resolvetier(store: &Store, req: &Request) -> Tier {
-    if let Some(t) = req.tier {
-        return t;
+impl Request {
+    fn resolvetier(&self, store: &Store) -> Tier {
+        if let Some(t) = self.tier {
+            return t;
+        }
+        let Some(slot) = store
+            .ledger()
+            .formations
+            .get(&self.formation)
+            .and_then(|f| f.seats.get(&self.seat))
+        else {
+            return Tier::Standard;
+        };
+        slot.tier
+            .or_else(|| {
+                slot.current
+                    .and_then(|id| slot.history.iter().find(|b| b.id == id))
+                    .map(|b| b.snapshot.tier)
+            })
+            .unwrap_or(Tier::Standard)
     }
-    let Some(slot) = store
-        .ledger()
-        .formations
-        .get(&req.formation)
-        .and_then(|f| f.seats.get(&req.seat))
-    else {
-        return Tier::Standard;
-    };
-    slot.tier
-        .or_else(|| {
-            slot.current
-                .and_then(|id| slot.history.iter().find(|b| b.id == id))
-                .map(|b| b.snapshot.tier)
-        })
-        .unwrap_or(Tier::Standard)
+
+    fn profile<'a>(&'a self, cwd: &'a Path) -> Profile<'a> {
+        Profile {
+            formation: &self.formation,
+            seat: &self.seat,
+            template: &self.template,
+            tier: self.tier,
+            cwd,
+        }
+    }
+
+    fn supply(&self) -> Supply<'_> {
+        Supply::prefer(self.vendor, self.pin.as_ref())
+    }
 }

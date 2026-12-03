@@ -1,45 +1,41 @@
+mod profile;
+
 use super::Config;
 use crate::engine::distinct::verifier;
-use crate::engine::{Assign, Profile, verifierslot};
+use crate::engine::{Assign, Profile};
 use crate::error::{Fault, Outcome};
 use crate::model::{
-    Activity, Binding, Delivery, Duty, Lifecycle, Obligation, Observation, Seat, Snapshot, State,
-    Status, Tier, Vendor,
+    Activity, Binding, Delivery, Lifecycle, Observation, Seat, Snapshot, State, Status, Tier,
+    Vendor,
 };
 use crate::store::Store;
+use profile::needof;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 pub fn preflight(store: &Store, cfg: &Profile<'_>) -> Outcome<()> {
     let form = store.checkopen(cfg.formation)?;
-    if !form.distinct || !form.seats.values().any(verifier) {
+    let strict = form.distinct && form.seats.values().any(verifier);
+    if !strict && !form.seats.values().any(|slot| slot.supply().restricted()) {
         return Ok(());
     }
     let mut preview = store.clone();
-    let jobs: Vec<(String, u64)> = store
-        .ledger
-        .obligations
-        .values()
-        .filter(|o| o.formation == cfg.formation && o.state == State::Pending)
-        .map(|o| (o.seat.clone(), o.id))
-        .collect();
-    for (seat, _) in jobs {
-        let slot = preview.checkopen(cfg.formation)?.seats.get(&seat).cloned();
-        if let Some(slot) = slot.filter(|s| !verifier(s) && vacant(s)) {
-            let req = assignment(&mut preview, cfg, &seat, &slot);
-            preview.bind(req)?;
+    for (seat, _) in jobs(store, cfg.formation) {
+        let slot = preview.checkopen(cfg.formation)?.seats.get(&seat);
+        if slot.is_some_and(|s| s.supply().restricted() || (strict && !verifier(s))) {
+            preview.align(cfg, &seat)?;
         }
     }
-    let names: Vec<String> = preview
-        .checkopen(cfg.formation)?
-        .seats
-        .iter()
-        .filter(|(_, slot)| !verifier(slot))
-        .map(|(name, _)| name.clone())
-        .collect();
-    for seat in names {
-        if let Some(binding) = preview.current(cfg.formation, &seat) {
-            preview.checkreserve(cfg.formation, &seat, &binding.snapshot)?;
+    let form = preview.checkopen(cfg.formation)?;
+    for (seat, slot) in &form.seats {
+        if let Some(binding) = preview.current(cfg.formation, seat) {
+            let snap = &binding.snapshot;
+            if seat == cfg.seat && slot.supply().restricted() {
+                preview.validmember(snap)?;
+            }
+            if strict && !verifier(slot) {
+                preview.checkreserve(cfg.formation, seat, snap)?;
+            }
         }
     }
     Ok(())
@@ -68,14 +64,7 @@ pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<Option<Fault>> {
         freeze(store, &profile, (&vseat, None), &err)?;
         return Ok(Some(err));
     }
-    let jobs: Vec<(String, u64)> = store
-        .ledger
-        .obligations
-        .values()
-        .filter(|o| o.formation == profile.formation && o.state == State::Pending)
-        .map(|o| (o.seat.clone(), o.id))
-        .collect();
-    for (seat, id) in jobs {
+    for (seat, id) in jobs(store, profile.formation) {
         if let Some(err) = store.realign(&profile, &seat, Some(id))? {
             return Ok(Some(err));
         }
@@ -83,8 +72,14 @@ pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<Option<Fault>> {
     Ok(None)
 }
 
-fn vacant(slot: &Seat) -> bool {
-    slot.current.is_none()
+fn jobs(store: &Store, formation: &str) -> Vec<(String, u64)> {
+    store
+        .ledger
+        .obligations
+        .values()
+        .filter(|o| o.formation == formation && o.state == State::Pending)
+        .map(|o| (o.seat.clone(), o.id))
+        .collect()
 }
 
 fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> Assign {
@@ -106,16 +101,18 @@ fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> 
     }
 }
 
-fn drifted(slot: &Seat, want: &(String, Tier, PathBuf)) -> Option<u64> {
+fn drifted(slot: &Seat, want: Option<(String, Tier, PathBuf)>) -> Option<u64> {
     let binding = slot
         .current
         .and_then(|id| slot.history.iter().find(|b| idlebind(b, id)))?;
     if binding.activity != Activity::Idle {
         return None;
     }
-    let same = binding.snapshot.template == want.0
-        && binding.snapshot.tier == want.1
-        && binding.snapshot.cwd.as_ref() == Some(&want.2);
+    let snap = &binding.snapshot;
+    let same = slot.supply().accepts(snap)
+        && want.is_none_or(|(template, tier, cwd)| {
+            snap.template == template && snap.tier == tier && snap.cwd.as_ref() == Some(&cwd)
+        });
     if same {
         return None;
     }
@@ -127,77 +124,6 @@ fn idlebind(binding: &Binding, id: u64) -> bool {
         return false;
     }
     binding.inflight.is_empty()
-}
-
-fn needof(store: &Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> (String, Tier, PathBuf) {
-    let (src, snap) = match authorof(store, cfg.formation, seat) {
-        Some((src, snap)) => (Some(src), snap),
-        None => (None, None),
-    };
-    let template = snap
-        .map(|s| s.template.clone())
-        .or_else(|| src.and_then(|s| s.template.clone()))
-        .or_else(|| slot.template.clone())
-        .unwrap_or_else(|| cfg.template.to_owned());
-    let tier = snap
-        .map(|s| s.tier)
-        .or_else(|| src.and_then(|s| s.tier))
-        .or(slot.tier)
-        .or(cfg.tier)
-        .unwrap_or_default();
-    let cwd = snap
-        .and_then(|s| s.cwd.clone())
-        .or_else(|| src.and_then(|s| s.cwd.clone()))
-        .or_else(|| slot.cwd.clone())
-        .unwrap_or_else(|| cfg.cwd.to_path_buf());
-    (template, tier, cwd)
-}
-
-fn authorof<'a>(
-    store: &'a Store,
-    formation: &str,
-    seat: &str,
-) -> Option<(&'a Seat, Option<&'a Snapshot>)> {
-    let pending = store
-        .ledger
-        .obligations
-        .values()
-        .find(|o| pendingverify(o, formation, seat));
-    let against = if let Some(ob) = pending {
-        store.ledger.obligations.get(&ob.against?)?
-    } else {
-        let form = store.ledger.formations.get(formation)?;
-        store
-            .ledger
-            .obligations
-            .values()
-            .find(|o| sourced(o, formation) && verifierslot(form, &o.seat) == Some(seat))?
-    };
-    let src = store
-        .ledger
-        .formations
-        .get(formation)?
-        .seats
-        .get(&against.seat)?;
-    let snap = against
-        .author
-        .and_then(|id| src.history.iter().find(|b| b.id == id))
-        .map(|b| &b.snapshot);
-    Some((src, snap))
-}
-
-fn sourced(ob: &Obligation, formation: &str) -> bool {
-    if ob.formation != formation || ob.state != State::Submitted {
-        return false;
-    }
-    matches!(ob.duty, Duty::Implement | Duty::Repair)
-}
-
-fn pendingverify(ob: &Obligation, formation: &str, seat: &str) -> bool {
-    if ob.formation != formation || ob.seat != seat {
-        return false;
-    }
-    ob.duty == Duty::Verify && ob.state == State::Pending
 }
 
 fn freeze(
@@ -233,22 +159,27 @@ impl Store {
         seat: &str,
         id: Option<u64>,
     ) -> Outcome<Option<Fault>> {
-        let slot = self.checkopen(cfg.formation)?.seats.get(seat).cloned();
-        if let Some(slot) = slot.filter(verifier) {
-            let want = needof(self, cfg, seat, &slot);
-            if let Some(bid) = drifted(&slot, &want) {
-                self.release(cfg.formation, seat, bid)?;
-            }
-        }
-        let slot = self.checkopen(cfg.formation)?.seats.get(seat).cloned();
-        if let Some(slot) = slot.filter(vacant) {
-            let req = assignment(self, cfg, seat, &slot);
-            if let Err(err) = self.bind(req) {
-                freeze(self, cfg, (seat, id), &err)?;
-                return Ok(Some(err));
-            }
+        if let Err(err) = self.align(cfg, seat) {
+            freeze(self, cfg, (seat, id), &err)?;
+            return Ok(Some(err));
         }
         Ok(None)
+    }
+
+    fn align(&mut self, cfg: &Profile<'_>, seat: &str) -> Outcome<()> {
+        let Some(mut slot) = self.checkopen(cfg.formation)?.seats.get(seat).cloned() else {
+            return Ok(());
+        };
+        let want = verifier(&slot).then(|| needof(self, cfg, seat, &slot));
+        if let Some(binding) = drifted(&slot, want) {
+            self.release(cfg.formation, seat, binding)?;
+            slot.current = None;
+        }
+        if slot.current.is_none() {
+            let req = assignment(self, cfg, seat, &slot);
+            self.bind(req)?;
+        }
+        Ok(())
     }
 
     fn current(&self, formation: &str, seat: &str) -> Option<&Binding> {

@@ -195,6 +195,7 @@ impl Context {
                 role,
                 template,
                 tier,
+                vendor,
                 pin,
                 entry,
                 confirmed,
@@ -202,7 +203,6 @@ impl Context {
                 distinct,
             } => {
                 rootguard()?;
-                let pinned = pin.as_deref().map(pair).transpose()?;
                 let req = Assign {
                     formation,
                     seat,
@@ -210,14 +210,15 @@ impl Context {
                     role,
                     template,
                     tier: tier.map(level),
-                    pin: pinned,
+                    pin: pin.as_deref().map(pair).transpose()?,
                     entry,
                     confirmed,
                     session,
                     cwd: None,
                     distinct,
                 };
-                self.emit(&Store::mutate(&self.dir, |s| s.bind(req))?)
+                let vendor = vendor.map(runtime);
+                self.emit(&Store::mutate(&self.dir, |s| s.bindwith(req, vendor))?)
             }
             Roster::Release {
                 formation,

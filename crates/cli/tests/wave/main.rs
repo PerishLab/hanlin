@@ -1,4 +1,5 @@
 mod parallel;
+mod supply;
 mod tiers;
 use serde_json::Value;
 use std::fs;

@@ -1,4 +1,5 @@
 mod origin;
+mod supply;
 mod view;
 
 pub use origin::Origin;
@@ -7,15 +8,7 @@ pub use view::{Inbox, Slot, View};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Vendor {
-    Agy,
-    Codex,
-    Claude,
-    Grok,
-}
+pub use supply::{Pin, Vendor};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -151,6 +144,10 @@ pub struct Seat {
     pub template: Option<String>,
     #[serde(default)]
     pub tier: Option<Tier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<Vendor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<Pin>,
     #[serde(default)]
     pub cwd: Option<PathBuf>,
     #[serde(default)]

@@ -177,7 +177,7 @@ impl Runner {
 
     fn guardflight(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
         Store::query(&self.cfg.home, |s| {
-            s.validmember(&b.snapshot.template, &b.snapshot, None)?;
+            s.validmember(&b.snapshot)?;
             if ob.duty == Duty::Verify {
                 s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
             }

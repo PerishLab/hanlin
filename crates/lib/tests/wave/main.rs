@@ -1,5 +1,6 @@
 mod repair;
 mod slot;
+mod supply;
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Assign;
 use hanlin::error::Class;
@@ -254,47 +255,4 @@ fn quiesce() {
         view.seats[0].active.as_ref().map(|b| b.activity),
         Some(Activity::Idle)
     );
-}
-
-#[test]
-fn reserve() {
-    let dir = tempdir().expect("tempdir");
-    Store::mutate(dir.path(), |s| {
-        let mut spec = corespec();
-        spec.supply.push(candidate(Vendor::Codex, "codex"));
-        s.define(spec)?;
-        for form in ["released", "revoked"] {
-            s.create(
-                form,
-                "review",
-                vec![("author".to_owned(), "author".to_owned())],
-            )?;
-            s.ensure(form, "verifier", "verifier")?;
-            let mut first = assign(form);
-            first.pin = Some((Vendor::Agy, "gemini-4-hydrogen-high".to_owned(), None));
-            let binding = s.bind(first)?;
-            let item = s.assign(task(form))?;
-            s.submit(Submit {
-                obligation: item.id,
-                binding: binding.id,
-                artifact: "artifact".to_owned(),
-                post: None,
-            })?;
-            if form == "released" {
-                s.release(form, "author", binding.id)?;
-            } else {
-                s.revoke(form, "author")?;
-            }
-            let mut req = assign(form);
-            req.distinct = true;
-            req.pin = Some((Vendor::Codex, "codex".to_owned(), None));
-            let err = s
-                .bind(req)
-                .expect_err("submitted author still needs review");
-            assert_eq!(err.class, Class::Policy);
-            assert!(err.detail.contains("no distinct-vendor healthy candidate"));
-        }
-        Ok(())
-    })
-    .expect("reserve");
 }
