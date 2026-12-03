@@ -1,3 +1,4 @@
+mod judge;
 mod read;
 mod reply;
 mod submit;
@@ -127,81 +128,6 @@ impl Store {
         };
         self.ledger.obligations.insert(id, item.clone());
         Ok(item)
-    }
-
-    pub fn judge(&mut self, req: Review) -> Outcome<Obligation> {
-        struct Target {
-            form: String,
-            seat: String,
-            state: State,
-            against: Option<u64>,
-        }
-        let item = {
-            let ob = self
-                .ledger
-                .obligations
-                .get(&req.obligation)
-                .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-            Target {
-                form: ob.formation.clone(),
-                seat: ob.seat.clone(),
-                state: ob.state,
-                against: ob.against,
-            }
-        };
-        self.checkopen(&item.form)?;
-        if !matches!(item.state, State::Pending | State::Submitted) {
-            return Err(Fault::new(Class::Conflict, "obligation already settled"));
-        }
-        if let Some(target) = item.against {
-            let _ = self.origin(&item.form, target)?;
-        }
-        if let Some(bid) = req.binding {
-            let worker = self.verify(&item.form, &item.seat, bid)?;
-            if let Some(target) = item.against {
-                self.verifyreview(&item.form, target, (bid, &worker))?;
-            }
-        }
-        let artifact = item
-            .against
-            .and_then(|id| self.ledger.obligations.get(&id))
-            .and_then(|o| o.artifact.clone());
-        let next = if req.approved {
-            State::Approved
-        } else {
-            State::Rejected
-        };
-        let updated = {
-            let ob = self
-                .ledger
-                .obligations
-                .get_mut(&req.obligation)
-                .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-            ob.state = next;
-            ob.verdict = Some(req.detail.clone());
-            ob.clone()
-        };
-        if let Some(target) = item.against
-            && let Some(orig) = self.ledger.obligations.get_mut(&target)
-        {
-            orig.state = next;
-            orig.verdict = Some(req.detail.clone());
-        }
-        self.clearflight(&item.form, &item.seat, req.binding, req.obligation);
-        if !req.approved
-            && let Some(owner) = req.repair
-        {
-            self.assign(Task {
-                formation: item.form,
-                seat: owner,
-                duty: Duty::Repair,
-                summary: req.detail,
-                post: updated.post,
-                artifact,
-                against: Some(req.obligation),
-            })?;
-        }
-        Ok(updated)
     }
 
     pub(crate) fn origin(&self, formation: &str, target: u64) -> Outcome<&Obligation> {

@@ -1,3 +1,5 @@
+mod cap;
+mod prompt;
 mod repair;
 mod slot;
 mod supply;

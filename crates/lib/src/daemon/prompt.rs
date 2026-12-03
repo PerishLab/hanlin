@@ -41,6 +41,13 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
         Some(seq) => format!("\n- Triggering post: #{seq}"),
         None => String::new(),
     };
+    let header = format!(
+        "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
+         - Duty: {:?}\n\
+         - Target artifact: {target}{cwdline}{postline}\n\
+         - Task: {}",
+        ob.id, ctx.seat, ctx.binding, ob.duty, ob.summary,
+    );
     let action = match ob.duty {
         Duty::Implement | Duty::Repair => format!(
             "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
@@ -52,51 +59,39 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
             ob.id, ctx.binding
         ),
     };
-    if ob.duty == Duty::Decide {
-        return format!(
-            "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
-             - Duty: {:?}\n\
-             - Target artifact: {target}{cwdline}{postline}\n\
-             - Task: {}\n\n\
+    match ob.duty {
+        Duty::Decide => format!(
+            "{header}\n\n\
              Steps:\n\
              1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
              2. Submit your answer before ending your turn. This records the board reply and settles the obligation:\n\
                 `{action}`",
-            ob.id,
-            ctx.seat,
-            ctx.binding,
-            ob.duty,
-            ob.summary,
-            ctx.formation,
-            ctx.seat,
-            ctx.formation,
-        );
+            ctx.formation, ctx.seat, ctx.formation,
+        ),
+        Duty::Verify => format!(
+            "{header}\n\n\
+             Steps:\n\
+             1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
+             2. Inspect the workspace and run verification checks non-destructively without modifying tracked source files under review.\n\
+             3. Anchor judgment strictly to the stated task, acceptance criteria, claimed boundary, and repository gates: reject (`--approved false --repair {owner}`) only for concrete defects, regressions, out-of-claim edits, or unmet requirements/gate failures.\n\
+             4. Do not block approval on out-of-scope enhancements, speculative refactors, or optional follow-up ideas; record non-blocking suggestions for `@coordinator` in the board post while settling `--approved true`.\n\
+             5. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
+             6. REQUIRED before ending your turn — settle the obligation:\n\
+                `{action}`\n\
+             (When approving as verifier, omit `--repair {owner}`.)",
+            ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
+        ),
+        Duty::Implement | Duty::Repair => format!(
+            "{header}\n\n\
+             Steps:\n\
+             1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
+             2. Complete the work directly in the workspace.\n\
+             3. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
+             4. REQUIRED before ending your turn — settle the obligation:\n\
+                `{action}`",
+            ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
+        ),
     }
-    format!(
-        "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
-         - Duty: {:?}\n\
-         - Target artifact: {target}{cwdline}{postline}\n\
-         - Task: {}\n\n\
-         Steps:\n\
-         1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
-         2. Complete the work directly in the workspace.\n\
-         3. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-         4. REQUIRED before ending your turn — settle the obligation:\n\
-            `{action}`\n\
-         (When approving as verifier, omit `--repair {owner}`.)",
-        ob.id,
-        ctx.seat,
-        ctx.binding,
-        ob.duty,
-        ob.summary,
-        ctx.formation,
-        ctx.seat,
-        ctx.formation,
-        ctx.formation,
-        ctx.seat,
-        ctx.binding,
-        ob.id,
-    )
 }
 
 pub fn reminder(ctx: &Context<'_>, ob: &Obligation) -> String {

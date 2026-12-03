@@ -77,9 +77,7 @@ impl Context {
             Command::Read {
                 formation,
                 sequence,
-            } => self.emit(&Store::query(&self.dir, |s| {
-                s.lookup(&formation, &sequence)
-            })?),
+            } => self.query(|s| s.lookup(&formation, &sequence)),
             Command::Mount { action } => match action {
                 Mount::Read => read(&self.dir),
             },
@@ -101,11 +99,9 @@ impl Context {
                     delivery: signal(delivery),
                     detail,
                 };
-                self.emit(&Store::mutate(&self.dir, |s| s.observe(obs))?)
+                self.mutate(|s| s.observe(obs))
             }
-            Command::Status { formation } => {
-                self.emit(&Store::query(&self.dir, |s| s.inspect(&formation))?)
-            }
+            Command::Status { formation } => self.query(|s| s.inspect(&formation)),
             other => control(&self.dir, other, self.pretty),
         }
     }
@@ -133,7 +129,7 @@ impl Context {
                 policy: mode,
             } => {
                 let items = candidates(&supply)?;
-                self.emit(&Store::mutate(&self.dir, |s| {
+                self.mutate(|s| {
                     s.define(Spec {
                         name,
                         summary,
@@ -142,21 +138,16 @@ impl Context {
                         supply: items,
                         policy: mode.map(policy),
                     })
-                })?)
+                })
             }
-            Preset::Remove { name } => self.emit(&Store::mutate(&self.dir, |s| s.undefine(&name))?),
+            Preset::Remove { name } => self.mutate(|s| s.undefine(&name)),
             Preset::Health {
                 name,
                 vendor,
                 healthy,
-            } => self.emit(&Store::mutate(&self.dir, |s| {
-                s.health(&name, runtime(vendor), healthy)
-            })?),
+            } => self.mutate(|s| s.health(&name, runtime(vendor), healthy)),
             Preset::List => {
-                let list = Store::query(&self.dir, |s| {
-                    Ok(s.ledger().templates.values().cloned().collect::<Vec<_>>())
-                })?;
-                self.emit(&list)
+                self.query(|s| Ok(s.ledger().templates.values().cloned().collect::<Vec<_>>()))
             }
         }
     }
@@ -168,20 +159,20 @@ impl Context {
                 goal,
                 seat,
                 caller: spec,
+                repairs,
             } => {
                 let specs: Outcome<Vec<(String, String)>> = seat.iter().map(|r| split(r)).collect();
                 let caller = target(spec.as_deref())?;
-                self.emit(&Store::mutate(&self.dir, |s| {
+                self.mutate(|s| {
                     s.create(&id, &goal, specs?)?;
+                    repairs.map_or(Ok(()), |limit| s.setrepairs(&id, limit))?;
                     s.attach(&id, caller, true)
-                })?)
+                })
             }
-            Team::Close { id } => self.emit(&Store::mutate(&self.dir, |s| s.close(&id))?),
+            Team::Close { id } => self.mutate(|s| s.close(&id)),
             Team::List { origin: parts } => {
                 let source = origin(&parts)?;
-                self.emit(&Store::query(&self.dir, |s| {
-                    Ok(s.formations(source.as_ref()))
-                })?)
+                self.query(|s| Ok(s.formations(source.as_ref())))
             }
         }
     }
@@ -218,25 +209,19 @@ impl Context {
                     distinct,
                 };
                 let vendor = vendor.map(runtime);
-                self.emit(&Store::mutate(&self.dir, |s| s.bindwith(req, vendor))?)
+                self.mutate(|s| s.bindwith(req, vendor))
             }
             Roster::Release {
                 formation,
                 seat,
                 binding,
-            } => self.emit(&Store::mutate(&self.dir, |s| {
-                s.release(&formation, &seat, binding)
-            })?),
+            } => self.mutate(|s| s.release(&formation, &seat, binding)),
             Roster::Stale {
                 formation,
                 seat,
                 binding,
-            } => self.emit(&Store::mutate(&self.dir, |s| {
-                s.stale(&formation, &seat, binding)
-            })?),
-            Roster::Revoke { formation, seat } => {
-                self.emit(&Store::mutate(&self.dir, |s| s.revoke(&formation, &seat))?)
-            }
+            } => self.mutate(|s| s.stale(&formation, &seat, binding)),
+            Roster::Revoke { formation, seat } => self.mutate(|s| s.revoke(&formation, &seat)),
         }
     }
 
@@ -250,8 +235,8 @@ impl Context {
                 post,
                 artifact,
                 against,
-            } => {
-                let task = Task {
+            } => self.mutate(|s| {
+                s.assign(Task {
                     formation,
                     seat,
                     duty: kind(duty),
@@ -259,29 +244,28 @@ impl Context {
                     post,
                     artifact,
                     against,
-                };
-                self.emit(&Store::mutate(&self.dir, |s| s.assign(task))?)
-            }
+                })
+            }),
             Work::Submit {
                 obligation,
                 binding,
                 artifact,
                 post,
-            } => self.emit(&Store::mutate(&self.dir, |s| {
+            } => self.mutate(|s| {
                 s.submit(Submit {
                     obligation,
                     binding,
                     artifact,
                     post,
                 })
-            })?),
+            }),
             Work::Judge {
                 obligation,
                 binding,
                 approved,
                 detail,
                 repair,
-            } => self.emit(&Store::mutate(&self.dir, |s| {
+            } => self.mutate(|s| {
                 s.judge(Review {
                     obligation,
                     binding,
@@ -289,8 +273,16 @@ impl Context {
                     detail,
                     repair,
                 })
-            })?),
+            }),
         }
+    }
+
+    fn mutate<T: Serialize>(&self, f: impl FnOnce(&mut Store) -> Outcome<T>) -> Outcome<String> {
+        self.emit(&Store::mutate(&self.dir, f)?)
+    }
+
+    fn query<T: Serialize>(&self, f: impl FnOnce(&Store) -> Outcome<T>) -> Outcome<String> {
+        self.emit(&Store::query(&self.dir, f)?)
     }
 
     fn emit<T: Serialize>(&self, value: &T) -> Outcome<String> {

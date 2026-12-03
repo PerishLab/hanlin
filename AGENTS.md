@@ -70,7 +70,9 @@ dependency direction `cli -> lib`) providing:
   `Author -> Verifier -> Repair` promotion (pairing default `author` with
   `verifier` and each named `<seat>` with `verifier-<seat>` in that seat's
   `cwd`, `template` and `tier`, with manual `verifier` fallback, promoting each
-  submitted author obligation immediately without waiting on sibling seats),
+  submitted author obligation immediately without waiting on sibling seats,
+  bounding automatic `Repair` loops per formation via `--repairs`, default `3`,
+  with `@coordinator` escalation posts and scope-anchored `Verify` prompts),
   native upstream caller wakeups, and zero-token blocking
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
   that wakes immediately on full settlement or any
@@ -84,7 +86,8 @@ through Wharf Depot as the sole authority for each release generation.
 ## Core objects
 
 - **Formation**: One bounded multi-seat collaboration unit declaring its goal,
-  required seats, delegation topology, completion authority, optional
+  required seats, delegation topology, completion authority, automatic `repairs`
+  limit (`--repairs`, default `3`), optional
   `distinct` cross-vendor verification enforcement, and optional upstream
   `Caller` callback target (`vendor`, `target`, mention `cursor`, idempotent
   settlement `digest`, latest callback `error`, and for Codex the bound
@@ -173,7 +176,15 @@ through Wharf Depot as the sole authority for each release generation.
   verifier vendor distinct from the author vendor(s) reviewed by that verifier
   seat rather than the union across independent sibling seats. Formation
   `quiescent` settlement fires a single idempotent callback only after all
-  author and verification obligations in the wave settle. A provisioning
+  author and verification obligations in the wave settle. Automatic `Repair`
+  handoff is bounded per formation (`--repairs`, default `3`, including `0` to
+  escalate on the first rejection): once a lineage reaches that count of prior
+  `Repair` obligations, a rejected `Verify` verdict publishes an `@coordinator`
+  escalation post instead of spawning another `Repair`, while manual
+  `obligation assign --duty repair` remains available. `Verify` prompts anchor
+  review non-destructively to the stated task, acceptance criteria, claimed
+  boundary and repository gates without blocking approval on out-of-scope
+  suggestions. A provisioning
   failure records a stale binding and wakes the coordinator with a failed
   observation.
 - **Board sequence, reader cursor, obligation and wakeup stay distinct**:

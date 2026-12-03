@@ -151,6 +151,8 @@ pub enum Command {
         verify: bool,
         #[arg(long)]
         distinct: bool,
+        #[arg(long)]
+        repairs: Option<usize>,
         #[arg(long, default_value_t = 180)]
         idle: u64,
         #[arg(long, default_value = "auto")]
