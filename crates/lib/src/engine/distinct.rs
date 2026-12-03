@@ -70,7 +70,7 @@ impl Store {
         if !tpl
             .pool(snap.tier)
             .iter()
-            .any(|c| c.healthy && !avoid.contains(&c.vendor))
+            .any(|c| slot.supply().allows(c) && !avoid.contains(&c.vendor))
         {
             return Err(exhausted(&tpl.name));
         }
@@ -89,7 +89,7 @@ impl Store {
         snap: &Snapshot,
         avoid: &[Vendor],
     ) -> Outcome<()> {
-        self.validmember(&snap.template, snap, None)?;
+        self.validmember(snap)?;
         let blocked = self.contrast(target.0, target.1, true);
         if avoid.contains(&snap.vendor) || blocked.contains(&snap.vendor) {
             return Err(Fault::new(

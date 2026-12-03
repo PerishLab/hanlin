@@ -1,0 +1,80 @@
+use crate::engine::{Profile, verifierslot};
+use crate::model::{Duty, Obligation, Seat, Snapshot, State, Tier};
+use crate::store::Store;
+use std::path::PathBuf;
+
+pub(super) fn needof(
+    store: &Store,
+    cfg: &Profile<'_>,
+    seat: &str,
+    slot: &Seat,
+) -> (String, Tier, PathBuf) {
+    let (src, snap) = match authorof(store, cfg.formation, seat) {
+        Some((src, snap)) => (Some(src), snap),
+        None => (None, None),
+    };
+    let template = snap
+        .map(|s| s.template.clone())
+        .or_else(|| src.and_then(|s| s.template.clone()))
+        .or_else(|| slot.template.clone())
+        .unwrap_or_else(|| cfg.template.to_owned());
+    let tier = snap
+        .map(|s| s.tier)
+        .or_else(|| src.and_then(|s| s.tier))
+        .or(slot.tier)
+        .or(cfg.tier)
+        .unwrap_or_default();
+    let cwd = snap
+        .and_then(|s| s.cwd.clone())
+        .or_else(|| src.and_then(|s| s.cwd.clone()))
+        .or_else(|| slot.cwd.clone())
+        .unwrap_or_else(|| cfg.cwd.to_path_buf());
+    (template, tier, cwd)
+}
+
+fn authorof<'a>(
+    store: &'a Store,
+    formation: &str,
+    seat: &str,
+) -> Option<(&'a Seat, Option<&'a Snapshot>)> {
+    let pending = store
+        .ledger
+        .obligations
+        .values()
+        .find(|o| pendingverify(o, formation, seat));
+    let against = if let Some(ob) = pending {
+        store.ledger.obligations.get(&ob.against?)?
+    } else {
+        let form = store.ledger.formations.get(formation)?;
+        store
+            .ledger
+            .obligations
+            .values()
+            .find(|o| sourced(o, formation) && verifierslot(form, &o.seat) == Some(seat))?
+    };
+    let src = store
+        .ledger
+        .formations
+        .get(formation)?
+        .seats
+        .get(&against.seat)?;
+    let snap = against
+        .author
+        .and_then(|id| src.history.iter().find(|b| b.id == id))
+        .map(|b| &b.snapshot);
+    Some((src, snap))
+}
+
+fn sourced(ob: &Obligation, formation: &str) -> bool {
+    if ob.formation != formation || ob.state != State::Submitted {
+        return false;
+    }
+    matches!(ob.duty, Duty::Implement | Duty::Repair)
+}
+
+fn pendingverify(ob: &Obligation, formation: &str, seat: &str) -> bool {
+    if ob.formation != formation || ob.seat != seat {
+        return false;
+    }
+    ob.duty == Duty::Verify && ob.state == State::Pending
+}

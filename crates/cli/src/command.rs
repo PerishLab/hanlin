@@ -1,5 +1,5 @@
 use crate::action::{Mount, Preset, Roster, Team, Work};
-use crate::parse::{Level, Signal};
+use crate::parse::{Level, Runtime, Signal};
 use clap::{ArgAction, Parser, Subcommand};
 use plumb::skill::command::Deed;
 use std::path::PathBuf;
@@ -130,6 +130,19 @@ pub enum Command {
         template: String,
         #[arg(long, value_enum)]
         tier: Option<Level>,
+        #[arg(
+            long,
+            value_enum,
+            conflicts_with = "pin",
+            help = "Restrict the seat to this vendor"
+        )]
+        vendor: Option<Runtime>,
+        #[arg(
+            long,
+            value_name = "vendor:model[@effort]",
+            help = "Pin the seat to an exact candidate"
+        )]
+        pin: Option<String>,
         #[arg(long)]
         summary: String,
         #[arg(long, default_value = "author")]

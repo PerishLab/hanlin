@@ -1,18 +1,19 @@
 pub(crate) mod distinct;
 mod guard;
 mod seat;
+mod supply;
 
 pub use distinct::{reservedseat, verifier, verifierseat, verifierslot};
 
+pub use supply::Supply;
+
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{
-    Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier, Vendor,
-};
+use crate::model::{Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-pub type Pin = (Vendor, String, Option<String>);
+pub use crate::model::Pin;
 
 pub struct Assign {
     pub formation: String,
@@ -83,6 +84,8 @@ impl Store {
                     role,
                     template: None,
                     tier: None,
+                    vendor: None,
+                    pin: None,
                     cwd: None,
                     delivered: BTreeSet::new(),
                     current: None,
@@ -145,6 +148,8 @@ impl Store {
             role: role.to_owned(),
             template: None,
             tier: None,
+            vendor: None,
+            pin: None,
             cwd: None,
             delivered: BTreeSet::new(),
             current: None,
@@ -154,8 +159,19 @@ impl Store {
     }
 
     pub fn configure(&mut self, spec: Profile<'_>) -> Outcome<()> {
-        let form = self.open(spec.formation)?;
-        let Some(slot) = form.seats.get_mut(spec.seat) else {
+        self.checkprofile(&spec)?;
+        let slot = self.slot(spec.formation, spec.seat)?;
+        if slot.current.is_none() {
+            slot.template = Some(spec.template.to_owned());
+            slot.tier = Some(spec.tier.or(slot.tier).unwrap_or(Tier::Standard));
+            slot.cwd = Some(spec.cwd.to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn checkprofile(&self, spec: &Profile<'_>) -> Outcome<()> {
+        let form = self.checkopen(spec.formation)?;
+        let Some(slot) = form.seats.get(spec.seat) else {
             return Err(missing("seat", spec.seat));
         };
         if let Some(cur) = slot.current
@@ -180,12 +196,6 @@ impl Store {
                     ),
                 ));
             }
-            return Ok(());
-        }
-        if slot.current.is_none() {
-            slot.template = Some(spec.template.to_owned());
-            slot.tier = Some(spec.tier.or(slot.tier).unwrap_or(Tier::Standard));
-            slot.cwd = Some(spec.cwd.to_owned());
         }
         Ok(())
     }

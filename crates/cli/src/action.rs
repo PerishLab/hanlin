@@ -69,7 +69,14 @@ pub enum Roster {
         template: String,
         #[arg(long, value_enum)]
         tier: Option<Level>,
-        #[arg(long)]
+        #[arg(
+            long,
+            value_enum,
+            conflicts_with = "pin",
+            help = "Restrict the binding to this vendor"
+        )]
+        vendor: Option<Runtime>,
+        #[arg(long, value_name = "vendor:model[@effort]")]
         pin: Option<String>,
         #[arg(long, default_value = "default")]
         entry: String,

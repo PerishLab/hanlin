@@ -1,6 +1,6 @@
 mod setup;
 use crate::command::Command;
-use crate::parse::{caller, codex, level, origin, render};
+use crate::parse::{caller, codex, level, origin, pair, render, runtime};
 use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, validserve};
 use hanlin::adaptor::caller::rootguard;
 use hanlin::board::Task;
@@ -60,6 +60,8 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             cwd,
             template,
             tier,
+            vendor,
+            pin,
             summary,
             seat,
             verify,
@@ -75,6 +77,8 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 cwd,
                 template,
                 tier: tier.map(level),
+                vendor: vendor.map(runtime),
+                pin: pin.as_deref().map(pair).transpose()?,
                 summary,
                 seat,
                 verify,

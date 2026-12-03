@@ -122,6 +122,10 @@ through Wharf Depot as the sole authority for each release generation.
   An explicit `--tier` sets or clears that tier’s guidance. A binding snapshots
   the template and tier guidance together for the worker session primer.
   Charter updates can omit `--supply` for a configured tier.
+  Commission accepts mutually exclusive `--vendor <agy|codex|claude|grok>`
+  and `--pin <vendor:model[@effort]>` to save a seat preference in its tier.
+  Paired verifiers choose their own supply. `seat bind` accepts the same flags
+  to select a vendor or exact candidate for the binding.
 - **Post**: An idempotent, ordered board entry separating board sequence
   advancement from addressee mention, reader cursor acknowledgement and
   required response.
