@@ -86,8 +86,9 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
              Steps:\n\
              1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
              2. Complete the work directly in the workspace.\n\
-             3. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-             4. REQUIRED before ending your turn — settle the obligation:\n\
+             3. When the task asks to leave changes uncommitted in a Git worktree for coordinator landing/proof, stage all intended modifications and new files (`git add`) before running final repository verification checks, and leave them staged and uncommitted when settling the obligation.\n\
+             4. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
+             5. REQUIRED before ending your turn — settle the obligation:\n\
                 `{action}`",
             ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
         ),
