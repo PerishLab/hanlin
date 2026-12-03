@@ -93,10 +93,12 @@ fn driftjudge() {
     let env = Env::new();
     env.run("template|set|--name|old|--tier|standard|--supply|agy:m1|--supply|codex:m2");
     env.run("template|set|--name|new|--tier|light|--supply|agy:n1|--supply|codex:n2");
-    let start = env.raw("commission|--formation|f-mig|--goal|g|--cwd|CWD|--template|old|--tier|standard|--seat|one|--verify|--distinct|--summary|a|--idle|8");
+    env.run("template|set|--name|old|--tier|leader|--supply|codex:lead");
+    let start = env.raw("commission|--formation|f-mig|--goal|g|--cwd|CWD|--template|old|--tier|standard|--seat|one|--verify|--verifier-tier|leader|--distinct|--summary|a|--idle|8");
     assert!(start.status.success(), "{}", super::stderr(&start));
     let first = env.wait("f-mig");
     assert!(first["unknowns"].as_array().expect("u").is_empty());
+    assert_eq!(snapof(&first, "verifier-one")["tier"], "leader");
     let bid = first["seats"]
         .as_array()
         .expect("seats")
@@ -117,4 +119,53 @@ fn driftjudge() {
     assert_eq!(snap["template"], "new");
     assert_eq!(snap["tier"], "light");
     assert_eq!(snap["vendor"], "codex");
+}
+
+#[test]
+fn required() {
+    let env = Env::new();
+    env.run("template|set|--name|systems|--supply|agy:fixture");
+    env.run("formation|create|--id|required|--goal|g|--seat|author:author");
+    let file = env.home.join("ledger.json");
+    let before = fs::read(&file).expect("ledger");
+    let commission =
+        "commission|--formation|required|--goal|g|--cwd|CWD|--template|systems|--summary|work";
+    env.deny(commission, "--tier <TIER>");
+    env.deny(
+        "seat|bind|--formation|required|--seat|author|--worker|w|--template|systems",
+        "--tier <TIER>",
+    );
+    env.deny(
+        &format!("{commission}|--tier|standard|--verifier-tier|light"),
+        "--verify",
+    );
+    env.deny(
+        &format!("{commission}|--tier|standard|--verify|--verifier-tier|light"),
+        "tier light not configured",
+    );
+    assert_eq!(fs::read(&file).expect("ledger"), before);
+}
+
+#[test]
+fn mixedtiers() {
+    let env = Env::new();
+    env.run("template|set|--name|systems|--tier|leader|--supply|grok:grok-5@high");
+    env.run("template|set|--name|systems|--tier|light|--supply|codex:review@low");
+    let list = env.run("template|list");
+    assert_eq!(list[0]["tiers"]["leader"][0]["model"], "grok-5");
+
+    env.run("formation|create|--id|manual|--goal|g|--seat|author:author");
+    let binding = env.run(
+        "seat|bind|--formation|manual|--seat|author|--worker|w|--template|systems|--tier|leader",
+    );
+    assert_eq!(binding["snapshot"]["tier"], "leader");
+
+    env.run("commission|--formation|mixed|--goal|g|--cwd|CWD|--template|systems|--tier|leader|--verify|--verifier-tier|light|--distinct|--summary|work|--idle|5");
+    let done = env.wait("mixed");
+    assert_eq!(done["closable"], true, "{done}");
+    assert_eq!(done["reviews"].as_array().expect("reviews").len(), 2);
+    assert_eq!(snapof(&done, "author")["tier"], "leader");
+    assert_eq!(snapof(&done, "author")["vendor"], "grok");
+    assert_eq!(snapof(&done, "verifier")["tier"], "light");
+    assert_eq!(snapof(&done, "verifier")["model"], "review");
 }

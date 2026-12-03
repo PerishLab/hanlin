@@ -5,7 +5,6 @@ use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, val
 use hanlin::adaptor::caller::rootguard;
 use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
-use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Duty, Tier, View};
 use hanlin::store::Store;
@@ -60,6 +59,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             cwd,
             template,
             tier,
+            review,
             vendor,
             pin,
             summary,
@@ -74,11 +74,15 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             skip,
         } => render(
             &host.commission(Request {
-                formation,
+                boot: Boot {
+                    formation,
+                    cwd,
+                    template,
+                    tier: level(tier),
+                    idle,
+                },
                 goal,
-                cwd,
-                template,
-                tier: tier.map(level),
+                review: review.map(level),
                 vendor: vendor.map(runtime),
                 pin: pin.as_deref().map(pair).transpose()?,
                 summary,
@@ -87,7 +91,6 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 distinct,
                 repairs,
                 window,
-                idle,
                 caller,
                 origin,
                 skip,
@@ -117,7 +120,7 @@ impl Host<'_> {
         })
     }
 
-    fn commission(&self, req: Request) -> Outcome<View> {
+    fn commission(&self, mut req: Request) -> Outcome<View> {
         rootguard()?;
         if req.distinct && !req.verify {
             return Err(Fault::new(Class::Input, "--distinct requires --verify"));
@@ -129,17 +132,16 @@ impl Host<'_> {
         } else {
             origin(&req.origin)?.or_else(codex)
         };
-        let cwd = resolve(&req.cwd)?;
+        req.boot.cwd = resolve(&req.boot.cwd)?;
         let exe = binary()?;
         let mut errlog = None;
-        let mut tier = Tier::Standard;
         let mut view = Store::mutate(self.home, |s| {
-            tier = prepare(s, &req, &cwd, source.as_ref())?;
-            setup(s, &req, &cwd, source)?;
-            s.attach(&req.formation, bound.caller.clone(), replace)?;
+            prepare(s, &req, source.as_ref())?;
+            setup(s, &req, source)?;
+            s.attach(&req.boot.formation, bound.caller.clone(), replace)?;
             s.assignwith(
                 Task {
-                    formation: req.formation.clone(),
+                    formation: req.boot.formation.clone(),
                     seat: req.seat.clone(),
                     duty: Duty::Implement,
                     summary: req.summary.clone(),
@@ -149,30 +151,14 @@ impl Host<'_> {
                 },
                 req.window,
             )?;
-            preflight(
-                s,
-                &Profile {
-                    formation: &req.formation,
-                    seat: &req.seat,
-                    template: &req.template,
-                    tier: Some(tier),
-                    cwd: &cwd,
-                },
-            )?;
-            errlog = Some(stderrlog(self.home, &req.formation)?);
-            s.inspect(&req.formation)
+            preflight(s, &req.profile())?;
+            errlog = Some(stderrlog(self.home, &req.boot.formation)?);
+            s.inspect(&req.boot.formation)
         })?;
         if view.caller.is_none() {
             view.unavailable = bound.unavailable;
         }
-        let boot = Boot {
-            formation: req.formation,
-            cwd,
-            template: req.template,
-            tier,
-            idle: req.idle,
-        };
-        spawnserve(self.home, &boot, &exe, errlog.expect("log"))?;
+        spawnserve(self.home, &req.boot, &exe, errlog.expect("log"))?;
         Ok(view)
     }
 }

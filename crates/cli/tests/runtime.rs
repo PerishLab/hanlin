@@ -124,7 +124,7 @@ impl Env {
     fn commission(&self, form: &str, cwd: &Path, tpl: &str, verify: bool) -> Output {
         let path = cwd.to_str().expect("utf8");
         let extra = if verify { "|--verify" } else { "" };
-        self.cmd(&format!("commission|--formation|{form}|--goal|ship|--cwd|{path}|--template|{tpl}|--summary|work|--idle|5{extra}")).output().expect("run")
+        self.cmd(&format!("commission|--tier|standard|--formation|{form}|--goal|ship|--cwd|{path}|--template|{tpl}|--summary|work|--idle|5{extra}")).output().expect("run")
     }
 
     fn launch(&self, form: &str, tpl: &str, verify: bool) {
@@ -238,7 +238,7 @@ fn distinctverify() {
     let env = Env::new("solo");
     env.template("mono", &["agy:gemini-4-argon-medium"]);
     env.template("dual", &["agy:gemini-4-argon-medium", "codex:gpt-6.2-sol"]);
-    let bad = env.cmd("commission|--formation|f-no|--goal|g|--cwd|CWD|--template|mono|--summary|w|--verify|--distinct").output().expect("r");
+    let bad = env.cmd("commission|--tier|standard|--formation|f-no|--goal|g|--cwd|CWD|--template|mono|--summary|w|--verify|--distinct").output().expect("r");
     assert!(!bad.status.success() && stderr(&bad).contains("no distinct-vendor healthy candidate"));
     env.launch("f-mono", "mono", true);
     let vm = env.wait("f-mono", "10");
@@ -246,7 +246,7 @@ fn distinctverify() {
     let ms = vm["seats"].as_array().expect("s");
     assert!(ms.iter().all(|s| s["active"]["snapshot"]["vendor"] == "agy"
         && s["active"]["snapshot"]["confirmed"].is_null()));
-    let ok = env.cmd("commission|--formation|f-dual|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").env("HANLIN_MOCK_NOMODEL", "1").output().expect("r");
+    let ok = env.cmd("commission|--tier|standard|--formation|f-dual|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").env("HANLIN_MOCK_NOMODEL", "1").output().expect("r");
     assert!(ok.status.success(), "{}", stderr(&ok));
     let vd = env.wait("f-dual", "10");
     let seats = vd["seats"].as_array().expect("s");
@@ -261,9 +261,9 @@ fn distinctverify() {
     );
     env.run("formation|create|--id|f-pre|--goal|g|--seat|author:author|--seat|verifier:verifier");
     env.run(
-        "seat|bind|--formation|f-pre|--seat|verifier|--worker|wv|--template|dual|--entry|agy-acp",
+        "seat|bind|--tier|standard|--formation|f-pre|--seat|verifier|--worker|wv|--template|dual|--entry|agy-acp",
     );
-    let pre = env.cmd("commission|--formation|f-pre|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").output().expect("r");
+    let pre = env.cmd("commission|--tier|standard|--formation|f-pre|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").output().expect("r");
     assert!(pre.status.success(), "{}", stderr(&pre));
     let vp = env.wait("f-pre", "10");
     assert!(
@@ -279,9 +279,9 @@ fn distinctverify() {
         ps[1]["active"]["snapshot"]["vendor"]
     );
     env.run("formation|create|--id|f-same|--goal|g|--seat|author:author|--seat|verifier:verifier");
-    env.run("seat|bind|--formation|f-same|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
-    env.run("seat|bind|--formation|f-same|--seat|verifier|--worker|wv|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
-    let same = env.cmd("commission|--formation|f-same|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct").output().expect("r");
+    env.run("seat|bind|--tier|standard|--formation|f-same|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
+    env.run("seat|bind|--tier|standard|--formation|f-same|--seat|verifier|--worker|wv|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
+    let same = env.cmd("commission|--tier|standard|--formation|f-same|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct").output().expect("r");
     assert!(!same.status.success() && stderr(&same).contains("policy:"));
 }
 

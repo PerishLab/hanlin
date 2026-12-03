@@ -42,13 +42,25 @@ pub enum Access {
     Inherit,
 }
 
-#[derive(Clone, Copy, Default, ValueEnum)]
+#[derive(Clone, Copy, ValueEnum)]
 pub enum Level {
+    #[value(help = "Low uncertainty, mechanical work or strong deterministic checks")]
     Light,
-    #[default]
+    #[value(help = "Routine engineering changes")]
     Standard,
+    #[value(help = "Difficult engineering with a known direction")]
     Heavy,
+    #[value(help = "Unclear complexity, unknown root cause or architecture-wide investigation")]
+    Leader,
 }
+
+pub const TIERING: &str = "\
+Choose the tier by uncertainty and deterministic gate coverage.
+Start with light for mechanical work, read-only surveys, and work strongly covered by deterministic gates.
+
+Before using leader, ask the user unless they already authorized it for this delegation.
+Explain what remains uncertain, which lower-cost investigations or splits you tried,
+and how many seats need leader.";
 
 pub fn windowhelp() -> String {
     use hanlin::model::Window;
@@ -199,13 +211,57 @@ pub fn level(val: Level) -> Tier {
         Level::Light => Tier::Light,
         Level::Standard => Tier::Standard,
         Level::Heavy => Tier::Heavy,
+        Level::Leader => Tier::Leader,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::home;
+    use super::{Level, home, level};
+    use crate::command::{Cli, Command};
+    use clap::Parser;
+    use hanlin::model::Tier;
     use std::path::PathBuf;
+
+    #[test]
+    fn verifiertier() {
+        let args = [
+            "hanlin",
+            "commission",
+            "--formation",
+            "f",
+            "--goal",
+            "g",
+            "--cwd",
+            ".",
+            "--template",
+            "craft",
+            "--summary",
+            "s",
+            "--tier",
+            "leader",
+        ];
+        for (flags, expected) in [
+            (vec!["--verify"], None),
+            (
+                vec!["--verify", "--verifier-tier", "light"],
+                Some(Tier::Light),
+            ),
+        ] {
+            let cli = Cli::try_parse_from(args.into_iter().chain(flags)).expect("parse");
+            let Some(Command::Commission {
+                tier: Level::Leader,
+                review,
+                ..
+            }) = cli.command
+            else {
+                panic!("expected commission with leader tier");
+            };
+            assert_eq!(review.map(level), expected);
+        }
+        let err = Cli::try_parse_from(args.into_iter().chain(["--verifier-tier", "light"]));
+        assert!(matches!(err, Err(e) if e.to_string().contains("--verify")));
+    }
 
     #[test]
     fn explicit() {

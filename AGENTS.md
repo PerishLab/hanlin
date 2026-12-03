@@ -36,7 +36,7 @@ Hanlin ships the governed Rust workspace (`crates/lib` and `crates/cli`, with
 dependency direction `cli -> lib`) providing:
 
 - Locked atomic local coordination ledger (`Store` over `radicula-lock`) with
-  orthogonal domain `Template` x fixed `Tier` (`light` / `standard` / `heavy`)
+  orthogonal domain `Template` x fixed `Tier` (`light` / `standard` / `heavy` / `leader`)
   supply pools with optional `@<effort>` reasoning overrides, monotonic
   `Seat`/`Binding` lifecycle guards, idempotent `Post` sequence advancement,
   independent per-reader `Cursor` acknowledgement, `Obligation` anti-self-review
@@ -69,8 +69,9 @@ dependency direction `cli -> lib`) providing:
   text and 32-row / 64 KiB response bounds), automatic
   `Author -> Verifier -> Repair` promotion (pairing default `author` with
   `verifier` and each named `<seat>` with `verifier-<seat>` in that seat's
-  `cwd`, `template` and `tier`, with manual `verifier` fallback, promoting each
-  submitted author obligation immediately without waiting on sibling seats,
+  `cwd` and `template`, with an optional verifier tier and manual `verifier`
+  fallback, promoting each submitted author obligation immediately without
+  waiting on sibling seats,
   bounding automatic `Repair` loops per formation via `--repairs`, default `3`,
   with `@coordinator` escalation posts and scope-anchored `Verify` prompts),
   native upstream caller wakeups, and zero-token blocking
@@ -100,23 +101,22 @@ through Wharf Depot as the sole authority for each release generation.
   reserved `verifier-<seat>`; `verifier` and `verifier-*` are reserved verifier
   seat names) that may exist vacant before a worker binds, hold one active
   binding, or await reassignment while preserving pending obligations. Under
-  `--verify`, `verifier-<seat>` inherits the reviewed target's `cwd`,
-  `template` and `tier`, automatically rebinding to align process `cwd` if the
-  target configuration changes while the verifier seat is idle; a manually
-  bound single `verifier` remains supported as a fallback.
+  `--verify`, `verifier-<seat>` inherits the reviewed target's `cwd` and
+  `template`. It uses the author's tier unless the commission supplies
+  `--verifier-tier`. It automatically rebinds when its required profile changes
+  while the seat is idle. A manually bound single `verifier` serves as a fallback.
 - **Binding**: One monotonic lease associating a registered worker instance and
   ephemeral role with a `Seat`. Voluntary release, observed disconnect and
   authority revocation are distinct events; superseded bindings cannot speak
   for, close or release the seat.
 - **Template**: A mutable domain capability preset organized orthogonally by
-  fixed `Tier` (`light`, `standard`, `heavy`), each naming a verified supply
-  pool of `(vendor, model, effort?)` execution candidates alongside an explicit
+  fixed `Tier` (`light`, `standard`, `heavy`, `leader`), each naming a verified
+  supply pool of `(vendor, model, effort?)` candidates alongside an explicit
   permission `Policy` (`autonomous` default or `inherit`) calibrated for bounded
-  whole-problem work. Routine dispatch names a template domain and optional
-  `--tier` (defaulting to the seat's saved tier or `standard`) while Hanlin
-  selects a healthy candidate (`--verify` binds an independent seat—`verifier`
+  whole-problem work. Both `commission` and `seat bind` require an explicit
+  `--tier` alongside the template domain. Hanlin selects a healthy candidate (`--verify` binds an independent seat—`verifier`
   for `author`, or `verifier-<seat>` for a named `<seat>` inheriting target
-  `cwd`, `template` and `tier`—and prefers a distinct vendor when available,
+  `cwd` and `template`—and prefers a distinct vendor when available,
   while `--distinct` enforces strict cross-vendor supply scoped to the
   author vendor(s) reviewed by that verifier seat) and snapshots the requested
   tier, model, effort,
@@ -136,8 +136,10 @@ through Wharf Depot as the sole authority for each release generation.
   windows. When a window expires, `serve` records one board post mentioning
   `@coordinator` with the seat, obligation, expected duration and elapsed time.
   The existing caller callback delivers it while work continues.
-  Paired verifiers choose their own supply. `seat bind` accepts the same flags
-  to select a vendor or exact candidate for the binding.
+  Paired verifiers choose supply from the author's tier by default. Pass
+  `--verifier-tier` with `commission --verify` to select a different tier.
+  `seat bind` accepts the same supply preference flags to select a vendor or
+  exact candidate for the binding.
 - **Post**: An idempotent, ordered board entry separating board sequence
   advancement from addressee mention, reader cursor acknowledgement and
   required response.
@@ -149,6 +151,30 @@ through Wharf Depot as the sole authority for each release generation.
   harness adaptor (`queued`, `accepted`, `started`, `completed`, `unknown`,
   `failed`, `limited` or `auth`), kept separate from Hanlin's own recorded
   obligations and review verdicts.
+
+## Tier selection
+
+Choose the author and verifier tiers independently by uncertainty and
+deterministic gate coverage. Start with `light` for low-uncertainty work such
+as read-only surveys, rebases, mechanical fixes, or small changes covered by
+strong tests and build checks. Use `standard` for routine engineering changes,
+`heavy` for difficult implementation or review with a known direction, and
+`leader` for work that needs the strongest models because complexity is
+still unclear, the root cause is unknown, or the problem spans the architecture.
+
+Before using `leader` for either seat, ask the user unless they already authorized
+it for this delegation. Explain which uncertainty remains, what lower-cost
+investigation or decomposition you tried, and how many seats need `leader`.
+The coordinator applies this convention through delegation guidance.
+
+```sh
+hanlin commission --formation wave-1 --goal "Ship API and UI" --seat api \
+  --cwd PATH_A --template craft --tier heavy --verify --verifier-tier light \
+  --summary "Implement the API contract"
+hanlin commission --formation wave-1 --goal "Ship API and UI" --seat ui \
+  --cwd PATH_B --template craft --tier standard --verify --verifier-tier light \
+  --summary "Update the UI integration"
+```
 
 ## Invariants
 
@@ -176,8 +202,9 @@ through Wharf Depot as the sole authority for each release generation.
   Independent verification binds to the specific artifact and its authoring
   worker and binding, refusing self-review across role switches. Default
   `author` pairs with `verifier`, while a named `<seat>` under `--verify`
-  pairs with `verifier-<seat>` (inheriting target `cwd`, `template` and `tier`,
-  auto-rebinding when idle if target configuration changes, with manual single
+  pairs with `verifier-<seat>` (inheriting target `cwd` and `template` and
+  using the author's tier or its explicitly selected verifier tier,
+  auto-rebinding when idle if the required profile changes, with manual single
   `verifier` fallback). Each submitted author obligation promotes immediately
   to `Verify` whenever its paired verifier seat has no same-seat pending
   obligation blocking it, without waiting on parallel sibling author seats.

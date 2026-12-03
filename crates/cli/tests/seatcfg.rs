@@ -95,7 +95,7 @@ impl Env {
 
     fn comm(&self, dir: Option<&Path>, seat: &str, extra: &str) -> Output {
         let f = &self.form;
-        self.call(dir, &format!("commission|--formation|{f}|--goal|g|--seat|{seat}|--summary|{seat}|--idle|6|{extra}"))
+        self.call(dir, &format!("commission|--tier|standard|--formation|{f}|--goal|g|--seat|{seat}|--summary|{seat}|--idle|6|{extra}"))
     }
 
     fn start(&self, seat: &str, cwd: &Path, extra: &str) {
@@ -284,7 +284,7 @@ fn fallbackcwd() {
     let env = Env::new("f-fb");
     env.run("formation|create|--id|f-fb|--goal|fb|--seat|legacy:author|--seat|verifier:verifier");
     let b1 = env.id(
-        "seat|bind|--formation|f-fb|--seat|legacy|--worker|w1|--template|alpha|--entry|agy-acp",
+        "seat|bind|--tier|standard|--formation|f-fb|--seat|legacy|--worker|w1|--template|alpha|--entry|agy-acp",
     );
     let o1 =
         env.id("obligation|assign|--formation|f-fb|--seat|legacy|--duty|implement|--summary|old");

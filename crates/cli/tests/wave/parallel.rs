@@ -101,7 +101,7 @@ fn distinctseats() {
     );
     for seat in ["red", "blue", "green"] {
         let out = env.raw(&format!(
-            "commission|--formation|f-pair|--goal|g|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--distinct|--summary|{seat}|--idle|10"
+            "commission|--tier|standard|--formation|f-pair|--goal|g|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--distinct|--summary|{seat}|--idle|10"
         ));
         assert!(out.status.success(), "{}", super::stderr(&out));
     }
@@ -141,7 +141,7 @@ fn parallelcwd() {
     for (seat, cwd) in [("one", &dirs[0]), ("two", &dirs[1]), ("three", &dirs[2])] {
         let out = env
             .cmd(&format!(
-                "commission|--formation|f-cwd|--goal|g|--cwd|{}|--template|craft|--seat|{seat}|--verify|--distinct|--summary|{seat}|--idle|12",
+                "commission|--tier|standard|--formation|f-cwd|--goal|g|--cwd|{}|--template|craft|--seat|{seat}|--verify|--distinct|--summary|{seat}|--idle|12",
                 cwd.display()
             ))
             .env("HANLIN_TEST_REC", &rec)
@@ -197,7 +197,7 @@ fn quiesceonce() {
     let caller = format!("agy:{}", log.display());
     let start = env
         .cmd(&format!(
-            "commission|--formation|f-q|--goal|g|--cwd|CWD|--template|scholar|--seat|alpha|--verify|--summary|a|--idle|10|--caller|{caller}"
+            "commission|--tier|standard|--formation|f-q|--goal|g|--cwd|CWD|--template|scholar|--seat|alpha|--verify|--summary|a|--idle|10|--caller|{caller}"
         ))
         .env("HANLIN_MOCK_CALLER", &mock)
         .env("HANLIN_MOCK_LOG", &log)
@@ -205,7 +205,7 @@ fn quiesceonce() {
         .expect("c1");
     assert!(start.status.success(), "{}", super::stderr(&start));
     let two = env
-        .cmd("commission|--formation|f-q|--goal|g|--cwd|CWD|--template|scholar|--seat|beta|--verify|--summary|b|--idle|10")
+        .cmd("commission|--tier|standard|--formation|f-q|--goal|g|--cwd|CWD|--template|scholar|--seat|beta|--verify|--summary|b|--idle|10")
         .env("HANLIN_MOCK_CALLER", &mock)
         .env("HANLIN_MOCK_LOG", &log)
         .output()

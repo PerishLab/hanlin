@@ -101,7 +101,7 @@ fn autowake() {
     let env = Env::new("idle");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
-        "commission --goal deliver --summary work --idle 2 --formation f-wake --cwd CWD --template solo --seat author --window medium",
+        "commission --tier standard --goal deliver --summary work --idle 2 --formation f-wake --cwd CWD --template solo --seat author --window medium",
     );
     assert_eq!(view["waiting"][0]["timing"]["window"], "medium");
     assert_eq!(
@@ -125,7 +125,7 @@ fn autowake() {
     );
     env.hub.set("disk");
     let again = env.ok(
-        "commission --goal deliver --summary work --idle 1 --formation f-disk --cwd CWD --template solo --seat author",
+        "commission --tier standard --goal deliver --summary work --idle 1 --formation f-disk --cwd CWD --template solo --seat author",
     );
     assert!(again["caller"].is_null());
     assert!(
@@ -142,7 +142,7 @@ fn callernone() {
     let env = Env::new("idle");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
-        "commission --goal deliver --summary work --idle 1 --formation f-none --cwd CWD --template solo --seat author --caller none",
+        "commission --tier standard --goal deliver --summary work --idle 1 --formation f-none --cwd CWD --template solo --seat author --caller none",
     );
     assert!(view["caller"].is_null());
     assert!(view.get("unavailable").is_none());
@@ -155,7 +155,7 @@ fn noretry() {
     let env = Env::new("drop");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
-        "commission --goal deliver --summary work --idle 1 --formation f-drop --cwd CWD --template solo --seat author",
+        "commission --tier standard --goal deliver --summary work --idle 1 --formation f-drop --cwd CWD --template solo --seat author",
     );
     assert!(
         view["caller"]["target"]
@@ -193,7 +193,7 @@ fn noretry() {
 fn separate() {
     let env = Env::new("mixed");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
-    env.ok("commission --goal deliver --summary work --idle 1 --formation f-mixed --cwd CWD --template solo --seat author");
+    env.ok("commission --tier standard --goal deliver --summary work --idle 1 --formation f-mixed --cwd CWD --template solo --seat author");
     until(|| {
         env.ok("status --formation f-mixed")["caller"]["helddigest"]["reason"]
             .as_str()
@@ -235,10 +235,11 @@ fn resumed(mode: &'static str) -> (Env, u64) {
     let env = Env::new(mode);
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     env.ok("formation create --id f --goal deliver --seat author:author --caller auto");
-    let binding =
-        env.ok("seat bind --formation f --seat author --worker first --template solo")["id"]
-            .as_u64()
-            .unwrap();
+    let binding = env
+        .ok("seat bind --tier standard --formation f --seat author --worker first --template solo")
+        ["id"]
+        .as_u64()
+        .unwrap();
     let id = env.ok("obligation assign --formation f --seat author --summary work --duty implement --window short")["id"].as_u64().unwrap();
     let started = SystemTime::now() - Duration::from_secs(1000);
     Store::mutate(&env.dir.path().join("state"), |s| {

@@ -23,7 +23,7 @@ fn preferred() {
         ("pin", "--pin|codex:m@high", "high"),
     ] {
         env.run(&format!(
-            "{}|--verify|--distinct|{flag}",
+            "{}|--tier|standard|--verify|--distinct|{flag}",
             commission(form, "dual")
         ));
         let view = env.wait(form);
@@ -67,13 +67,17 @@ fn rejected() {
     for (template, flags, reason) in [
         (
             "dual",
-            "--vendor|codex",
+            "--tier|standard|--vendor|codex",
             "vendor codex not healthy in template: dual",
         ),
-        ("dual", "--pin|codex:m@low", "pinned candidate not healthy"),
         (
             "dual",
-            "--pin|agy:fixture@low",
+            "--tier|standard|--pin|codex:m@low",
+            "pinned candidate not healthy",
+        ),
+        (
+            "dual",
+            "--tier|standard|--pin|agy:fixture@low",
             "pinned candidate not healthy",
         ),
         (
@@ -83,17 +87,17 @@ fn rejected() {
         ),
         (
             "dual",
-            "--vendor|agy|--pin|agy:fixture",
+            "--tier|standard|--vendor|agy|--pin|agy:fixture",
             "cannot be used with",
         ),
         (
             "single",
-            "--vendor|agy|--verify|--distinct",
+            "--tier|standard|--vendor|agy|--verify|--distinct",
             "no distinct-vendor healthy candidate",
         ),
         (
             "single",
-            "--pin|agy:fixture|--verify|--distinct",
+            "--tier|standard|--pin|agy:fixture|--verify|--distinct",
             "no distinct-vendor healthy candidate",
         ),
     ] {
@@ -113,7 +117,8 @@ fn conflict() {
         "template|set|--name|dual|--supply|agy:fixture|--supply|codex:m@low|--supply|codex:m@high",
     );
     env.run("formation|create|--id|held|--goal|g|--seat|author:author");
-    let bind = "seat|bind|--formation|held|--seat|author|--worker|holder|--template|dual";
+    let bind =
+        "seat|bind|--tier|standard|--formation|held|--seat|author|--worker|holder|--template|dual";
     let binding = env.run(&format!("{bind}|--vendor|codex"));
     assert_eq!(binding["snapshot"]["vendor"], "codex");
     assert_eq!(binding["snapshot"]["effort"], "low");
@@ -138,7 +143,10 @@ fn conflict() {
             "conflict: pinned candidate mismatches existing binding",
         ),
     ] {
-        env.deny(&format!("{}|{flags}", commission("held", "dual")), reason);
+        env.deny(
+            &format!("{}|--tier|standard|{flags}", commission("held", "dual")),
+            reason,
+        );
     }
     assert_eq!(ledger(&env), before);
     assert!(!env.home.join("logs").exists());

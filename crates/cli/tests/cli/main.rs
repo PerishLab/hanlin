@@ -81,7 +81,14 @@ impl Host {
 
     fn comm(&self, form: &str, cwd: &Path, tpl: &str, extra: &[&str]) -> Output {
         self.command()
-            .args(["--home", s(&self.home), "--json", "commission"])
+            .args([
+                "--home",
+                s(&self.home),
+                "--json",
+                "commission",
+                "--tier",
+                "standard",
+            ])
             .args(["--formation", form, "--goal", "g", "--cwd"])
             .arg(cwd)
             .args(["--template", tpl, "--summary", "s"])
@@ -113,7 +120,7 @@ fn workflow() {
     assert_eq!(t["name"], "scholar");
     h.run("formation|create|--id|alpha|--goal|deliver m1|--seat|author:author|--seat|verifier:verifier");
     let b1 = h.run(
-        "seat|bind|--formation|alpha|--seat|author|--worker|w1|--template|scholar|--entry|agy-acp",
+        "seat|bind|--tier|standard|--formation|alpha|--seat|author|--worker|w1|--template|scholar|--entry|agy-acp",
     );
     let o1 =
         h.run("obligation|assign|--formation|alpha|--seat|author|--duty|implement|--summary|build");
@@ -122,7 +129,7 @@ fn workflow() {
         o1["id"], b1["id"]
     ));
     let o2 = h.run(&format!("obligation|assign|--formation|alpha|--seat|verifier|--duty|verify|--summary|audit|--against|{}", o1["id"]));
-    let b2 = h.run("seat|bind|--formation|alpha|--seat|verifier|--worker|w2|--template|scholar|--entry|codex-app");
+    let b2 = h.run("seat|bind|--tier|standard|--formation|alpha|--seat|verifier|--worker|w2|--template|scholar|--entry|codex-app");
     assert_eq!(b2["snapshot"]["vendor"], "codex");
     h.run(&format!(
         "obligation|judge|--obligation|{}|--binding|{}|--approved|true|--detail|ok",
@@ -198,7 +205,7 @@ fn survival() {
     ];
     h.run("template|set|--name|pgid|--supply|agy:gemini-4-argon-medium");
     let tail = format!(
-        "--home|{}|--json|commission|--formation|f-pgid|--goal|g|--cwd|{}|--template|pgid|--summary|s|--idle|5",
+        "--home|{}|--json|commission|--tier|standard|--formation|f-pgid|--goal|g|--cwd|{}|--template|pgid|--summary|s|--idle|5",
         s(&h.home),
         s(&h.work)
     );

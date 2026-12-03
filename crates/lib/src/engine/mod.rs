@@ -86,6 +86,7 @@ impl Store {
                     role,
                     template: None,
                     tier: None,
+                    review: None,
                     vendor: None,
                     pin: None,
                     cwd: None,
@@ -157,6 +158,7 @@ impl Store {
             role: role.to_owned(),
             template: None,
             tier: None,
+            review: None,
             vendor: None,
             pin: None,
             cwd: None,
@@ -164,6 +166,12 @@ impl Store {
             current: None,
             history: Vec::new(),
         });
+        Ok(())
+    }
+
+    pub fn reviewtier(&mut self, formation: &str, seat: &str, tier: Option<Tier>) -> Outcome<()> {
+        self.checkopen(formation)?;
+        self.slot(formation, seat)?.review = tier;
         Ok(())
     }
 

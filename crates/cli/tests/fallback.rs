@@ -182,7 +182,7 @@ fn codexfallback() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
     env.run(
-        "commission|--formation|f-fb|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5",
+        "commission|--tier|standard|--formation|f-fb|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5",
     );
     until(|| env.work.join("t1.seen").exists() && activity(&env.status("f-fb")) == "running");
 
@@ -222,7 +222,7 @@ fn codexfallback() {
 fn steerorder() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
-    env.run("commission|--formation|f-ack|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5");
+    env.run("commission|--tier|standard|--formation|f-ack|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5");
     until(|| env.work.join("t1.seen").exists() && activity(&env.status("f-ack")) == "running");
     env.run(
         "post|--formation|f-ack|--author|coordinator|--key|s1|--body|q?|--mention|author|--reply",
@@ -256,7 +256,7 @@ fn steerorder() {
 fn checklimit(form: &str, earlysub: bool) {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
-    env.run(&format!("commission|--formation|{form}|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5"));
+    env.run(&format!("commission|--tier|standard|--formation|{form}|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5"));
     until(|| env.work.join("t1.seen").exists() && activity(&env.status(form)) == "running");
     if earlysub {
         gate(&env.work, "gate.earlysub");

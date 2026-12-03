@@ -206,21 +206,35 @@ fn legacyledger() {
         let form = s.ledger().formations.get("f1").expect("f1");
         let seat = form.seats.get("author").expect("author");
         assert_eq!(seat.tier, None);
+        assert_eq!(seat.review, None);
         let snap = &seat.history[0].snapshot;
         assert_eq!(snap.tier, Tier::Standard);
         assert_eq!(snap.effort, None);
         assert_eq!(snap.charter, None);
         let up = s.define(spec(
             "legacy",
-            Tier::Heavy,
+            Tier::Leader,
             vec![cand(Vendor::Grok, "grok-5", Some("high"))],
             None,
         ))?;
         assert_eq!(up.pool(Tier::Standard).len(), 1);
-        assert_eq!(up.pool(Tier::Heavy).len(), 1);
+        assert_eq!(up.pool(Tier::Leader).len(), 1);
         Ok(())
     })
     .expect("legacyledger");
+    Store::query(dir.path(), |s| {
+        let tpl = &s.ledger().templates["legacy"];
+        assert_eq!(tpl.pool(Tier::Leader)[0].model, "grok-5");
+        assert_eq!(tpl.pool(Tier::Standard)[0].model, "m1");
+        assert_eq!(
+            s.ledger().formations["f1"].seats["author"].history[0]
+                .snapshot
+                .tier,
+            Tier::Standard
+        );
+        Ok(())
+    })
+    .expect("reopen ledger");
 }
 
 #[test]

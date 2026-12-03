@@ -200,7 +200,7 @@ impl Context {
                     worker,
                     role,
                     template,
-                    tier: tier.map(level),
+                    tier: Some(level(tier)),
                     pin: pin.as_deref().map(pair).transpose()?,
                     entry,
                     confirmed,
