@@ -8,7 +8,9 @@ pub use distinct::{reservedseat, verifier, verifierseat, verifierslot};
 pub use supply::Supply;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier};
+use crate::model::{
+    Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier, defaultrepairs,
+};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -102,6 +104,7 @@ impl Store {
             caller: None,
             origin,
             distinct: false,
+            repairs: defaultrepairs(),
         };
         self.ledger
             .formations
@@ -114,6 +117,12 @@ impl Store {
         if distinct {
             form.distinct = true;
         }
+        Ok(())
+    }
+
+    pub fn setrepairs(&mut self, formation: &str, repairs: usize) -> Outcome<()> {
+        let form = self.open(formation)?;
+        form.repairs = repairs;
         Ok(())
     }
 

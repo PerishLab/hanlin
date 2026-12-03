@@ -43,6 +43,8 @@ pub enum Team {
         seat: Vec<String>,
         #[arg(long)]
         caller: Option<String>,
+        #[arg(long)]
+        repairs: Option<usize>,
     },
     Close {
         #[arg(long)]

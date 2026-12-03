@@ -198,6 +198,12 @@ pub struct Formation {
     pub origin: Option<Origin>,
     #[serde(default)]
     pub distinct: bool,
+    #[serde(default = "defaultrepairs")]
+    pub repairs: usize,
+}
+
+pub fn defaultrepairs() -> usize {
+    3
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

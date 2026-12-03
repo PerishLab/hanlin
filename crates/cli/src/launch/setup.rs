@@ -17,6 +17,7 @@ pub struct Request {
     pub seat: String,
     pub verify: bool,
     pub distinct: bool,
+    pub repairs: Option<usize>,
     pub idle: u64,
     pub caller: String,
     pub origin: Vec<String>,
@@ -56,6 +57,17 @@ pub fn prepare(store: &Store, req: &Request, cwd: &Path, origin: Option<&Origin>
                 format!("formation is closed: {}", req.formation),
             ));
         }
+        if let Some(want) = req.repairs
+            && form.repairs != want
+        {
+            return Err(Fault::new(
+                Class::Conflict,
+                format!(
+                    "repairs does not match existing formation: {}",
+                    req.formation
+                ),
+            ));
+        }
         if let Some(origin) = origin
             && match &form.origin {
                 Some(current) => current != origin,
@@ -93,6 +105,9 @@ pub fn setup(store: &mut Store, req: &Request, cwd: &Path, origin: Option<Origin
             seats.push((verifierseat(&req.seat), "verifier".to_owned()));
         }
         store.establish(&req.formation, &req.goal, seats, origin)?;
+        if let Some(limit) = req.repairs {
+            store.setrepairs(&req.formation, limit)?;
+        }
         store.setdistinct(&req.formation, req.distinct)?;
         return store.configurewith(req.profile(cwd), req.supply());
     }
