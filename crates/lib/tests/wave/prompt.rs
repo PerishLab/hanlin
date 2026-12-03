@@ -57,6 +57,7 @@ fn verifyprompt() {
     )));
     assert!(text.contains("(When approving as verifier, omit `--repair author`.)"));
     assert!(!text.contains("Complete the work directly in the workspace."));
+    assert!(!text.contains("git add"));
     assert!(text.contains("non-destructively without modifying tracked source files under review"));
     assert!(
         text.contains("stated task, acceptance criteria, claimed boundary, and repository gates")
@@ -70,6 +71,17 @@ fn verifyprompt() {
     implob.duty = Duty::Implement;
     let impltext = brief(&ctx, &implob, None);
     assert!(impltext.contains("Complete the work directly in the workspace."));
+    assert!(impltext.contains("git add"));
+    assert!(impltext.contains("before running final repository verification checks"));
+    assert!(impltext.contains("staged and uncommitted when settling the obligation"));
+
+    let mut repairob = implob;
+    repairob.duty = Duty::Repair;
+    let repairtext = brief(&ctx, &repairob, None);
+    assert!(repairtext.contains("Complete the work directly in the workspace."));
+    assert!(repairtext.contains("git add"));
+    assert!(repairtext.contains("before running final repository verification checks"));
+    assert!(repairtext.contains("staged and uncommitted when settling the obligation"));
 }
 
 #[test]
