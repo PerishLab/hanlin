@@ -1,6 +1,6 @@
 use super::{Assign, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Vendor};
+use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Tier, Vendor};
 use crate::store::Store;
 use crate::template::exhausted;
 
@@ -67,8 +67,9 @@ impl Store {
         let mut avoid = vec![snap.vendor];
         self.collectauthors(formation, &vseat, &mut avoid);
         self.collectseats(form, &vseat, false, &mut avoid);
+        let tier = slot.review.unwrap_or(snap.tier);
         if !tpl
-            .pool(snap.tier)
+            .pool(tier)
             .iter()
             .any(|c| slot.supply().allows(c) && !avoid.contains(&c.vendor))
         {
@@ -77,7 +78,7 @@ impl Store {
         let current = slot
             .current
             .and_then(|id| slot.history.iter().find(|b| b.id == id));
-        if let Some(binding) = current.filter(|b| kept(b, snap)) {
+        if let Some(binding) = current.filter(|b| kept(b, snap, tier)) {
             self.checkverifier((formation, &vseat), &binding.snapshot, &avoid)?;
         }
         Ok(())
@@ -101,10 +102,10 @@ impl Store {
     }
 }
 
-fn kept(binding: &Binding, want: &Snapshot) -> bool {
+fn kept(binding: &Binding, want: &Snapshot, tier: Tier) -> bool {
     if binding.lifecycle != Lifecycle::Active {
         return false;
     }
     let cur = &binding.snapshot;
-    cur.template == want.template && cur.tier == want.tier && cur.cwd == want.cwd
+    cur.template == want.template && cur.tier == tier && cur.cwd == want.cwd
 }

@@ -129,7 +129,7 @@ fn until<F: FnMut() -> bool>(mut pred: F) {
 #[test]
 fn caploop() {
     let env = Env::new();
-    env.run("commission|--formation|f-cap|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--idle|5");
+    env.run("commission|--tier|standard|--formation|f-cap|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--idle|5");
     let view = env.wait("f-cap");
     assert!(view["waiting"].as_array().expect("w").is_empty());
     assert!(view["unknowns"].as_array().expect("u").is_empty());
@@ -180,7 +180,7 @@ fn caploop() {
 #[test]
 fn capzero() {
     let env = Env::new();
-    env.run("commission|--formation|f-zero|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|0|--idle|5");
+    env.run("commission|--tier|standard|--formation|f-zero|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|0|--idle|5");
     let view = env.wait("f-zero");
     assert!(view["waiting"].as_array().expect("w").is_empty());
     assert_eq!(view["closable"], true);
@@ -199,7 +199,7 @@ fn capzero() {
 #[test]
 fn capone() {
     let env = Env::new();
-    env.run("commission|--formation|f-one|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|1|--idle|5");
+    env.run("commission|--tier|standard|--formation|f-one|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|1|--idle|5");
     let view = env.wait("f-one");
     assert!(view["waiting"].as_array().expect("w").is_empty());
     assert_eq!(view["closable"], true);
@@ -227,7 +227,7 @@ fn capcli() {
 
     let before = ledger(&env.home);
     let bad = env
-        .cmd("commission|--formation|fc-two|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|work|--repairs|1|--idle|5")
+        .cmd("commission|--tier|standard|--formation|fc-two|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|work|--repairs|1|--idle|5")
         .output()
         .expect("run");
     assert!(!bad.status.success());
@@ -239,11 +239,11 @@ fn capcli() {
         after["formations"]["fc-two"]["seats"]
     );
 
-    env.run("commission|--formation|fc-two|--seat|author|--goal|g|--cwd|CWD|--template|dual|--summary|work|--repairs|2|--idle|5");
+    env.run("commission|--tier|standard|--formation|fc-two|--seat|author|--goal|g|--cwd|CWD|--template|dual|--summary|work|--repairs|2|--idle|5");
     env.wait("fc-two");
     assert_eq!(ledger(&env.home)["formations"]["fc-two"]["repairs"], 2);
 
-    env.run("commission|--formation|fc-two|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|work|--idle|5");
+    env.run("commission|--tier|standard|--formation|fc-two|--seat|beta|--goal|g|--cwd|CWD|--template|dual|--summary|work|--idle|5");
     env.wait("fc-two");
     assert_eq!(ledger(&env.home)["formations"]["fc-two"]["repairs"], 2);
 }
@@ -252,10 +252,10 @@ fn capcli() {
 fn capcollide() {
     let env = Env::new();
     env.run("formation|create|--id|f-col|--goal|g|--seat|author:author|--seat|verifier:verifier|--repairs|0");
-    let ba = env.run("seat|bind|--formation|f-col|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp")["id"]
+    let ba = env.run("seat|bind|--tier|standard|--formation|f-col|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp")["id"]
         .as_u64()
         .expect("ba");
-    let bv = env.run("seat|bind|--formation|f-col|--seat|verifier|--worker|wv|--template|dual|--pin|codex:gpt-6.2-sol|--entry|codex-app")["id"]
+    let bv = env.run("seat|bind|--tier|standard|--formation|f-col|--seat|verifier|--worker|wv|--template|dual|--pin|codex:gpt-6.2-sol|--entry|codex-app")["id"]
         .as_u64()
         .expect("bv");
     let ob =

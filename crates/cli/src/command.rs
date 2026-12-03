@@ -120,6 +120,7 @@ pub enum Command {
         #[arg(long, default_value_t = 120)]
         idle: u64,
     },
+    #[command(after_long_help = crate::parse::TIERING)]
     Commission {
         #[arg(long)]
         formation: String,
@@ -130,7 +131,15 @@ pub enum Command {
         #[arg(long)]
         template: String,
         #[arg(long, value_enum)]
-        tier: Option<Level>,
+        tier: Level,
+        #[arg(
+            long = "verifier-tier",
+            value_enum,
+            requires = "verify",
+            value_name = "TIER",
+            help = "Tier for the paired verifier (requires --verify and inherits --tier when omitted)"
+        )]
+        review: Option<Level>,
         #[arg(
             long,
             value_enum,

@@ -173,7 +173,7 @@ impl Env {
 
     fn comm(&self, form: &str, seat: &str, summary: &str) -> Output {
         self.raw(&format!(
-            "commission|--formation|{form}|--goal|ship wave|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"
+            "commission|--tier|standard|--formation|{form}|--goal|ship wave|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"
         ))
     }
 

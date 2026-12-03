@@ -59,6 +59,7 @@ pub enum Team {
 
 #[derive(Subcommand)]
 pub enum Roster {
+    #[command(after_long_help = crate::parse::TIERING)]
     Bind {
         #[arg(long)]
         formation: String,
@@ -71,7 +72,7 @@ pub enum Roster {
         #[arg(long)]
         template: String,
         #[arg(long, value_enum)]
-        tier: Option<Level>,
+        tier: Level,
         #[arg(
             long,
             value_enum,

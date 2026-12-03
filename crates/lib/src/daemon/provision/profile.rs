@@ -18,8 +18,9 @@ pub(super) fn needof(
         .or_else(|| src.and_then(|s| s.template.clone()))
         .or_else(|| slot.template.clone())
         .unwrap_or_else(|| cfg.template.to_owned());
-    let tier = snap
-        .map(|s| s.tier)
+    let tier = slot
+        .review
+        .or_else(|| snap.map(|s| s.tier))
         .or_else(|| src.and_then(|s| s.tier))
         .or(slot.tier)
         .or(cfg.tier)

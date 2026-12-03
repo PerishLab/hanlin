@@ -132,6 +132,8 @@ impl Env {
         let cwd = self.work.to_str().expect("utf8");
         self.invoke(&[
             "commission",
+            "--tier",
+            "standard",
             "--formation",
             form,
             "--goal",

@@ -31,9 +31,11 @@ fn setup(env: &Env) {
     ]);
 }
 
-fn commission<'a>(env: &'a Env, seat: &'a str) -> [&'a str; 17] {
+fn commission<'a>(env: &'a Env, seat: &'a str) -> [&'a str; 19] {
     [
         "commission",
+        "--tier",
+        "standard",
         "--formation",
         "wave",
         "--goal",
@@ -85,6 +87,8 @@ fn depth() {
     let args = [
         "seat",
         "bind",
+        "--tier",
+        "standard",
         "--formation",
         "wave",
         "--seat",
@@ -229,6 +233,8 @@ fn binding() {
     let bind = [
         "seat",
         "bind",
+        "--tier",
+        "standard",
         "--formation",
         "wave",
         "--template",

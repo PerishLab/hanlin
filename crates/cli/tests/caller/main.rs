@@ -103,7 +103,7 @@ impl Env {
     }
 
     fn comm(&self, form: &str, seat: &str, tpl: &str, extra: &str) -> Command {
-        self.cmdline(&format!("commission --goal deliver --summary work --idle 3 --formation {form} --cwd CWD --template {tpl} --seat {seat} {extra}"))
+        self.cmdline(&format!("commission --tier standard --goal deliver --summary work --idle 3 --formation {form} --cwd CWD --template {tpl} --seat {seat} {extra}"))
     }
 
     fn serve(&self, form: &str, idle: &str) -> Command {

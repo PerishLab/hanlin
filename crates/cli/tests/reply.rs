@@ -151,7 +151,7 @@ fn idlewake() {
     env.run(
         "template|set|--name|scholar|--supply|agy:gemini-4-argon-medium|--supply|codex:gpt-6.2-sol",
     );
-    env.run("commission|--formation|f-idle|--goal|ship|--cwd|CWD|--template|scholar|--verify|--summary|build|--idle|1");
+    env.run("commission|--tier|standard|--formation|f-idle|--goal|ship|--cwd|CWD|--template|scholar|--verify|--summary|build|--idle|1");
     assert_eq!(env.wait("f-idle")["status"], "open");
     until(|| env.run("serve|--formation|f-idle|--cwd|CWD|--template|scholar|--idle|0") == true);
     assert_eq!((env.count("prompts.log"), env.count("verify.log")), (1, 1));
@@ -174,7 +174,7 @@ fn idlewake() {
     assert_eq!(len(&env.run("status|--formation|f-idle"), "reviews"), 3);
 
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
-    env.run("commission|--formation|f-res|--goal|res|--cwd|CWD|--template|solo|--summary|fast|--idle|10");
+    env.run("commission|--tier|standard|--formation|f-res|--goal|res|--cwd|CWD|--template|solo|--summary|fast|--idle|10");
     let res1 = env.wait("f-res");
     assert_eq!(res1["status"], "open");
     assert_eq!(len(&res1, "reviews"), 1);
@@ -199,7 +199,7 @@ fn busysteer() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     for s in ["alpha", "beta"] {
-        assert!(env.cmd(&format!("commission|--formation|f-busy|--goal|ship|--cwd|CWD|--template|solo|--seat|{s}|--summary|work|--idle|5"), "alpha,beta").output().expect("comm").status.success());
+        assert!(env.cmd(&format!("commission|--tier|standard|--formation|f-busy|--goal|ship|--cwd|CWD|--template|solo|--seat|{s}|--summary|work|--idle|5"), "alpha,beta").output().expect("comm").status.success());
     }
     until(|| env.3.join("alpha.started").exists() && env.3.join("beta.started").exists());
     let q = "post|--formation|f-busy|--author|coordinator|--key|followup-busy|--body|which test?|--mention|alpha|--mention|beta|--reply";
@@ -221,7 +221,7 @@ fn busysteer() {
     let e2 = Env::new();
     e2.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     fs::write(e2.3.join("skip.decide"), "1").expect("skip");
-    assert!(e2.cmd("commission|--formation|f-miss|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5", "author").output().expect("comm").status.success());
+    assert!(e2.cmd("commission|--tier|standard|--formation|f-miss|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5", "author").output().expect("comm").status.success());
     until(|| e2.3.join("author.started").exists());
     e2.run("post|--formation|f-miss|--author|coordinator|--key|q-miss|--body|q|--mention|author|--reply");
     until(|| e2.3.join("author.steer").exists());
@@ -246,7 +246,7 @@ fn busysteer() {
 fn quietposts() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
-    env.run("commission|--formation|f-quiet|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|1");
+    env.run("commission|--tier|standard|--formation|f-quiet|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|1");
     env.wait("f-quiet");
     let bc = env.run("post|--formation|f-quiet|--author|coordinator|--key|bc-1|--body|q");
     let dup = env.run("post|--formation|f-quiet|--author|coordinator|--key|bc-1|--body|");

@@ -6,7 +6,7 @@ fn readpost() {
     h.run("formation|create|--id|f1|--goal|g1|--seat|author:author|--seat|verifier:verifier");
     h.run("formation|create|--id|f2|--goal|g2|--seat|alpha:author");
     let b1 =
-        h.run("seat|bind|--formation|f1|--seat|author|--worker|w1|--template|solo|--entry|agy-acp");
+        h.run("seat|bind|--tier|standard|--formation|f1|--seat|author|--worker|w1|--template|solo|--entry|agy-acp");
     let ob = h.run("obligation|assign|--formation|f1|--seat|author|--duty|implement|--summary|s");
     h.run(&format!(
         "obligation|submit|--obligation|{}|--binding|{}|--artifact|a1",
@@ -17,7 +17,7 @@ fn readpost() {
         ob["id"]
     ));
     let bv = h.run(
-        "seat|bind|--formation|f1|--seat|verifier|--worker|wv|--template|solo|--entry|agy-acp",
+        "seat|bind|--tier|standard|--formation|f1|--seat|verifier|--worker|wv|--template|solo|--entry|agy-acp",
     );
     h.run(&format!(
         "obligation|judge|--obligation|{}|--binding|{}|--approved|true|--detail|ok",
@@ -61,11 +61,11 @@ fn readpost() {
         "policy:",
     );
     h.deny(
-        "seat|bind|--formation|f1|--seat|author|--worker|w9|--template|solo|--entry|agy-acp",
+        "seat|bind|--tier|standard|--formation|f1|--seat|author|--worker|w9|--template|solo|--entry|agy-acp",
         "policy:",
     );
     assert_eq!(fs::read(h.home.join("ledger.json")).expect("same"), closed);
-    h.run("seat|bind|--formation|f2|--seat|alpha|--worker|w2|--template|solo|--entry|agy-acp");
+    h.run("seat|bind|--tier|standard|--formation|f2|--seat|alpha|--worker|w2|--template|solo|--entry|agy-acp");
     let cross = format!(
         "obligation|assign|--formation|f2|--seat|alpha|--duty|verify|--summary|x|--against|{}",
         ob["id"]

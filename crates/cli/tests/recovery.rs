@@ -107,7 +107,7 @@ impl Env {
     fn launch(&self, form: &str, tpl: &str) {
         let t = format!("template|set|--name|{tpl}|--supply|agy:gemini-4-argon-medium");
         self.run(&t);
-        self.run(&format!("commission|--formation|{form}|--goal|ship|--cwd|CWD|--template|{tpl}|--summary|work|--idle|1"));
+        self.run(&format!("commission|--tier|standard|--formation|{form}|--goal|ship|--cwd|CWD|--template|{tpl}|--summary|work|--idle|1"));
     }
 
     fn run(&self, line: &str) -> Value {
@@ -221,9 +221,9 @@ fn passivecompat() {
     let a = s["author"].as_object_mut().expect("s");
     a.remove("delivered");
     fs::write(env.1.join("ledger.json"), raw.to_string()).expect("w");
-    env.run("commission|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|author|--summary|a|--idle|1");
+    env.run("commission|--tier|standard|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|author|--summary|a|--idle|1");
     env.wait("f-old");
-    env.run("commission|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|1");
+    env.run("commission|--tier|standard|--formation|f-old|--goal|old|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|1");
     env.wait("f-old");
     let seen = fs::read_to_string(env.2.join("prompts.seen")).expect("seen");
     assert!(!seen.contains("old passive") && !seen.contains("future passive"));

@@ -137,7 +137,7 @@ impl Env {
     }
 
     fn commission(&self, form: &str, seat: &str, summary: &str) {
-        self.run(&format!("commission|--formation|{form}|--goal|recover live seat|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"));
+        self.run(&format!("commission|--tier|standard|--formation|{form}|--goal|recover live seat|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"));
     }
 
     fn status(&self, form: &str) -> Value {
@@ -203,12 +203,12 @@ fn boundary() {
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     fs::write(env.work.join("gate.betaok"), "ok").expect("betaok");
     fs::write(env.work.join("hold.beta"), "1").expect("holdbeta");
-    env.run("commission|--formation|f-bound|--goal|bound|--cwd|CWD|--template|solo|--seat|alpha|--summary|a|--idle|10");
+    env.run("commission|--tier|standard|--formation|f-bound|--goal|bound|--cwd|CWD|--template|solo|--seat|alpha|--summary|a|--idle|10");
     until(|| {
         env.work.join("alpha.started").exists()
             && env.status("f-bound")["seats"][0]["active"]["activity"] == "running"
     });
-    env.run("commission|--formation|f-bound|--goal|bound|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|10");
+    env.run("commission|--tier|standard|--formation|f-bound|--goal|bound|--cwd|CWD|--template|solo|--seat|beta|--summary|b|--idle|10");
     until(|| env.work.join("beta.handshake").exists());
     env.run("post|--formation|f-bound|--author|coordinator|--key|req-1|--body|q?|--mention|alpha|--reply");
     env.run("post|--formation|f-bound|--author|coordinator|--key|pas-2|--body|fyi|--mention|alpha");
@@ -232,8 +232,8 @@ fn dualteam(env: &Env, form: &str) -> u64 {
         "formation|create|--id|{form}|--goal|u|--seat|author:author|--seat|verifier:verifier"
     );
     env.run(&mk);
-    let bid = env.id(&format!("seat|bind|--formation|{form}|--seat|author|--worker|wa|--template|dual|--entry|agy-acp|--distinct"));
-    env.run(&format!("seat|bind|--formation|{form}|--seat|verifier|--worker|wv|--template|dual|--entry|codex-app|--distinct"));
+    let bid = env.id(&format!("seat|bind|--tier|standard|--formation|{form}|--seat|author|--worker|wa|--template|dual|--entry|agy-acp|--distinct"));
+    env.run(&format!("seat|bind|--tier|standard|--formation|{form}|--seat|verifier|--worker|wv|--template|dual|--entry|codex-app|--distinct"));
     bid
 }
 
@@ -243,7 +243,7 @@ fn unhealthyreuse() {
     ["dual", "dual2"].into_iter().for_each(|d| env.dual(d));
     dualteam(&env, "f-unh");
     env.run("template|health|--name|dual|--vendor|codex|--healthy|false");
-    let idem = env.raw("seat|bind|--formation|f-unh|--seat|verifier|--worker|wv|--template|dual2|--entry|codex-app|--distinct");
+    let idem = env.raw("seat|bind|--tier|standard|--formation|f-unh|--seat|verifier|--worker|wv|--template|dual2|--entry|codex-app|--distinct");
     assert!(!idem.status.success() && String::from_utf8_lossy(&idem.stderr).contains("policy:"));
     env.run("obligation|assign|--formation|f-unh|--seat|author|--duty|implement|--summary|w");
     let srv = env.raw("serve|--formation|f-unh|--cwd|CWD|--template|dual|--idle|1");

@@ -28,6 +28,7 @@ pub enum Tier {
     #[default]
     Standard,
     Heavy,
+    Leader,
 }
 
 impl Tier {
@@ -36,6 +37,7 @@ impl Tier {
             Self::Light => "light",
             Self::Standard => "standard",
             Self::Heavy => "heavy",
+            Self::Leader => "leader",
         }
     }
 }
@@ -147,6 +149,8 @@ pub struct Seat {
     pub template: Option<String>,
     #[serde(default)]
     pub tier: Option<Tier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Tier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<Vendor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
