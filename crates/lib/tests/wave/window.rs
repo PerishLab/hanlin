@@ -1,4 +1,4 @@
-use super::{assign, corespec, task};
+use super::{assign, spec, task};
 use hanlin::board::{Review, Submit};
 use hanlin::daemon::promote;
 use hanlin::model::{Delivery, Observation, State, Window};
@@ -25,7 +25,7 @@ fn observation(binding: u64, obligation: u64, delivery: Delivery) -> Observation
 fn setup(s: &mut Store) -> u64 {
     s.create("f", "delivery", vec![("author".into(), "author".into())])
         .unwrap();
-    s.define(corespec()).unwrap();
+    s.define(spec()).unwrap();
     s.bind(assign("f")).unwrap().id
 }
 
@@ -37,14 +37,14 @@ fn thresholds() {
         let start = 5000;
         let id = Store::mutate(home, |s| {
             let binding = setup(s);
-            let id = s.assignwith(task("f"), Some(window))?.id;
+            let id = s.schedule(task("f"), Some(window))?.id;
             for delivery in [Delivery::Queued, Delivery::Accepted] {
-                s.observeat(observation(binding, id, delivery), at(1))?;
+                s.timestamp(observation(binding, id, delivery), at(1))?;
             }
             s.overdue("f", at(start))?;
             assert!(s.ledger().posts.is_empty());
-            s.observeat(observation(binding, id, Delivery::Started), at(start))?;
-            s.observeat(observation(binding, id, Delivery::Started), at(start + 10))?;
+            s.timestamp(observation(binding, id, Delivery::Started), at(start))?;
+            s.timestamp(observation(binding, id, Delivery::Started), at(start + 10))?;
             Ok(id)
         })
         .unwrap();
@@ -81,8 +81,8 @@ fn handoff() {
         req.seat = "verifier".into();
         req.worker = "other".into();
         let verifier = s.bind(req)?.id;
-        let work = s.assignwith(task("f"), Some(Window::Short))?.id;
-        s.observeat(observation(binding, work, Delivery::Started), at(1))?;
+        let work = s.schedule(task("f"), Some(Window::Short))?.id;
+        s.timestamp(observation(binding, work, Delivery::Started), at(1))?;
         s.submit(Submit {
             binding,
             obligation: work,
@@ -96,7 +96,7 @@ fn handoff() {
         s.overdue("f", at(1000))?;
         let mut started = observation(verifier, review.id, Delivery::Started);
         started.seat = "verifier".into();
-        s.observeat(started, at(1000))?;
+        s.timestamp(started, at(1000))?;
         s.overdue("f", at(1899))?;
         s.judge(Review {
             obligation: review.id,

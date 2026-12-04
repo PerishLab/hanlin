@@ -1,6 +1,6 @@
 use crate::adaptor::{Event, classify};
 use crate::board::Task;
-use crate::engine::verifierslot;
+use crate::engine::paired;
 use crate::error::{Fault, Outcome};
 use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
 use crate::store::Store;
@@ -31,7 +31,7 @@ pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
         .values()
         .filter(|o| promotable(o, formation, store))
         .filter_map(|sub| {
-            let vseat = verifierslot(form, &sub.seat)?;
+            let vseat = paired(form, &sub.seat)?;
             if delayed(store, formation, vseat) {
                 return None;
             }
@@ -68,7 +68,7 @@ pub(super) fn readyvseats(store: &Store, formation: &str) -> Vec<String> {
         .values()
         .filter(|o| promotable(o, formation, store))
         .filter_map(|sub| {
-            let vseat = verifierslot(form, &sub.seat)?;
+            let vseat = paired(form, &sub.seat)?;
             if delayed(store, formation, vseat) {
                 return None;
             }
@@ -85,7 +85,7 @@ fn delayed(store: &Store, formation: &str, vseat: &str) -> bool {
         if o.formation != formation || o.duty == Duty::Verify {
             return false;
         }
-        o.state == State::Pending && verifierslot(form, &o.seat) == Some(vseat)
+        o.state == State::Pending && paired(form, &o.seat) == Some(vseat)
     })
 }
 
@@ -186,12 +186,7 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
 }
 
 impl Store {
-    pub(super) fn firstpending(
-        &self,
-        formation: &str,
-        seat: &str,
-        ids: &[u64],
-    ) -> Option<Obligation> {
+    pub(super) fn earliest(&self, formation: &str, seat: &str, ids: &[u64]) -> Option<Obligation> {
         for id in ids {
             if let Some(ob) = self.ledger.obligations.get(id)
                 && ob.state == State::Pending
@@ -202,7 +197,7 @@ impl Store {
         let slot = self.ledger.formations.get(formation)?.seats.get(seat)?;
         let bid = slot.current?;
         let binding = slot.history.iter().find(|b| b.id == bid)?;
-        for id in &binding.inflight {
+        for id in &binding.outstanding {
             if let Some(ob) = self.ledger.obligations.get(id)
                 && ob.state == State::Pending
             {
@@ -212,11 +207,7 @@ impl Store {
         None
     }
 
-    pub(super) fn origintarget(
-        &self,
-        formation: &str,
-        id: u64,
-    ) -> Option<(String, Option<PathBuf>)> {
+    pub(super) fn provenance(&self, formation: &str, id: u64) -> Option<(String, Option<PathBuf>)> {
         let ob = self.ledger.obligations.get(&id)?;
         let seat = self.ledger.formations.get(formation)?.seats.get(&ob.seat)?;
         let hist = ob

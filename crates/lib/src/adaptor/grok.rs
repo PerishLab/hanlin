@@ -105,7 +105,7 @@ impl Grok {
         self.request("initialize", init)?;
         let sid = match boot.resume {
             Some(prev) => {
-                let extra = loadmeta(boot.policy);
+                let extra = permissions(boot.policy);
                 let opened = self.request(
                     "session/load",
                     json!({"sessionId": prev, "cwd": boot.cwd, "mcpServers": [], "_meta": extra}),
@@ -113,7 +113,7 @@ impl Grok {
                 nonempty(opened.pointer("/result/sessionId")).unwrap_or(prev)
             }
             None => {
-                let extra = newmeta(boot.policy, &boot.primer);
+                let extra = metadata(boot.policy, &boot.primer);
                 let opened = self.request(
                     "session/new",
                     json!({"cwd": boot.cwd, "mcpServers": [], "_meta": extra}),
@@ -126,7 +126,7 @@ impl Grok {
             "session/set_model",
             json!({"sessionId": sid, "modelId": boot.model}),
         )?;
-        let confirmed = modelid(&setres);
+        let confirmed = model(&setres);
         if let Some(eff) = boot.effort.as_deref() {
             self.request(
                 "session/set_config_option",
@@ -183,14 +183,14 @@ fn args(policy: Policy) -> &'static [&'static str] {
     }
 }
 
-fn loadmeta(policy: Policy) -> Value {
+fn permissions(policy: Policy) -> Value {
     match policy {
         Policy::Autonomous => json!({"yoloMode": true}),
         Policy::Inherit => json!({}),
     }
 }
 
-fn newmeta(policy: Policy, primer: &str) -> Value {
+fn metadata(policy: Policy, primer: &str) -> Value {
     match policy {
         Policy::Autonomous => json!({"rules": primer, "yoloMode": true}),
         Policy::Inherit => json!({"rules": primer}),
@@ -205,7 +205,7 @@ fn nonempty(val: Option<&Value>) -> Option<String> {
     Some(text.to_owned())
 }
 
-fn modelid(val: &Value) -> Option<String> {
+fn model(val: &Value) -> Option<String> {
     for ptr in [
         "/result/_meta/model/Ok",
         "/result/modelId",

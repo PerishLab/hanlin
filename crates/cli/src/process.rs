@@ -93,7 +93,7 @@ pub fn validtpl(store: &Store, template: &str, tier: Tier) -> Outcome<()> {
     Ok(())
 }
 
-pub fn validserve(
+pub fn verify(
     store: &Store,
     formation: &str,
     template: &str,
@@ -126,7 +126,7 @@ pub fn binary() -> Outcome<PathBuf> {
     env::current_exe().map_err(|e| Fault::new(Class::State, format!("current_exe: {e}")))
 }
 
-pub fn stderrlog(home: &Path, formation: &str) -> Outcome<Stdio> {
+pub fn log(home: &Path, formation: &str) -> Outcome<Stdio> {
     let dir = home.join("logs");
     fs::create_dir_all(&dir)
         .map_err(|e| Fault::new(Class::State, format!("create log dir: {e}")))?;
@@ -139,7 +139,7 @@ pub fn stderrlog(home: &Path, formation: &str) -> Outcome<Stdio> {
     Ok(Stdio::from(file))
 }
 
-pub fn spawnserve(home: &Path, boot: &Boot, exe: &Path, log: Stdio) -> Outcome<()> {
+pub fn spawn(home: &Path, boot: &Boot, exe: &Path, log: Stdio) -> Outcome<()> {
     let mut cmd = Command::new(exe);
     cmd.arg("--home")
         .arg(home)

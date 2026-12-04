@@ -227,7 +227,7 @@ fn boundary() {
     assert!(ok);
 }
 
-fn dualteam(env: &Env, form: &str) -> u64 {
+fn collaborate(env: &Env, form: &str) -> u64 {
     let mk = format!(
         "formation|create|--id|{form}|--goal|u|--seat|author:author|--seat|verifier:verifier"
     );
@@ -241,7 +241,7 @@ fn dualteam(env: &Env, form: &str) -> u64 {
 fn unhealthyreuse() {
     let env = Env::new();
     ["dual", "dual2"].into_iter().for_each(|d| env.dual(d));
-    dualteam(&env, "f-unh");
+    collaborate(&env, "f-unh");
     env.run("template|health|--name|dual|--vendor|codex|--healthy|false");
     let idem = env.raw("seat|bind|--tier|standard|--formation|f-unh|--seat|verifier|--worker|wv|--template|dual2|--entry|codex-app|--distinct");
     assert!(!idem.status.success() && String::from_utf8_lossy(&idem.stderr).contains("policy:"));
@@ -254,9 +254,9 @@ fn unhealthyreuse() {
     assert!(st["closable"] == false && revs.len() == 1 && revs[0]["state"] == "submitted");
 }
 
-fn setupverify(env: &Env, form: &str) {
+fn provision(env: &Env, form: &str) {
     env.dual("dual");
-    let bid = dualteam(env, form);
+    let bid = collaborate(env, form);
     let oid = env.id(&format!(
         "obligation|assign|--formation|{form}|--seat|author|--duty|implement|--summary|w"
     ));
@@ -266,7 +266,7 @@ fn setupverify(env: &Env, form: &str) {
     env.run(&format!("obligation|assign|--formation|{form}|--seat|verifier|--duty|verify|--against|{oid}|--summary|check"));
 }
 
-fn assertrefused(env: &Env, form: &str, srv: &Output) {
+fn refused(env: &Env, form: &str, srv: &Output) {
     assert!(!srv.status.success() && String::from_utf8_lossy(&srv.stderr).contains("policy:"));
     assert!(!env.work.join("codex.prompt").exists());
     let st = env.status(form);
@@ -278,23 +278,23 @@ fn assertrefused(env: &Env, form: &str, srv: &Output) {
 }
 
 #[test]
-fn pendingverify() {
+fn promotion() {
     let env = Env::new();
-    setupverify(&env, "f-pend");
+    provision(&env, "f-pend");
     env.run("template|health|--name|dual|--vendor|codex|--healthy|false");
     let srv = env.raw("serve|--formation|f-pend|--cwd|CWD|--template|dual|--idle|1");
-    assertrefused(&env, "f-pend", &srv);
+    refused(&env, "f-pend", &srv);
 }
 
 #[test]
-fn gatedverify() {
+fn admission() {
     let env = Env::new();
-    setupverify(&env, "f-gate");
+    provision(&env, "f-gate");
     fs::write(env.work.join("hold.codex"), "1").expect("hold codex");
     let child = env.spawn("serve|--formation|f-gate|--cwd|CWD|--template|dual|--idle|1");
     until(|| env.work.join("codex.handshake").exists());
     env.run("template|health|--name|dual|--vendor|codex|--healthy|false");
     fs::remove_file(env.work.join("hold.codex")).expect("unhold codex");
     let srv = child.wait_with_output().expect("wait serve");
-    assertrefused(&env, "f-gate", &srv);
+    refused(&env, "f-gate", &srv);
 }

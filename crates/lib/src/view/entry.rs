@@ -1,7 +1,7 @@
-use super::format::{dutylabel, formatpostmeta, statelabel};
+use super::format;
 use super::mount::{Response, Row, Scope};
 use super::text::{Frame, LINEBYTES, Text, paginate};
-use super::token::{Target, formkey};
+use super::token::{Target, key};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Formation, Obligation};
 
@@ -11,7 +11,7 @@ impl Scope<'_> {
         let post = self.store.lookup(&form.id, &format!("#{seq}"))?;
         let mut rows = vec![Row {
             id: "post:meta".to_owned(),
-            text: formatpostmeta(&post),
+            text: format::post(&post),
             page: None,
         }];
         let chunks = Text(&post.body).chunks(LINEBYTES);
@@ -30,7 +30,7 @@ impl Scope<'_> {
                 });
             }
         }
-        let target = Target::Post(formkey(&form.id), post.sequence);
+        let target = Target::Post(key(&form.id), post.sequence);
         let codec = self.codec();
         paginate(
             Frame {
@@ -39,7 +39,7 @@ impl Scope<'_> {
                 rows,
                 offset,
             },
-            |next| codec.encodecursor(&target, next),
+            |next| codec.cursor(&target, next),
         )
     }
 
@@ -53,7 +53,7 @@ impl Scope<'_> {
             .filter(|item| item.formation == form.id)
             .ok_or_else(|| Fault::new(Class::Missing, "page not found in origin"))?;
         let rows = self.obligationrows(form, ob);
-        let target = Target::Obligation(formkey(&form.id), ob.id);
+        let target = Target::Obligation(key(&form.id), ob.id);
         let codec = self.codec();
         paginate(
             Frame {
@@ -62,7 +62,7 @@ impl Scope<'_> {
                 rows,
                 offset,
             },
-            |next| codec.encodecursor(&target, next),
+            |next| codec.cursor(&target, next),
         )
     }
 
@@ -74,8 +74,8 @@ impl Scope<'_> {
                 "义务 #{} · 责任席位：{} · 职责：{} · 状态：{}",
                 ob.id,
                 Text(&ob.seat).inline(),
-                dutylabel(ob.duty),
-                statelabel(ob.state)
+                format::duty(ob.duty),
+                format::state(ob.state)
             ),
             page: None,
         }];
@@ -89,8 +89,7 @@ impl Scope<'_> {
             rows.push(Row {
                 id: "ob:against".to_owned(),
                 text: format!("针对义务：#{target}"),
-                page: exists
-                    .then(|| codec.encodepage(&Target::Obligation(formkey(&form.id), target))),
+                page: exists.then(|| codec.page(&Target::Obligation(key(&form.id), target))),
             });
         }
         if let Some(seq) = ob.post {
@@ -98,7 +97,7 @@ impl Scope<'_> {
             rows.push(Row {
                 id: "ob:post".to_owned(),
                 text: format!("关联帖子：#{seq}"),
-                page: exists.then(|| codec.encodepage(&Target::Post(formkey(&form.id), seq))),
+                page: exists.then(|| codec.page(&Target::Post(key(&form.id), seq))),
             });
         }
         if ob.author.is_some() || ob.worker.is_some() {
@@ -117,14 +116,14 @@ impl Scope<'_> {
                 page: None,
             });
         }
-        pushchunks(&mut rows, "artifact", "产物", ob.artifact.as_deref());
-        pushchunks(&mut rows, "verdict", "复核结论", ob.verdict.as_deref());
-        pushchunks(&mut rows, "summary", "任务说明", Some(&ob.summary));
+        append(&mut rows, "artifact", "产物", ob.artifact.as_deref());
+        append(&mut rows, "verdict", "复核结论", ob.verdict.as_deref());
+        append(&mut rows, "summary", "任务说明", Some(&ob.summary));
         rows
     }
 }
 
-fn pushchunks(rows: &mut Vec<Row>, prefix: &str, label: &str, text: Option<&str>) {
+fn append(rows: &mut Vec<Row>, prefix: &str, label: &str, text: Option<&str>) {
     let Some(raw) = text else {
         return;
     };

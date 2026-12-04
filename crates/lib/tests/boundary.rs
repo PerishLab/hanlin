@@ -1,5 +1,5 @@
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::Class;
 use hanlin::model::{
     Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, State, Tier, Vendor,
@@ -18,8 +18,8 @@ fn cand(vendor: Vendor, model: &str) -> Candidate {
     }
 }
 
-fn assign(form: &str, seat: &str, worker: &str, entry: &str) -> Assign {
-    Assign {
+fn assign(form: &str, seat: &str, worker: &str, entry: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -68,7 +68,7 @@ fn setup(store: &mut Store, form: &str) -> u64 {
 }
 
 #[test]
-fn inflight() {
+fn interrupted() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         let bid = setup(s, "f1");
@@ -84,7 +84,7 @@ fn inflight() {
         s.flight("f1", "author", (bid, o1.id))?;
         let pre = s.inspect("f1")?.seats[0].active.clone().expect("b");
         assert_eq!(
-            (pre.activity, pre.inflight),
+            (pre.activity, pre.outstanding),
             (Activity::Idle, BTreeSet::from([o1.id]))
         );
         s.observe(Observation {
@@ -123,7 +123,7 @@ fn inflight() {
             detail: "busy_append".to_owned(),
         })?;
         let b = s.inspect("f1")?.seats[0].active.clone().expect("b");
-        assert_eq!(b.inflight, BTreeSet::from([o1.id, o2.id]));
+        assert_eq!(b.outstanding, BTreeSet::from([o1.id, o2.id]));
 
         s.submit(Submit {
             obligation: o1.id,
@@ -132,7 +132,7 @@ fn inflight() {
             post: None,
         })?;
         let b = s.inspect("f1")?.seats[0].active.clone().expect("b");
-        assert_eq!(b.inflight, BTreeSet::from([o2.id]));
+        assert_eq!(b.outstanding, BTreeSet::from([o2.id]));
 
         s.submit(Submit {
             obligation: o2.id,
@@ -141,7 +141,7 @@ fn inflight() {
             post: None,
         })?;
         let b = s.inspect("f1")?.seats[0].active.clone().expect("b");
-        assert!(b.inflight.is_empty());
+        assert!(b.outstanding.is_empty());
 
         let st = s.stale("f1", "author", bid)?;
         assert_eq!(

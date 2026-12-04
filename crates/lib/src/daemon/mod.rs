@@ -33,7 +33,7 @@ struct Worker {
     seat: String,
     binding: u64,
     session: Session,
-    inflight: BTreeSet<u64>,
+    outstanding: BTreeSet<u64>,
     reminded: BTreeSet<u64>,
     steered: BTreeSet<u64>,
     watermark: u64,
@@ -44,8 +44,13 @@ struct Runner {
     workers: BTreeMap<String, Worker>,
     halted: BTreeSet<(u64, u64)>,
     staled: BTreeSet<u64>,
-    failedposts: BTreeSet<(Vendor, String, u64)>,
-    faileddigests: BTreeSet<(Vendor, String, String)>,
+    failures: Failures,
+}
+
+#[derive(Default)]
+struct Failures {
+    mentions: BTreeSet<(Vendor, String, u64)>,
+    settlements: BTreeSet<(Vendor, String, String)>,
 }
 
 pub fn serve(cfg: Config) -> Outcome<bool> {
@@ -58,8 +63,7 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
         workers: BTreeMap::new(),
         halted: BTreeSet::new(),
         staled: BTreeSet::new(),
-        failedposts: BTreeSet::new(),
-        faileddigests: BTreeSet::new(),
+        failures: Failures::default(),
     };
     loop {
         let res = runner.drive();
@@ -161,8 +165,8 @@ impl Runner {
             }
         }
         let stalled = !self.staled.is_empty() && snap.pending.is_empty() && self.workers.is_empty();
-        let callerfailed = !self.faileddigests.is_empty() || !self.failedposts.is_empty();
-        Ok(self.blocked(&snap) || stalled || callerfailed)
+        let failed = !self.failures.settlements.is_empty() || !self.failures.mentions.is_empty();
+        Ok(self.blocked(&snap) || stalled || failed)
     }
 
     fn blocked(&self, snap: &Frame) -> bool {
@@ -176,11 +180,11 @@ impl Runner {
         !snap.bindings.contains_key(&ob.seat) || self.halted.contains(&(ob.id, *cur))
     }
 
-    fn guardflight(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
+    fn authorize(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
         Store::query(&self.cfg.home, |s| {
-            s.validmember(&b.snapshot)?;
+            s.membership(&b.snapshot)?;
             if ob.duty == Duty::Verify {
-                s.reviewguard(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
+                s.independence(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
             }
             Ok(())
         })
@@ -218,7 +222,7 @@ impl Runner {
         let mut item = self.note(seat, binding, obligation, pair);
         Store::mutate(&self.cfg.home, |s| {
             let _ = s.stale(&self.cfg.formation, seat, binding);
-            item.obligation = pendingob(s, item.obligation);
+            item.obligation = unsettled(s, item.obligation);
             s.observe(item)
         })?;
         Ok(())
@@ -246,13 +250,13 @@ impl Runner {
         let mut tripped = false;
         for (seat, b) in &snap.bindings {
             let live = self.workers.get(seat).is_some_and(|w| w.binding == b.id);
-            if !live && (!b.inflight.is_empty() || b.activity == Activity::Running) {
+            if !live && (!b.outstanding.is_empty() || b.activity == Activity::Running) {
                 let ob = b
-                    .inflight
+                    .outstanding
                     .iter()
                     .copied()
                     .find(|id| snap.pending.iter().any(|p| p.id == *id))
-                    .or_else(|| b.inflight.iter().next().copied());
+                    .or_else(|| b.outstanding.iter().next().copied());
                 let info = (
                     ob,
                     (
@@ -268,7 +272,7 @@ impl Runner {
     }
 }
 
-fn pendingob(store: &Store, obligation: Option<u64>) -> Option<u64> {
+fn unsettled(store: &Store, obligation: Option<u64>) -> Option<u64> {
     obligation.filter(|id| {
         store
             .ledger

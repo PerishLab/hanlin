@@ -1,5 +1,5 @@
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::Class;
 use hanlin::model::{
     Activity, Candidate, Delivery, Duty, Lifecycle, Observation, Policy, Tier, Vendor,
@@ -31,8 +31,8 @@ fn spec(name: &str, summary: &str, supply: Vec<Candidate>) -> Spec {
     }
 }
 
-fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
-    Assign {
+fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),

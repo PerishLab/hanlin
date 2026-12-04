@@ -1,5 +1,5 @@
 use hanlin::board::Task;
-use hanlin::daemon::prompt::{Context, Origin, brief};
+use hanlin::daemon::prompt::{Envelope, Origin, brief};
 use hanlin::model::Duty;
 use hanlin::store::Store;
 use serde_json::Value;
@@ -8,7 +8,7 @@ use std::path::Path;
 use tempfile::tempdir;
 
 #[test]
-fn verifyprompt() {
+fn verification() {
     let dir = tempdir().expect("tempdir");
     let exe = Path::new("/tmp/hanlin");
     let ob = Store::mutate(dir.path(), |s| {
@@ -31,7 +31,7 @@ fn verifyprompt() {
         })
     })
     .expect("assign");
-    let ctx = Context {
+    let ctx = Envelope {
         exe,
         home: dir.path(),
         formation: "f-p",
@@ -67,25 +67,25 @@ fn verifyprompt() {
     assert!(text.contains("@coordinator"));
     assert!(text.contains("--approved true"));
 
-    let mut implob = ob;
-    implob.duty = Duty::Implement;
-    let impltext = brief(&ctx, &implob, None);
+    let mut implementation = ob;
+    implementation.duty = Duty::Implement;
+    let impltext = brief(&ctx, &implementation, None);
     assert!(impltext.contains("Complete the work directly in the workspace."));
     assert!(impltext.contains("git add"));
     assert!(impltext.contains("before running final repository verification checks"));
     assert!(impltext.contains("staged and uncommitted when settling the obligation"));
 
-    let mut repairob = implob;
+    let mut repairob = implementation;
     repairob.duty = Duty::Repair;
-    let repairtext = brief(&ctx, &repairob, None);
-    assert!(repairtext.contains("Complete the work directly in the workspace."));
-    assert!(repairtext.contains("git add"));
-    assert!(repairtext.contains("before running final repository verification checks"));
-    assert!(repairtext.contains("staged and uncommitted when settling the obligation"));
+    let repair = brief(&ctx, &repairob, None);
+    assert!(repair.contains("Complete the work directly in the workspace."));
+    assert!(repair.contains("git add"));
+    assert!(repair.contains("before running final repository verification checks"));
+    assert!(repair.contains("staged and uncommitted when settling the obligation"));
 }
 
 #[test]
-fn legacyledger() {
+fn retrofit() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.create(

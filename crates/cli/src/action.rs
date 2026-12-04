@@ -44,7 +44,7 @@ pub enum Team {
         seat: Vec<String>,
         #[arg(long)]
         caller: Option<String>,
-        #[arg(long, help = crate::parse::repairhelp())]
+        #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,
     },
     Close {
@@ -124,7 +124,7 @@ pub enum Work {
         seat: String,
         #[arg(long)]
         duty: Kind,
-        #[arg(long, value_name = "short|medium", help = crate::parse::windowhelp())]
+        #[arg(long, value_name = "short|medium", help = crate::parse::window())]
         window: Option<Window>,
         #[arg(long)]
         summary: String,

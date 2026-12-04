@@ -136,8 +136,8 @@ pub struct Binding {
     pub session: Option<String>,
     pub lifecycle: Lifecycle,
     pub activity: Activity,
-    #[serde(default)]
-    pub inflight: BTreeSet<u64>,
+    #[serde(default, rename = "inflight")]
+    pub outstanding: BTreeSet<u64>,
     pub snapshot: Snapshot,
 }
 
@@ -188,8 +188,12 @@ pub struct Caller {
     pub instance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Held<u64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub helddigest: Option<Held<String>>,
+    #[serde(
+        default,
+        rename = "helddigest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub withheld: Option<Held<String>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -205,11 +209,11 @@ pub struct Formation {
     pub origin: Option<Origin>,
     #[serde(default)]
     pub distinct: bool,
-    #[serde(default = "defaultrepairs")]
+    #[serde(default = "allowance")]
     pub repairs: usize,
 }
 
-pub fn defaultrepairs() -> usize {
+pub fn allowance() -> usize {
     1
 }
 

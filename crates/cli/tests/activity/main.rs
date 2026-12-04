@@ -235,7 +235,7 @@ fn finish(env: &Env, form: &str) {
     let _ = env.dir.path();
 }
 
-fn checksteer(env: &Env, form: &str) {
+fn verify(env: &Env, form: &str) {
     until(|| env.work.join("t1.seen").exists() && env.work.join("steer.seen").exists());
     assert_eq!(activity(&env.status(form)), "running");
     gate(&env.work, "gate.accept");
@@ -280,7 +280,7 @@ fn codexsteer() {
     until(|| env.work.join("t1.seen").exists() && activity(&env.status("f-codex")) == "running");
     env.post("f-codex");
     until(|| hasobs(&env.home, "queued", "busy_append"));
-    checksteer(&env, "f-codex");
+    verify(&env, "f-codex");
 }
 
 #[test]
@@ -293,5 +293,5 @@ fn codexrace() {
     assert_eq!(activity(&env.status("f-race")), "running");
     assert!(!env.work.join("t1.seen").exists());
     gate(&env.work, "gate.start");
-    checksteer(&env, "f-race");
+    verify(&env, "f-race");
 }

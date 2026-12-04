@@ -1,7 +1,7 @@
-use super::format::{dutylabel, formatobs, formatseat, lifecyclelabel, statelabel};
+use super::format::{duty, lifecycle, observation, seat, state};
 use super::mount::{Response, Row, Scope};
 use super::text::{Frame, Text, paginate};
-use super::token::{Target, formkey, stableid};
+use super::token::{Target, key, stableid};
 use crate::error::Outcome;
 use crate::model::{Activity, Formation, Post, Status, View};
 
@@ -46,7 +46,7 @@ impl Builder {
             found = true;
             self.rows.push(Row {
                 id: format!("unknown:{}", obs.id),
-                text: formatobs(obs),
+                text: observation(obs),
                 page: None,
             });
         }
@@ -62,7 +62,7 @@ impl Builder {
                         "[执行未知] 席位 {} (绑定 #{}) · 生命周期：{} · 活动：unknown",
                         Text(&slot.seat).inline(),
                         bind.id,
-                        lifecyclelabel(bind.lifecycle)
+                        lifecycle(bind.lifecycle)
                     ),
                     page: None,
                 });
@@ -89,7 +89,7 @@ impl Builder {
         for slot in &view.seats {
             self.rows.push(Row {
                 id: stableid("seat", &slot.seat),
-                text: formatseat(slot),
+                text: seat(slot),
                 page: None,
             });
         }
@@ -110,7 +110,7 @@ impl Builder {
                 "[未清义务] #{} · 责任席位：{} · 职责：{} · 状态：pending",
                 ob.id,
                 Text(&ob.seat).inline(),
-                dutylabel(ob.duty)
+                duty(ob.duty)
             )];
             if let Some(target) = ob.against {
                 parts.push(format!("针对：#{target}"));
@@ -125,7 +125,7 @@ impl Builder {
             self.rows.push(Row {
                 id: format!("obligation:{}", ob.id),
                 text: parts.join(" · "),
-                page: Some(codec.encodepage(&Target::Obligation(formkey(&ob.formation), ob.id))),
+                page: Some(codec.page(&Target::Obligation(key(&ob.formation), ob.id))),
             });
         }
     }
@@ -150,8 +150,8 @@ impl Builder {
                 "[复核记录] #{} · 席位：{} · 职责：{} · 验收：{}{suffix}",
                 ob.id,
                 Text(&ob.seat).inline(),
-                dutylabel(ob.duty),
-                statelabel(ob.state)
+                duty(ob.duty),
+                state(ob.state)
             )];
             if let Some(art) = ob.artifact.as_deref() {
                 let clean = Text(art).preview(96);
@@ -168,7 +168,7 @@ impl Builder {
             self.rows.push(Row {
                 id: format!("review:{}", ob.id),
                 text: parts.join(" · "),
-                page: Some(codec.encodepage(&Target::Obligation(formkey(&ob.formation), ob.id))),
+                page: Some(codec.page(&Target::Obligation(key(&ob.formation), ob.id))),
             });
         }
     }
@@ -215,17 +215,15 @@ impl Builder {
             self.rows.push(Row {
                 id: format!("post:{}", post.sequence),
                 text: head,
-                page: Some(
-                    codec.encodepage(&Target::Post(formkey(&post.formation), post.sequence)),
-                ),
+                page: Some(codec.page(&Target::Post(key(&post.formation), post.sequence))),
             });
         }
     }
 }
 
 impl Scope<'_> {
-    pub(super) fn formation(&self, key: &str, offset: usize) -> Outcome<Response> {
-        let form = self.scoped(key)?;
+    pub(super) fn formation(&self, token: &str, offset: usize) -> Outcome<Response> {
+        let form = self.scoped(token)?;
         let view = self.store.inspect(&form.id)?;
         let mut build = Builder::new();
         build.meta(form, &view);
@@ -234,7 +232,7 @@ impl Scope<'_> {
         build.waiting(self, &view);
         build.reviews(self, &view);
         build.posts(self, &form.id);
-        let target = Target::Formation(formkey(&form.id));
+        let target = Target::Formation(key(&form.id));
         let codec = self.codec();
         paginate(
             Frame {
@@ -243,7 +241,7 @@ impl Scope<'_> {
                 rows: build.rows,
                 offset,
             },
-            |next| codec.encodecursor(&target, next),
+            |next| codec.cursor(&target, next),
         )
     }
 }

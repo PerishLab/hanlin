@@ -106,7 +106,7 @@ impl Env {
         self.run(&format!("status|--formation|{}", self.form))
     }
 
-    fn revlen(&self, n: usize) -> bool {
+    fn reviews(&self, n: usize) -> bool {
         self.status()["reviews"]
             .as_array()
             .is_some_and(|r| r.len() == n)
@@ -156,11 +156,11 @@ impl Env {
         })
     }
 
-    fn verifypair(&self, d1: &Path, d2: &Path) {
+    fn verify(&self, d1: &Path, d2: &Path) {
         until(|| {
             let v = self.status();
             self.path("rec/two.json").exists()
-                && findseat(&v, "two")["active"]["snapshot"]["confirmed"] == "fixture-beta"
+                && seat(&v, "two")["active"]["snapshot"]["confirmed"] == "fixture-beta"
         });
         let view = self.status();
         for (seat, dir, pair) in [
@@ -176,7 +176,7 @@ impl Env {
                 (rec["rpccwd"].as_str(), rec["model"].as_str()),
                 (Some(w), Some(pair.1))
             );
-            let snap = &findseat(&view, seat)["active"]["snapshot"];
+            let snap = &self::seat(&view, seat)["active"]["snapshot"];
             assert_eq!(snap["template"], pair.0);
             assert_eq!(snap["model"], pair.1);
             assert_eq!(snap["confirmed"], pair.1);
@@ -198,7 +198,7 @@ fn until<F: FnMut() -> bool>(mut pred: F) {
     }
 }
 
-fn findseat<'a>(view: &'a Value, name: &str) -> &'a Value {
+fn seat<'a>(view: &'a Value, name: &str) -> &'a Value {
     view["seats"]
         .as_array()
         .expect("seats")
@@ -208,14 +208,14 @@ fn findseat<'a>(view: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
-fn seatpairs() {
+fn pairing() {
     for (form, same) in [("f-diff", false), ("f-same", true)] {
         let env = Env::new(form);
         let dir = if same { &env.worka } else { &env.workb };
         env.start("one", &env.worka, "--template|alpha");
         until(|| env.path("rec/one.json").exists());
         env.start("two", dir, "--template|beta");
-        env.verifypair(&env.worka, dir);
+        env.verify(&env.worka, dir);
     }
 }
 
@@ -223,7 +223,7 @@ fn seatpairs() {
 fn conflict() {
     let env = Env::new("f-lock");
     env.start("one", &env.worka, "--template|alpha");
-    until(|| findseat(&env.status(), "one")["active"]["activity"] == "running");
+    until(|| seat(&env.status(), "one")["active"]["activity"] == "running");
     let read = || {
         serde_json::from_str::<Value>(
             &fs::read_to_string(env.path("state/ledger.json")).expect("r"),
@@ -255,24 +255,24 @@ fn relcwd() {
     env.ok(Some(&d1), "one", "--cwd|work-B|--template|alpha");
     until(|| env.path("rec/one.json").exists());
     env.ok(Some(&d2), "two", "--cwd|work-B|--template|beta");
-    env.verifypair(&s1, &s2);
+    env.verify(&s1, &s2);
 }
 
 #[test]
-fn rebindverify() {
+fn replacement() {
     let env = Env::new("f-hist");
     let workc = env.path("work-C");
     fs::create_dir_all(&workc).expect("workc");
     env.start("one", &env.worka, "--template|alpha");
     until(|| env.path("rec/one.json").exists());
     env.start("two", &env.workb, "--template|beta");
-    until(|| env.revlen(1) && findseat(&env.status(), "two")["active"]["activity"] == "idle");
-    let bid = findseat(&env.status(), "two")["active"]["id"]
+    until(|| env.reviews(1) && seat(&env.status(), "two")["active"]["activity"] == "idle");
+    let bid = seat(&env.status(), "two")["active"]["id"]
         .as_u64()
         .expect("bid");
     env.release("two", bid);
     env.start("two", &workc, "--template|beta|--verify");
-    until(|| env.revlen(2));
+    until(|| env.reviews(2));
     env.settle();
     for d in [&env.worka, &env.workb, &workc] {
         assert!(env.hascwd(d));

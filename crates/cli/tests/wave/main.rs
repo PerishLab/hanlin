@@ -204,7 +204,7 @@ fn lines(path: &PathBuf) -> usize {
         .unwrap_or(0)
 }
 
-fn midready(waiting: &[Value], reviews: &[Value]) -> bool {
+fn ready(waiting: &[Value], reviews: &[Value]) -> bool {
     if !waiting.iter().any(|o| o["seat"] == "beta") {
         return false;
     }
@@ -238,7 +238,7 @@ fn wave() {
         let mid = env.status("f-wave");
         let waiting = mid["waiting"].as_array().expect("waiting");
         let reviews = mid["reviews"].as_array().expect("reviews");
-        midready(waiting, reviews)
+        ready(waiting, reviews)
     });
 
     fs::write(env.work.join("gate.beta"), "go").expect("gate beta");

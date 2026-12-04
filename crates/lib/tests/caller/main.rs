@@ -1,5 +1,5 @@
 mod faults;
-use hanlin::adaptor::caller::{attempt, bindwith, deliver, fallbacks, resolvewith};
+use hanlin::adaptor::caller::{attach, attempt, deliver, discover, fallbacks};
 use hanlin::error::Class;
 use hanlin::model::{Caller, Vendor};
 use hanlin::store::Store;
@@ -15,9 +15,9 @@ fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
 }
 
 #[test]
-fn resolveguard() {
-    assert_eq!(resolvewith("none", lookup(&[])).expect("none"), None);
-    let explicit = resolvewith("agy:conv-99", lookup(&[]))
+fn discovery() {
+    assert_eq!(discover("none", lookup(&[])).expect("none"), None);
+    let explicit = discover("agy:conv-99", lookup(&[]))
         .expect("explicit")
         .expect("caller");
     assert_eq!(explicit.vendor, Vendor::Agy);
@@ -25,7 +25,7 @@ fn resolveguard() {
     assert_eq!(explicit.cursor, 0);
     assert_eq!(explicit.digest, None);
 
-    let guarded = resolvewith(
+    let guarded = discover(
         "auto",
         lookup(&[
             ("ANTIGRAVITY_CONVERSATION_ID", "real-conv"),
@@ -35,7 +35,7 @@ fn resolveguard() {
     .expect("guarded");
     assert_eq!(guarded, None);
 
-    let mockcaller = resolvewith(
+    let mocked = discover(
         "auto",
         lookup(&[
             ("ANTIGRAVITY_CONVERSATION_ID", "test-conv"),
@@ -45,9 +45,9 @@ fn resolveguard() {
     )
     .expect("mockcaller")
     .expect("caller");
-    assert_eq!(mockcaller.target, "test-conv");
+    assert_eq!(mocked.target, "test-conv");
 
-    let clean = resolvewith(
+    let clean = discover(
         "auto",
         lookup(&[("ANTIGRAVITY_CONVERSATION_ID", "live-conv")]),
     )
@@ -55,7 +55,7 @@ fn resolveguard() {
     .expect("caller");
     assert_eq!(clean.target, "live-conv");
 
-    let envoverride = resolvewith(
+    let envoverride = discover(
         "auto",
         lookup(&[
             ("HANLIN_CALLER", "agy:from-env"),
@@ -66,7 +66,7 @@ fn resolveguard() {
     .expect("caller");
     assert_eq!(envoverride.target, "from-env");
 
-    let envnone = resolvewith(
+    let envnone = discover(
         "auto",
         lookup(&[
             ("HANLIN_CALLER", "none"),
@@ -76,7 +76,7 @@ fn resolveguard() {
     .expect("envnone");
     assert_eq!(envnone, None);
 
-    let agyfirst = bindwith(
+    let agyfirst = attach(
         "auto",
         lookup(&[
             ("ANTIGRAVITY_CONVERSATION_ID", "agy-conv"),
@@ -88,7 +88,7 @@ fn resolveguard() {
     assert_eq!(agyfirst.caller.expect("agy").vendor, Vendor::Agy);
     assert!(agyfirst.unavailable.is_none());
 
-    let absent = bindwith(
+    let absent = attach(
         "auto",
         lookup(&[
             ("CODEX_THREAD_ID", "thread-a"),
@@ -100,7 +100,7 @@ fn resolveguard() {
     let note = absent.unavailable.expect("note");
     assert!(note.contains("thread-a") && note.contains("no addressable"));
 
-    let blocked = bindwith(
+    let blocked = attach(
         "auto",
         lookup(&[
             ("CODEX_THREAD_ID", "thread-a"),
@@ -111,19 +111,19 @@ fn resolveguard() {
     .expect("mock blocks auto");
     assert!(blocked.caller.is_none() && blocked.unavailable.is_none());
 
-    let skipped = bindwith("none", lookup(&[("CODEX_THREAD_ID", "thread-a")])).expect("none");
+    let skipped = attach("none", lookup(&[("CODEX_THREAD_ID", "thread-a")])).expect("none");
     assert!(skipped.caller.is_none() && skipped.unavailable.is_none());
 
-    let claude = bindwith("claude:desk", lookup(&[])).expect_err("claude");
+    let claude = attach("claude:desk", lookup(&[])).expect_err("claude");
     assert_eq!(claude.class, Class::Policy);
-    let remote = bindwith("codex:wss://example|thread-a", lookup(&[])).expect_err("wss");
+    let remote = attach("codex:wss://example|thread-a", lookup(&[])).expect_err("wss");
     assert!(remote.detail.contains("unsupported"));
-    let distant = bindwith("codex:ws://10.1.1.1:9|thread-a", lookup(&[])).expect_err("remote");
+    let distant = attach("codex:ws://10.1.1.1:9|thread-a", lookup(&[])).expect_err("remote");
     assert!(distant.detail.contains("non-loopback"));
 }
 
 #[test]
-fn attachpreserve() {
+fn preservation() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.create(
@@ -139,7 +139,7 @@ fn attachpreserve() {
             error: None,
             instance: None,
             held: None,
-            helddigest: None,
+            withheld: None,
         };
         s.attach("f1", Some(first.clone()), false)?;
         s.advance("f1", &first, 4)?;
@@ -153,7 +153,7 @@ fn attachpreserve() {
             error: None,
             instance: None,
             held: None,
-            helddigest: None,
+            withheld: None,
         };
         let kept = s.attach("f1", Some(same), true)?.caller.expect("caller");
         assert_eq!(kept.cursor, 4);
@@ -167,7 +167,7 @@ fn attachpreserve() {
             error: None,
             instance: None,
             held: None,
-            helddigest: None,
+            withheld: None,
         };
         let implicit = s
             .attach("f1", Some(other.clone()), false)?
@@ -205,7 +205,7 @@ fn unsupportedvendor() {
         error: None,
         instance: None,
         held: None,
-        helddigest: None,
+        withheld: None,
     };
     let err = deliver(&caller, "title", "body").expect_err("policy fault");
     assert_eq!(err.class, Class::Policy);

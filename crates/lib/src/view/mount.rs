@@ -1,5 +1,5 @@
 use super::root;
-use super::token::{Codec, Target, formkey};
+use super::token::{Codec, Target, key};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Formation, Origin};
 use crate::store::Store;
@@ -135,12 +135,12 @@ pub(super) struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    pub(super) fn scoped(&self, key: &str) -> Outcome<&'a Formation> {
+    pub(super) fn scoped(&self, token: &str) -> Outcome<&'a Formation> {
         self.store
             .ledger()
             .formations
             .values()
-            .find(|form| form.origin.as_ref() == Some(self.origin) && formkey(&form.id) == key)
+            .find(|form| form.origin.as_ref() == Some(self.origin) && key(&form.id) == token)
             .ok_or_else(|| Fault::new(Class::Missing, "page not found in origin"))
     }
 
@@ -159,8 +159,8 @@ impl Store {
         }
         req.origin.valid()?;
         let codec = Codec::new(&req.origin);
-        let target = codec.decodepage(&req.page)?;
-        let offset = codec.decodecursor(&target, req.cursor.as_deref())?;
+        let target = codec.target(&req.page)?;
+        let offset = codec.offset(&target, req.cursor.as_deref())?;
         let scope = Scope {
             store: self,
             origin: &req.origin,

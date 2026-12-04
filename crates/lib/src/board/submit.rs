@@ -11,7 +11,7 @@ impl Store {
             .get(&req.obligation)
             .cloned()
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-        self.checkopen(&ob.formation)?;
+        self.opened(&ob.formation)?;
         if ob.state != State::Pending {
             return Err(Fault::new(Class::Conflict, "obligation is not pending"));
         }
@@ -26,7 +26,7 @@ impl Store {
         ob.author = Some(req.binding);
         ob.worker = Some(worker);
         self.ledger.obligations.insert(ob.id, ob.clone());
-        self.clearflight(&ob.formation, &ob.seat, Some(req.binding), ob.id);
+        self.retire(&ob.formation, &ob.seat, Some(req.binding), ob.id);
         Ok(ob)
     }
 
@@ -52,7 +52,7 @@ impl Store {
         {
             return Ok(post.sequence);
         }
-        let latest = self.checkopen(&ob.formation)?.sequence.max(start);
+        let latest = self.opened(&ob.formation)?.sequence.max(start);
         let post = self.publish(Draft {
             formation: ob.formation.clone(),
             author: ob.seat.clone(),

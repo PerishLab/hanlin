@@ -1,5 +1,5 @@
 use crate::process::{Boot, validcwd, validtpl};
-use hanlin::engine::{Pin, Profile, Supply, reservedseat, verifier, verifierseat};
+use hanlin::engine::{Pin, Profile, Supply, designation, reserved, verifier};
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{Origin, Status, Tier, Vendor, Window};
 use hanlin::store::Store;
@@ -22,7 +22,7 @@ pub struct Request {
 }
 
 pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {
-    if reservedseat(&req.seat) {
+    if reserved(&req.seat) {
         return Err(Fault::new(
             Class::Policy,
             "seat verifier is reserved for verification",
@@ -80,14 +80,14 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
         }
     }
     let prof = req.profile();
-    store.checksupply(&prof, req.supply())?;
+    store.available(&prof, req.supply())?;
     if store
         .ledger()
         .formations
         .get(&req.boot.formation)
         .is_some_and(|f| f.seats.contains_key(&req.seat))
     {
-        store.checkprofile(&prof)?;
+        store.validate(&prof)?;
     }
     validcwd(&req.boot.cwd)?;
     validtpl(store, &req.boot.template, req.boot.tier)?;
@@ -102,16 +102,16 @@ pub fn setup(store: &mut Store, req: &Request, origin: Option<Origin>) -> Outcom
         let seats = vec![(req.seat.clone(), "author".to_owned())];
         store.establish(&req.boot.formation, &req.goal, seats, origin)?;
         if let Some(limit) = req.repairs {
-            store.setrepairs(&req.boot.formation, limit)?;
+            store.limit(&req.boot.formation, limit)?;
         }
     }
     store.ensure(&req.boot.formation, &req.seat, "author")?;
-    store.configurewith(req.profile(), req.supply())?;
+    store.prefer(req.profile(), req.supply())?;
     if req.verify {
         for name in authors(store, &req.boot.formation) {
-            store.ensure(&req.boot.formation, &verifierseat(&name), "verifier")?;
+            store.ensure(&req.boot.formation, &designation(&name), "verifier")?;
         }
-        store.reviewtier(&req.boot.formation, &verifierseat(&req.seat), req.review)?;
+        store.supervise(&req.boot.formation, &designation(&req.seat), req.review)?;
     }
     store.setdistinct(&req.boot.formation, req.distinct)
 }

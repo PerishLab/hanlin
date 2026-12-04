@@ -1,7 +1,7 @@
 use crate::model::{Duty, Obligation, Post};
 use std::path::Path;
 
-pub struct Context<'a> {
+pub struct Envelope<'a> {
     pub exe: &'a Path,
     pub home: &'a Path,
     pub formation: &'a str,
@@ -29,7 +29,7 @@ pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Optio
     text
 }
 
-pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> String {
+pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> String {
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
     let target = ob.artifact.as_deref().unwrap_or("(none)");
     let owner = origin.as_ref().map_or("author", |o| o.seat);
@@ -37,14 +37,14 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
         (Duty::Verify, Some(path)) => format!("\n- Target cwd: {}", path.display()),
         _ => String::new(),
     };
-    let postline = match ob.post {
+    let reference = match ob.post {
         Some(seq) => format!("\n- Triggering post: #{seq}"),
         None => String::new(),
     };
     let header = format!(
         "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
          - Duty: {:?}\n\
-         - Target artifact: {target}{cwdline}{postline}\n\
+         - Target artifact: {target}{cwdline}{reference}\n\
          - Task: {}",
         ob.id, ctx.seat, ctx.binding, ob.duty, ob.summary,
     );
@@ -95,7 +95,7 @@ pub fn brief(ctx: &Context<'_>, ob: &Obligation, origin: Option<Origin<'_>>) -> 
     }
 }
 
-pub fn reminder(ctx: &Context<'_>, ob: &Obligation) -> String {
+pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation) -> String {
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
     match ob.duty {
         Duty::Verify => format!(
@@ -109,7 +109,7 @@ pub fn reminder(ctx: &Context<'_>, ob: &Obligation) -> String {
     }
 }
 
-pub fn nudge(ctx: &Context<'_>, post: &Post, obligation: Option<u64>) -> String {
+pub fn nudge(ctx: &Envelope<'_>, post: &Post, obligation: Option<u64>) -> String {
     if !post.reply {
         return format!(
             "Live Hanlin board update (#{} from `{}`): {}",

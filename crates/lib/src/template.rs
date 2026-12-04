@@ -115,7 +115,7 @@ fn charter(item: &mut Template, tier: Option<Tier>, text: &str) {
 
 fn replace(item: &mut Template, tier: Tier, supply: Vec<Candidate>) {
     migrate(item);
-    let cursor = cursorof(item, tier) % supply.len();
+    let cursor = cursor(item, tier) % supply.len();
     item.tiers.insert(tier, supply.clone());
     item.cursors.insert(tier, cursor);
     if tier == Tier::Standard {
@@ -131,7 +131,7 @@ fn migrate(old: &mut Template) {
     }
 }
 
-pub(crate) fn cursorof(tpl: &Template, tier: Tier) -> usize {
+pub(crate) fn cursor(tpl: &Template, tier: Tier) -> usize {
     if let Some(pos) = tpl.cursors.get(&tier).copied() {
         return pos;
     }

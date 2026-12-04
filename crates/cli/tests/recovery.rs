@@ -76,7 +76,7 @@ impl Env {
         c.output().expect("run")
     }
 
-    fn spawnline(&self, line: &str, paused: Option<&Path>) -> Child {
+    fn spawn(&self, line: &str, paused: Option<&Path>) -> Child {
         let line = line.replace("CWD", s(&self.2));
         let pt = self.0.path().join("ptrace.py");
         let mut args = vec!["--home", s(&self.1), "--json"];
@@ -154,7 +154,7 @@ fn recovery() {
     env.run("seat|revoke|--formation|f-rec|--seat|author");
     fs::remove_file(env.2.join("fail.init")).expect("heal");
     let line = "serve|--formation|f-rec|--cwd|CWD|--template|rec|--idle|1";
-    let mut daemon = env.spawnline(line, None);
+    let mut daemon = env.spawn(line, None);
     let start = Instant::now();
     let done = env.wait("f-rec");
     assert!(daemon.wait().expect("w").success() && start.elapsed() >= Duration::from_millis(200));
@@ -181,7 +181,7 @@ fn quiescence() {
 }
 
 #[test]
-fn pendingdispatch() {
+fn dispatch() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     env.run("formation|create|--id|f-pend|--goal|pend|--seat|author:author");
@@ -229,7 +229,7 @@ fn passivecompat() {
     assert!(!seen.contains("old passive") && !seen.contains("future passive"));
 }
 
-fn killserve(mut daemon: Child, paused: Option<&Path>) {
+fn terminate(mut daemon: Child, paused: Option<&Path>) {
     if let Some(p) = paused {
         let pid = fs::read_to_string(p).expect("serve pid");
         let _ = Command::new("kill").args(["-KILL", pid.trim()]).status();
@@ -244,7 +244,7 @@ fn prompts(work: &Path) -> usize {
     raw.lines().count()
 }
 
-fn checkcrash(form: &str, holdobs: bool) {
+fn crash(form: &str, holdobs: bool) {
     let env = Env::new();
     let f = |t: &str| t.replace("F", form);
     fs::write(env.2.join("hold.turn"), "1").expect("hold");
@@ -258,7 +258,7 @@ fn checkcrash(form: &str, holdobs: bool) {
     let obs = env.2.join("obs.paused");
     let flag = holdobs.then_some(obs.as_path());
     let s = f("serve|--formation|F|--cwd|CWD|--template|rec|--idle|10");
-    let daemon = env.spawnline(&s, flag);
+    let daemon = env.spawn(&s, flag);
     until(|| env.2.join("hold.seen").exists());
     until(|| {
         if holdobs {
@@ -274,7 +274,7 @@ fn checkcrash(form: &str, holdobs: bool) {
         assert_eq!(b["inflight"], serde_json::json!([ob["id"]]));
     }
     assert_eq!(prompts(&env.2), 1);
-    killserve(daemon, flag);
+    terminate(daemon, flag);
     let wake = f("serve|--formation|F|--cwd|CWD|--template|rec|--idle|1");
     assert_eq!(env.run(&wake), true);
     let view = env.wait(form);
@@ -287,8 +287,8 @@ fn checkcrash(form: &str, holdobs: bool) {
 }
 
 #[test]
-fn restartcrash() {
-    checkcrash("f-crash", false);
+fn restart() {
+    crash("f-crash", false);
     #[cfg(target_os = "linux")]
-    checkcrash("f-pre", true);
+    crash("f-pre", true);
 }

@@ -7,7 +7,7 @@ mod root;
 mod text;
 mod token;
 
-use crate::engine::verifierslot;
+use crate::engine;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Activity, Delivery, Duty, Formation, Lifecycle, Obligation, Observation, Origin, Slot, State,
@@ -37,10 +37,10 @@ impl Store {
     }
 
     pub fn observe(&mut self, item: Observation) -> Outcome<Observation> {
-        self.observeat(item, SystemTime::now())
+        self.timestamp(item, SystemTime::now())
     }
 
-    pub fn observeat(
+    pub fn timestamp(
         &mut self,
         mut item: Observation,
         observed: SystemTime,
@@ -66,10 +66,10 @@ impl Store {
         match item.delivery {
             Delivery::Started | Delivery::Queued => {
                 if let Some(oid) = pending {
-                    entry.inflight.insert(oid);
+                    entry.outstanding.insert(oid);
                 }
             }
-            Delivery::Completed => entry.inflight.clear(),
+            Delivery::Completed => entry.outstanding.clear(),
             _ => {}
         }
         if current && entry.lifecycle == Lifecycle::Active && item.delivery == Delivery::Started {
@@ -120,10 +120,10 @@ impl Store {
             .collect();
         let awaiting = reviews
             .iter()
-            .filter(|o| submittedwork(o) && verifierslot(form, &o.seat).is_none())
+            .filter(|o| submitted(o) && engine::paired(form, &o.seat).is_none())
             .map(|o| o.id)
             .collect();
-        let closable = waiting.is_empty() && !reviews.iter().any(submittedwork);
+        let closable = waiting.is_empty() && !reviews.iter().any(submitted);
         let unknowns = self
             .ledger
             .observations
@@ -171,7 +171,7 @@ impl Store {
     }
 }
 
-fn submittedwork(ob: &Obligation) -> bool {
+fn submitted(ob: &Obligation) -> bool {
     ob.state == State::Submitted && matches!(ob.duty, Duty::Implement | Duty::Repair)
 }
 
@@ -196,10 +196,7 @@ pub fn settled(view: &View) -> bool {
     }) {
         return false;
     }
-    !view
-        .reviews
-        .iter()
-        .any(|o| submittedwork(o) && paired(view, o))
+    !view.reviews.iter().any(|o| submitted(o) && paired(view, o))
 }
 
 fn paired(view: &View, ob: &Obligation) -> bool {

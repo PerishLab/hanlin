@@ -1,5 +1,5 @@
 use super::Env;
-use super::mount::{commission, mountdeny, mountok};
+use super::mount::{commission, query, refuse};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use tempfile::tempdir;
 
 #[test]
-fn mountboundaries() {
+fn limits() {
     let env = Env::new("", true);
     env.ok(&mut commission(
         &env,
@@ -16,7 +16,7 @@ fn mountboundaries() {
         "--caller none --origin codex lab L",
     ));
     env.run("wait --formation longf --settled --timeout 10");
-    let longbody = "正文abcdef0123".repeat(6_000);
+    let body = "正文abcdef0123".repeat(6_000);
     let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
         .env_remove("HANLIN_DEPTH")
         .args([
@@ -30,7 +30,7 @@ fn mountboundaries() {
             "--key",
             "huge",
             "--body",
-            &longbody,
+            &body,
         ])
         .output()
         .expect("post");
@@ -41,12 +41,12 @@ fn mountboundaries() {
     let before = fs::read(&ledger).expect("before");
 
     let origin = json!({"runtime": "codex", "namespace": "lab", "session": "L"});
-    let root = mountok(
+    let root = query(
         &home,
         &json!({"version": 1, "origin": origin, "page": "root", "cursor": null}),
     );
     let fpage = root["rows"][0]["page"].as_str().expect("fpage");
-    let form = mountok(
+    let form = query(
         &home,
         &json!({"version": 1, "origin": origin, "page": fpage, "cursor": null}),
     );
@@ -58,10 +58,10 @@ fn mountboundaries() {
         .and_then(|r| r["page"].as_str())
         .expect("post 1");
     let mut cursor = Value::Null;
-    let mut firstcursor = None;
+    let mut initial = None;
     let mut rebuilt = String::new();
     loop {
-        let resp = mountok(
+        let resp = query(
             &home,
             &json!({"version": 1, "origin": origin, "page": ppage, "cursor": cursor}),
         );
@@ -70,23 +70,23 @@ fn mountboundaries() {
                 rebuilt.push_str(row["text"].as_str().expect("text"));
             }
         }
-        if firstcursor.is_none() && resp["next"].is_string() {
-            firstcursor = resp["next"].as_str().map(str::to_owned);
+        if initial.is_none() && resp["next"].is_string() {
+            initial = resp["next"].as_str().map(str::to_owned);
         }
         if resp["next"].is_null() {
             break;
         }
         cursor = resp["next"].clone();
     }
-    assert_eq!(rebuilt, longbody);
+    assert_eq!(rebuilt, body);
     let leaked = serde_json::to_vec(&json!({
         "version": 1,
         "origin": {"runtime": "codex", "namespace": "other", "session": "L"},
         "page": ppage,
-        "cursor": firstcursor.expect("cursor")
+        "cursor": initial.expect("cursor")
     }))
     .expect("leaked");
-    mountdeny(&home, &leaked, "policy:");
+    refuse(&home, &leaked, "policy:");
 
     let mut envcmd = Command::new(env!("CARGO_BIN_EXE_hanlin"))
         .env_remove("HANLIN_DEPTH")
@@ -109,38 +109,38 @@ fn mountboundaries() {
     let envout = envcmd.wait_with_output().expect("out");
     assert!(envout.status.success());
 
-    mountdeny(&home, b"", "input:");
-    mountdeny(&home, &[0xff, 0xfe], "input:");
-    mountdeny(&home, b"{bad", "input:");
-    mountdeny(
+    refuse(&home, b"", "input:");
+    refuse(&home, &[0xff, 0xfe], "input:");
+    refuse(&home, b"{bad", "input:");
+    refuse(
         &home,
         br#"{"version":1,"origin":{"runtime":"codex","namespace":"lab","session":"L"},"page":"root"}{}"#,
         "input:",
     );
     let oversized = vec![b' '; 65_537];
-    mountdeny(&home, &oversized, "input:");
-    mountdeny(
+    refuse(&home, &oversized, "input:");
+    refuse(
         &home,
         br#"{"version":2,"origin":{"runtime":"codex","namespace":"lab","session":"L"},"page":"root"}"#,
         "input:",
     );
-    mountdeny(
+    refuse(
         &home,
         br#"{"version":1,"origin":{"runtime":"codex","namespace":" ","session":"L"},"page":"root"}"#,
         "input:",
     );
-    mountdeny(
+    refuse(
         &home,
         br#"{"version":1,"origin":{"runtime":"codex","namespace":"lab","session":"L"},"page":"longf"}"#,
         "input:",
     );
-    mountdeny(&home, br#"[1,["codex","lab","L"],"root",null]"#, "input:");
-    mountdeny(
+    refuse(&home, br#"[1,["codex","lab","L"],"root",null]"#, "input:");
+    refuse(
         &home,
         br#"{"version":1,"origin":["codex","lab","L"],"page":"root"}"#,
         "input:",
     );
-    mountdeny(
+    refuse(
         &home,
         br#"{"version":1,"origin":["codex","lab","L"],"page":"root","cursor":null}"#,
         "input:",
@@ -154,28 +154,28 @@ fn mountboundaries() {
         br#"{"version":1,"origin":{"runtime":"codex","namespace":"lab","session":"L"},"page":"bad","page":"root"}"#.as_slice(),
         br#"{"version":1,"origin":{"runtime":"codex","namespace":"lab","session":"L"},"page":"root","cursor":null,"cursor":null}"#.as_slice(),
     ] {
-        mountdeny(&home, dup, "duplicate field");
+        refuse(&home, dup, "duplicate field");
     }
-    mountdeny(
+    refuse(
         &home,
         br#"{"version":1,"origin":{"runtime":"codex","namespace":"lab","session":"L"},"page":"root","cursor":""}"#,
         "input:",
     );
     assert_eq!(fs::read(&ledger).expect("after"), before);
 
-    let legacydir = tempdir().expect("legacy");
+    let legacy = tempdir().expect("legacy");
     let raw = r#"{"version":1,"revision":2,"counter":1,"templates":{},"formations":{"old":{"id":"old","goal":"g","status":"open","sequence":0,"seats":{}}},"posts":[],"cursors":{},"obligations":{},"observations":[]}"#;
-    fs::write(legacydir.path().join("ledger.json"), raw).expect("write");
-    let legsnap = fs::read(legacydir.path().join("ledger.json")).expect("snap");
-    let legresp = mountok(
-        legacydir.path(),
+    fs::write(legacy.path().join("ledger.json"), raw).expect("write");
+    let snapshot = fs::read(legacy.path().join("ledger.json")).expect("snap");
+    let legresp = query(
+        legacy.path(),
         &json!({"version": 1, "origin": origin, "page": "root", "cursor": null}),
     );
     assert_eq!(legresp["summary"], "0 个编组");
     assert_eq!(legresp["rows"], json!([]));
     assert_eq!(
-        fs::read(legacydir.path().join("ledger.json")).expect("same"),
-        legsnap
+        fs::read(legacy.path().join("ledger.json")).expect("same"),
+        snapshot
     );
 }
 
@@ -232,7 +232,7 @@ fn longformationid() {
     fs::write(&path, serde_json::to_vec(&ledger).expect("encode")).expect("write");
     let before = fs::read(&path).expect("before");
 
-    let root = mountok(
+    let root = query(
         dir.path(),
         &json!({"version": 1, "origin": origin, "page": "root", "cursor": null}),
     );
@@ -241,20 +241,20 @@ fn longformationid() {
     assert_ne!(rows[0]["id"], rows[1]["id"]);
     assert_ne!(rows[0]["page"], rows[1]["page"]);
     let page1 = rows[0]["page"].as_str().expect("page1");
-    let detail = mountok(
+    let detail = query(
         dir.path(),
         &json!({"version": 1, "origin": origin, "page": page1}),
     );
-    let postpage = detail["rows"]
+    let permalink = detail["rows"]
         .as_array()
         .expect("detail rows")
         .iter()
         .find(|r| r["id"] == "post:1")
         .and_then(|r| r["page"].as_str())
         .expect("post 1");
-    let post = mountok(
+    let post = query(
         dir.path(),
-        &json!({"version": 1, "origin": origin, "page": postpage, "cursor": null}),
+        &json!({"version": 1, "origin": origin, "page": permalink, "cursor": null}),
     );
     assert!(
         post["rows"]
@@ -270,6 +270,6 @@ fn longformationid() {
         "cursor": null
     }))
     .expect("cross");
-    mountdeny(dir.path(), &cross, "policy:");
+    refuse(dir.path(), &cross, "policy:");
     assert_eq!(fs::read(&path).expect("after"), before);
 }

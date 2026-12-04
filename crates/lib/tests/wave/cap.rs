@@ -1,5 +1,5 @@
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::model::{Candidate, Duty, Policy, State, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
@@ -15,8 +15,8 @@ fn cand(vendor: Vendor, model: &str) -> Candidate {
     }
 }
 
-fn bindreq(form: &str, seat: &str, worker: &str) -> Assign {
-    Assign {
+fn bindreq(form: &str, seat: &str, worker: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -55,14 +55,14 @@ fn setup(store: &mut Store, form: &str, limit: Option<usize>) -> (u64, u64) {
         .expect("create");
     assert_eq!(created.repairs, 1);
     if let Some(cap) = limit {
-        store.setrepairs(form, cap).expect("setrepairs");
+        store.limit(form, cap).expect("setrepairs");
     }
     let ba = store.bind(bindreq(form, "author", "wa")).expect("ba").id;
     let bv = store.bind(bindreq(form, "verifier", "wv")).expect("bv").id;
     (ba, bv)
 }
 
-fn startwork(store: &mut Store, form: &str) -> u64 {
+fn start(store: &mut Store, form: &str) -> u64 {
     store
         .assign(Task {
             formation: form.to_owned(),
@@ -111,11 +111,11 @@ fn round(store: &mut Store, form: &str, bids: (u64, u64), step: (u64, &str)) -> 
 }
 
 #[test]
-fn multicap() {
+fn lineages() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         let bids = setup(s, "f-def", Some(3));
-        let mut work = startwork(s, "f-def");
+        let mut work = start(s, "f-def");
         for step in 1..=3 {
             let vid = round(s, "f-def", bids, (work, &format!("defect {step}")));
             let view = s.inspect("f-def")?;
@@ -168,11 +168,11 @@ fn multicap() {
 }
 
 #[test]
-fn zerocap() {
+fn escalation() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         let bids = setup(s, "f-zero", Some(0));
-        let work = startwork(s, "f-zero");
+        let work = start(s, "f-zero");
         let vid = round(s, "f-zero", bids, (work, "first miss"));
         let view = s.inspect("f-zero")?;
         assert!(view.waiting.is_empty() && view.closable && settled(&view));
@@ -195,13 +195,13 @@ fn zerocap() {
 }
 
 #[test]
-fn customcaps() {
+fn limits() {
     for limit in [1usize, 2usize] {
         let dir = tempdir().expect("tempdir");
         let form = format!("f-{limit}");
         Store::mutate(dir.path(), |s| {
             let bids = setup(s, &form, Some(limit));
-            let mut work = startwork(s, &form);
+            let mut work = start(s, &form);
             for step in 0..limit {
                 round(s, &form, bids, (work, &format!("miss {step}")));
                 let view = s.inspect(&form)?;
@@ -231,11 +231,11 @@ fn customcaps() {
 }
 
 #[test]
-fn keycollision() {
+fn collision() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         let (ba, bv) = setup(s, "f-col", Some(0));
-        let work = startwork(s, "f-col");
+        let work = start(s, "f-col");
         s.submit(Submit {
             obligation: work,
             binding: ba,

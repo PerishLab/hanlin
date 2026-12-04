@@ -1,4 +1,4 @@
-use super::prompt::{Context, Origin, brief, nudge, primer, reminder};
+use super::prompt::{Envelope, Origin, brief, nudge, primer, reminder};
 use super::step::{Frame, fresh};
 use super::{Runner, Worker};
 use crate::adaptor::{Boot, Event, Session};
@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 impl Runner {
-    fn ctx<'a>(&'a self, seat: &'a str, binding: u64) -> Context<'a> {
-        Context {
+    fn ctx<'a>(&'a self, seat: &'a str, binding: u64) -> Envelope<'a> {
+        Envelope {
             exe: &self.cfg.exe,
             home: &self.cfg.home,
             formation: &self.cfg.formation,
@@ -42,7 +42,7 @@ impl Runner {
         let ob = self
             .workers
             .get(seat)
-            .and_then(|w| w.inflight.iter().next().copied());
+            .and_then(|w| w.outstanding.iter().next().copied());
         let item = self.note(seat, binding, ob, (Delivery::Accepted, detail));
         self.ackdispatch(seat, None, item)
     }
@@ -51,16 +51,16 @@ impl Runner {
         let ids: Vec<u64> = self
             .workers
             .get(seat)
-            .map(|w| w.inflight.iter().copied().collect())
+            .map(|w| w.outstanding.iter().copied().collect())
             .unwrap_or_default();
         let pending = Store::query(&self.cfg.home, |s| {
-            Ok(s.firstpending(&self.cfg.formation, seat, &ids))
+            Ok(s.earliest(&self.cfg.formation, seat, &ids))
         })?;
         if let Some(ob) = pending {
             return self.remind(seat, binding, &ob);
         }
         if let Some(w) = self.workers.get_mut(seat) {
-            w.inflight.clear();
+            w.outstanding.clear();
         }
         let item = self.note(
             seat,
@@ -100,13 +100,12 @@ impl Runner {
         let Some((binding, ids)) = self
             .workers
             .get(seat)
-            .map(|w| (w.binding, w.inflight.iter().copied().collect::<Vec<_>>()))
+            .map(|w| (w.binding, w.outstanding.iter().copied().collect::<Vec<_>>()))
         else {
             return Ok(());
         };
         let ob = Store::query(&self.cfg.home, |s| {
-            Ok(s.firstpending(&self.cfg.formation, seat, &ids)
-                .map(|o| o.id))
+            Ok(s.earliest(&self.cfg.formation, seat, &ids).map(|o| o.id))
         })
         .ok()
         .flatten()
@@ -130,11 +129,11 @@ impl Runner {
         let idle = self
             .workers
             .get(seat)
-            .is_none_or(|w| !w.session.busy() && !w.inflight.contains(&ob.id));
+            .is_none_or(|w| !w.session.busy() && !w.outstanding.contains(&ob.id));
         if !idle {
             return Ok(());
         }
-        self.guardflight(ob, b)
+        self.authorize(ob, b)
             .or_else(|err| self.refuse(ob, b.id, err))?;
         if !self.workers.contains_key(seat)
             && let Err(err) = self.connect(snap, b, seat)
@@ -142,9 +141,12 @@ impl Runner {
             return self.abort(seat, b.id, (Some(ob.id), err));
         }
         let origin = match (ob.duty, ob.against) {
-            (Duty::Verify, Some(id)) => Store::query(&self.cfg.home, |s| {
-                Ok(s.origintarget(&self.cfg.formation, id))
-            })?,
+            (Duty::Verify, Some(id)) => {
+                Store::query(
+                    &self.cfg.home,
+                    |s| Ok(s.provenance(&self.cfg.formation, id)),
+                )?
+            }
             _ => None,
         };
         let pass = origin.as_ref().map(|(s, c)| Origin {
@@ -161,7 +163,7 @@ impl Runner {
         };
         match w.session.send(&text) {
             Ok(delivery) => {
-                w.inflight.insert(ob.id);
+                w.outstanding.insert(ob.id);
                 w.watermark = w.watermark.max(snap.latest);
                 if let Some(seq) = ob.post {
                     w.steered.insert(seq);
@@ -179,7 +181,7 @@ impl Runner {
             if let Some(seq) = post {
                 s.deliver(&self.cfg.formation, seat, seq)?;
             }
-            s.observeat(item, observed)
+            s.timestamp(item, observed)
         })?;
         Ok(())
     }
@@ -223,7 +225,7 @@ impl Runner {
                 seat: seat.to_owned(),
                 binding: b.id,
                 session,
-                inflight: BTreeSet::new(),
+                outstanding: BTreeSet::new(),
                 reminded: BTreeSet::new(),
                 steered,
                 watermark: snap.latest,
@@ -277,12 +279,12 @@ impl Runner {
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
-        let fallback = decide.or_else(|| w.inflight.iter().next().copied());
+        let fallback = decide.or_else(|| w.outstanding.iter().next().copied());
         match w.session.send(&text) {
             Ok(delivery) => {
                 w.steered.insert(post.sequence);
                 if let Some(oid) = decide {
-                    w.inflight.insert(oid);
+                    w.outstanding.insert(oid);
                 }
                 let item = self.note(seat, bid, decide, (delivery, "busy_append".to_owned()));
                 self.ackdispatch(seat, Some(post.sequence), item)

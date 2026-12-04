@@ -1,7 +1,7 @@
 use super::mount::{Response, Row, Scope};
 use super::text::{Frame, Text, paginate};
-use super::token::{Target, formkey, stableid};
-use crate::engine::verifierslot;
+use super::token::{Target, key, stableid};
+use crate::engine::paired;
 use crate::error::Outcome;
 use crate::model::{Activity, Delivery, Duty, Formation, Obligation, Origin, State, Status, View};
 use crate::store::Store;
@@ -34,7 +34,7 @@ impl Scope<'_> {
             entries.push(Entry {
                 id: form.id.clone(),
                 priority: rank(&stat),
-                text: formatrow(form, &view, &stat),
+                text: row(form, &view, &stat),
             });
         }
         entries.sort_by(|left, right| {
@@ -48,7 +48,7 @@ impl Scope<'_> {
             .map(|item| Row {
                 id: stableid("formation", &item.id),
                 text: item.text,
-                page: Some(codec.encodepage(&Target::Formation(formkey(&item.id)))),
+                page: Some(codec.page(&Target::Formation(key(&item.id)))),
             })
             .collect();
         paginate(
@@ -58,7 +58,7 @@ impl Scope<'_> {
                 rows,
                 offset,
             },
-            |next| codec.encodecursor(&Target::Root, next),
+            |next| codec.cursor(&Target::Root, next),
         )
     }
 }
@@ -121,7 +121,7 @@ fn measure(form: &Formation, view: &View) -> Metrics {
         .iter()
         .filter(|obs| obs.delivery == Delivery::Unknown)
         .count();
-    let seatunknown = view
+    let unknown = view
         .seats
         .iter()
         .filter(|slot| {
@@ -131,7 +131,7 @@ fn measure(form: &Formation, view: &View) -> Metrics {
                 && !view.unknowns.iter().any(|obs| obs.seat == slot.seat)
         })
         .count();
-    let unknowns = if closed { 0 } else { obsunknown + seatunknown };
+    let unknowns = if closed { 0 } else { obsunknown + unknown };
     let abnormals = if closed {
         0
     } else {
@@ -141,7 +141,7 @@ fn measure(form: &Formation, view: &View) -> Metrics {
             .count()
     };
     let awaiting = if closed { 0 } else { view.awaiting.len() };
-    let verify = if closed { 0 } else { verifycount(form, view) };
+    let verify = if closed { 0 } else { reviews(form, view) };
     let pending = if closed {
         0
     } else {
@@ -175,7 +175,7 @@ fn measure(form: &Formation, view: &View) -> Metrics {
     }
 }
 
-fn verifycount(form: &Formation, view: &View) -> usize {
+fn reviews(form: &Formation, view: &View) -> usize {
     let pending = view
         .waiting
         .iter()
@@ -184,7 +184,7 @@ fn verifycount(form: &Formation, view: &View) -> usize {
     let unpromoted = view
         .reviews
         .iter()
-        .filter(|ob| unlinked(ob, view) && verifierslot(form, &ob.seat).is_some())
+        .filter(|ob| unlinked(ob, view) && paired(form, &ob.seat).is_some())
         .count();
     pending + unpromoted
 }
@@ -220,7 +220,7 @@ fn rank(stat: &Metrics) -> u8 {
     5
 }
 
-fn formatrow(form: &Formation, view: &View, stat: &Metrics) -> String {
+fn row(form: &Formation, view: &View, stat: &Metrics) -> String {
     let state = if stat.closed { "已关闭" } else { "开放" };
     let mut parts = vec![format!("{} [{state}]", Text(&form.id).preview(64))];
     if stat.unknowns > 0 {

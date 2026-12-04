@@ -1,5 +1,5 @@
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::{Class, Outcome};
 use hanlin::model::{Candidate, Duty, Policy, Post, Tier, Vendor};
 use hanlin::store::Store;
@@ -15,8 +15,8 @@ fn cand(vendor: Vendor, model: &str, healthy: bool) -> Candidate {
     }
 }
 
-fn assign(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
-    Assign {
+fn assign(form: &str, seat: &str, worker: &str, tpl: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -131,7 +131,7 @@ fn unhealthyreuse() {
                 .find(|x| x.seat == "verifier")
                 .and_then(|x| x.active)
                 .expect("active")
-                .inflight
+                .outstanding
                 .is_empty()
         );
         let ej = s

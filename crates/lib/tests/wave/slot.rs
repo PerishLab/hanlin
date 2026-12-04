@@ -1,6 +1,6 @@
 use hanlin::board::{Submit, Task};
 use hanlin::daemon::{lift, promote};
-use hanlin::engine::{Assign, reservedseat, verifierseat, verifierslot};
+use hanlin::engine::{Request, designation, paired, reserved};
 use hanlin::model::{Candidate, Duty, Policy, State, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
@@ -26,8 +26,8 @@ fn spec() -> Spec {
     }
 }
 
-fn assign(form: &str, seat: &str, worker: &str) -> Assign {
-    Assign {
+fn assign(form: &str, seat: &str, worker: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -57,14 +57,14 @@ fn task(form: &str, seat: &str) -> Task {
 
 #[test]
 fn naming() {
-    assert_eq!(verifierseat("author"), "verifier");
-    assert_eq!(verifierseat("alpha"), "verifier-alpha");
-    assert!(reservedseat("verifier") && reservedseat("verifier-alpha"));
-    assert!(!reservedseat("author") && !reservedseat("alpha"));
+    assert_eq!(designation("author"), "verifier");
+    assert_eq!(designation("alpha"), "verifier-alpha");
+    assert!(reserved("verifier") && reserved("verifier-alpha"));
+    assert!(!reserved("author") && !reserved("alpha"));
 }
 
 #[test]
-fn slotmap() {
+fn pairing() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.create(
@@ -79,18 +79,18 @@ fn slotmap() {
             ],
         )?;
         let form = s.ledger().formations.get("f1").expect("form");
-        assert_eq!(verifierslot(form, "author"), Some("verifier"));
-        assert_eq!(verifierslot(form, "alpha"), Some("verifier-alpha"));
-        assert_eq!(verifierslot(form, "legacy"), Some("verifier"));
-        assert_eq!(verifierslot(form, "verifier"), None);
-        assert_eq!(verifierslot(form, "verifier-alpha"), None);
+        assert_eq!(paired(form, "author"), Some("verifier"));
+        assert_eq!(paired(form, "alpha"), Some("verifier-alpha"));
+        assert_eq!(paired(form, "legacy"), Some("verifier"));
+        assert_eq!(paired(form, "verifier"), None);
+        assert_eq!(paired(form, "verifier-alpha"), None);
         Ok(())
     })
     .expect("slotmap");
 }
 
 #[test]
-fn promoteone() {
+fn promotion() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(spec())?;
@@ -175,7 +175,7 @@ fn dual(name: &str, tier: Tier) -> Spec {
     }
 }
 
-fn pinned(seat: &str, worker: &str, pin: (Vendor, &str, Tier)) -> Assign {
+fn pinned(seat: &str, worker: &str, pin: (Vendor, &str, Tier)) -> Request {
     let mut req = assign("f1", seat, worker);
     req.template = if pin.2 == Tier::Light {
         "new".to_owned()
@@ -188,7 +188,7 @@ fn pinned(seat: &str, worker: &str, pin: (Vendor, &str, Tier)) -> Assign {
 }
 
 #[test]
-fn tiermigrate() {
+fn migration() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(dual("old", Tier::Standard))?;
@@ -222,7 +222,7 @@ fn tiermigrate() {
 }
 
 #[test]
-fn promotefail() {
+fn refusal() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(spec())?;

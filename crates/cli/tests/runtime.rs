@@ -160,7 +160,7 @@ fn stalled(view: &Value, delivery: &str, needle: &str) {
 }
 
 #[test]
-fn closedloop() {
+fn lifecycle() {
     let env = Env::new("loop");
     env.template(
         "scholar",
@@ -217,7 +217,7 @@ fn badcwd() {
 }
 
 #[test]
-fn failmodes() {
+fn faults() {
     for (mode, form, needle) in [
         ("initfail", "f-init", "initialize"),
         ("promptfail", "f-prompt", "prompt boom"),

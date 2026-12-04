@@ -76,7 +76,7 @@ const CALLER: &str = r#"import json, os, sys
 open(os.environ["HANLIN_MOCK_LOG"], "a", encoding="utf-8").write(json.dumps({"title": sys.argv[3], "body": sys.argv[4]}) + "\n")
 "#;
 
-fn findseat<'a>(view: &'a Value, name: &str) -> &'a Value {
+fn seat<'a>(view: &'a Value, name: &str) -> &'a Value {
     view["seats"]
         .as_array()
         .expect("seats")
@@ -110,9 +110,9 @@ fn distinctseats() {
     assert!(done["unknowns"].as_array().expect("u").is_empty());
     let seats = done["seats"].as_array().expect("seats");
     for name in ["red", "blue", "green"] {
-        let author = findseat(&done, name);
+        let author = seat(&done, name);
         let vname = format!("verifier-{name}");
-        let verifier = findseat(&done, &vname);
+        let verifier = seat(&done, &vname);
         assert_ne!(
             author["active"]["snapshot"]["vendor"],
             verifier["active"]["snapshot"]["vendor"]
@@ -186,7 +186,7 @@ fn parallelcwd() {
 }
 
 #[test]
-fn quiesceonce() {
+fn quiescence() {
     let env = Env::new();
     let log = env.dir.path().join("caller.jsonl");
     let mock = env.dir.path().join("caller.py");
@@ -222,9 +222,9 @@ fn quiesceonce() {
                 .as_array()
                 .is_some_and(|w| w.iter().any(|o| o["seat"] == "beta"))
     });
-    let midlog = fs::read_to_string(&log).unwrap_or_default();
-    assert!(!midlog.contains("settled"));
-    let bid = findseat(&env.status("f-q"), "alpha")["active"]["id"]
+    let interim = fs::read_to_string(&log).unwrap_or_default();
+    assert!(!interim.contains("settled"));
+    let bid = seat(&env.status("f-q"), "alpha")["active"]["id"]
         .as_u64()
         .expect("bid");
     env.run(&format!(

@@ -1,5 +1,5 @@
 use super::Pin;
-use super::distinct::{reservedseat, verifier, verifierslot};
+use super::distinct::{paired, reserved, verifier};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Candidate, Duty, Formation, Lifecycle, Obligation, Seat, Snapshot, State, Vendor,
@@ -22,7 +22,7 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn reviewguard(
+    pub(crate) fn independence(
         &self,
         formation: &str,
         obligation: u64,
@@ -35,17 +35,12 @@ impl Store {
             return Ok(());
         }
         match ob.against {
-            Some(id) => self.verifyreview(formation, id, pair),
+            Some(id) => self.impartial(formation, id, pair),
             None => self.distinctcheck(formation, None, pair.0),
         }
     }
 
-    pub(crate) fn verifyreview(
-        &self,
-        formation: &str,
-        target: u64,
-        pair: (u64, &str),
-    ) -> Outcome<()> {
+    pub(crate) fn impartial(&self, formation: &str, target: u64, pair: (u64, &str)) -> Outcome<()> {
         let orig = self.origin(formation, target)?;
         if orig.author == Some(pair.0) || orig.worker.as_deref() == Some(pair.1) {
             return Err(Fault::new(
@@ -74,7 +69,7 @@ impl Store {
             .flat_map(|s| s.history.iter())
             .find(|b| b.id == binding)
         {
-            self.validmember(&vb.snapshot)?;
+            self.membership(&vb.snapshot)?;
         }
         let Some(abid) = author else {
             return Ok(());
@@ -92,9 +87,9 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn validmember(&self, snap: &Snapshot) -> Outcome<()> {
+    pub(crate) fn membership(&self, snap: &Snapshot) -> Outcome<()> {
         let template = &snap.template;
-        let tpl = self.poolof(template, snap.tier)?;
+        let tpl = self.pool(template, snap.tier)?;
         let pool = tpl.pool(snap.tier);
         let ok = pool
             .iter()
@@ -116,20 +111,20 @@ impl Store {
                 && let Some(bid) = origin.author
                 && let Some(v) = self.vendor(formation, bid)
             {
-                pushunique(&mut avoid, v);
+                include(&mut avoid, v);
             }
         }
         let Some(form) = self.ledger.formations.get(formation) else {
             return avoid;
         };
-        let isver = reservedseat(seat) || form.seats.get(seat).is_some_and(verifier);
+        let isver = reserved(seat) || form.seats.get(seat).is_some_and(verifier);
         if isver {
             if strict || avoid.is_empty() {
-                self.collectauthors(formation, seat, &mut avoid);
-                self.collectseats(form, seat, false, &mut avoid);
+                self.authors(formation, seat, &mut avoid);
+                self.roles(form, seat, false, &mut avoid);
             }
         } else if strict {
-            self.collectseats(form, seat, true, &mut avoid);
+            self.roles(form, seat, true, &mut avoid);
         }
         avoid
     }
@@ -143,7 +138,7 @@ impl Store {
             .map(|b| b.snapshot.vendor)
     }
 
-    pub(super) fn collectauthors(&self, formation: &str, vseat: &str, avoid: &mut Vec<Vendor>) {
+    pub(super) fn authors(&self, formation: &str, vseat: &str, avoid: &mut Vec<Vendor>) {
         let Some(form) = self.ledger.formations.get(formation) else {
             return;
         };
@@ -154,18 +149,18 @@ impl Store {
             if !matches!(ob.duty, Duty::Implement | Duty::Repair) {
                 continue;
             }
-            if verifierslot(form, &ob.seat) != Some(vseat) {
+            if paired(form, &ob.seat) != Some(vseat) {
                 continue;
             }
             if let Some(bid) = ob.author
                 && let Some(v) = self.vendor(formation, bid)
             {
-                pushunique(avoid, v);
+                include(avoid, v);
             }
         }
     }
 
-    pub(super) fn collectseats(
+    pub(super) fn roles(
         &self,
         form: &Formation,
         seat: &str,
@@ -173,8 +168,8 @@ impl Store {
         avoid: &mut Vec<Vendor>,
     ) {
         if veronly {
-            if let Some(vseat) = verifierslot(form, seat) {
-                pushactive(form.seats.get(vseat), avoid);
+            if let Some(vseat) = paired(form, seat) {
+                occupied(form.seats.get(vseat), avoid);
             }
             return;
         }
@@ -182,10 +177,10 @@ impl Store {
             if name == seat || verifier(slot) {
                 continue;
             }
-            if verifierslot(form, name) != Some(seat) {
+            if paired(form, name) != Some(seat) {
                 continue;
             }
-            pushactive(Some(slot), avoid);
+            occupied(Some(slot), avoid);
         }
     }
 }
@@ -197,20 +192,20 @@ pub(super) fn matches(cand: &Candidate, vendor: Vendor, model: &str, effort: Opt
     cand.model == model && cand.effort.as_deref() == effort
 }
 
-pub(super) fn samepin(snap: &Snapshot, pin: &Pin) -> bool {
+pub(super) fn pinned(snap: &Snapshot, pin: &Pin) -> bool {
     if pin.0 != snap.vendor || pin.1 != snap.model {
         return false;
     }
     pin.2 == snap.effort
 }
 
-fn pushunique(list: &mut Vec<Vendor>, vendor: Vendor) {
+fn include(list: &mut Vec<Vendor>, vendor: Vendor) {
     if !list.contains(&vendor) {
         list.push(vendor);
     }
 }
 
-fn pushactive(slot: Option<&Seat>, avoid: &mut Vec<Vendor>) {
+fn occupied(slot: Option<&Seat>, avoid: &mut Vec<Vendor>) {
     let Some(slot) = slot else {
         return;
     };
@@ -221,7 +216,7 @@ fn pushactive(slot: Option<&Seat>, avoid: &mut Vec<Vendor>) {
             .find(|b| b.id == cur && b.lifecycle == Lifecycle::Active)
             .map(|b| b.snapshot.vendor)
     {
-        pushunique(avoid, v);
+        include(avoid, v);
     }
 }
 

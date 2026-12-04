@@ -3,13 +3,13 @@ mod guard;
 mod seat;
 mod supply;
 
-pub use distinct::{reservedseat, verifier, verifierseat, verifierslot};
+pub use distinct::{designation, paired, reserved, verifier};
 
 pub use supply::Supply;
 
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier, defaultrepairs,
+    Duty, Formation, Lifecycle, Obligation, Origin, Seat, State, Status, Tier, allowance,
 };
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 pub use crate::model::Pin;
 
-pub struct Assign {
+pub struct Request {
     pub formation: String,
     pub seat: String,
     pub worker: String,
@@ -105,7 +105,7 @@ impl Store {
             caller: None,
             origin,
             distinct: false,
-            repairs: defaultrepairs(),
+            repairs: allowance(),
         };
         self.ledger
             .formations
@@ -121,7 +121,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn setrepairs(&mut self, formation: &str, repairs: usize) -> Outcome<()> {
+    pub fn limit(&mut self, formation: &str, repairs: usize) -> Outcome<()> {
         let form = self.open(formation)?;
         form.repairs = repairs;
         Ok(())
@@ -169,14 +169,14 @@ impl Store {
         Ok(())
     }
 
-    pub fn reviewtier(&mut self, formation: &str, seat: &str, tier: Option<Tier>) -> Outcome<()> {
-        self.checkopen(formation)?;
+    pub fn supervise(&mut self, formation: &str, seat: &str, tier: Option<Tier>) -> Outcome<()> {
+        self.opened(formation)?;
         self.slot(formation, seat)?.review = tier;
         Ok(())
     }
 
     pub fn configure(&mut self, spec: Profile<'_>) -> Outcome<()> {
-        self.checkprofile(&spec)?;
+        self.validate(&spec)?;
         let slot = self.slot(spec.formation, spec.seat)?;
         if slot.current.is_none() {
             slot.template = Some(spec.template.to_owned());
@@ -186,8 +186,8 @@ impl Store {
         Ok(())
     }
 
-    pub fn checkprofile(&self, spec: &Profile<'_>) -> Outcome<()> {
-        let form = self.checkopen(spec.formation)?;
+    pub fn validate(&self, spec: &Profile<'_>) -> Outcome<()> {
+        let form = self.opened(spec.formation)?;
         let Some(slot) = form.seats.get(spec.seat) else {
             return Err(missing("seat", spec.seat));
         };
@@ -203,8 +203,8 @@ impl Store {
                 .as_deref()
                 .or(Some(active.snapshot.template.as_str()));
             let curtier = slot.tier.unwrap_or(active.snapshot.tier);
-            let badtier = spec.tier.is_some_and(|want| want != curtier);
-            if curcwd != Some(spec.cwd) || curtpl != Some(spec.template) || badtier {
+            let mismatch = spec.tier.is_some_and(|want| want != curtier);
+            if curcwd != Some(spec.cwd) || curtpl != Some(spec.template) || mismatch {
                 return Err(Fault::new(
                     Class::Conflict,
                     format!(
@@ -231,7 +231,7 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn checkopen(&self, formation: &str) -> Outcome<&Formation> {
+    pub(crate) fn opened(&self, formation: &str) -> Outcome<&Formation> {
         let form = self
             .ledger
             .formations

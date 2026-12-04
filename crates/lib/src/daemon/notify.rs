@@ -33,12 +33,12 @@ impl Runner {
         let id = &self.cfg.formation;
         Store::mutate(&self.cfg.home, |store| match (caller.vendor, event) {
             (Vendor::Codex, Notice::Mention(sequence)) => {
-                store.holdpost(id, caller, *sequence, detail)
+                store.quarantine(id, caller, *sequence, detail)
             }
             (Vendor::Codex, Notice::Settlement(digest)) => {
-                store.holddigest(id, caller, digest, detail)
+                store.suspend(id, caller, digest, detail)
             }
-            _ => store.callererr(id, caller, detail),
+            _ => store.unreachable(id, caller, detail),
         })
     }
 
@@ -47,7 +47,7 @@ impl Runner {
         loop {
             let Ok((caller, post)) = Store::query(&self.cfg.home, |s| {
                 let caller = current(s, &self.cfg.formation);
-                let post = caller.as_ref().and_then(|c| self.nextpost(s, c));
+                let post = caller.as_ref().and_then(|c| self.mention(s, c));
                 Ok((caller, post))
             }) else {
                 return sent;
@@ -63,7 +63,8 @@ impl Runner {
             if let Err(err) = self.callback(&caller, Notice::Mention(post.sequence), &title, &body)
             {
                 eprintln!("caller notify post #{}: {err}", post.sequence);
-                self.failedposts
+                self.failures
+                    .mentions
                     .insert((caller.vendor, caller.target, post.sequence));
                 return sent;
             }
@@ -93,19 +94,21 @@ impl Runner {
             return false;
         }
         let digest = fingerprint(&view);
-        if caller.digest.as_deref() == Some(digest.as_str()) || caller.helddigest.is_some() {
+        if caller.digest.as_deref() == Some(digest.as_str()) || caller.withheld.is_some() {
             return false;
         }
-        if self
-            .faileddigests
-            .contains(&(caller.vendor, caller.target.clone(), digest.clone()))
-        {
+        if self.failures.settlements.contains(&(
+            caller.vendor,
+            caller.target.clone(),
+            digest.clone(),
+        )) {
             return false;
         }
         let (title, body) = summary(&view, &self.cfg.home);
         if let Err(err) = self.callback(&caller, Notice::Settlement(&digest), &title, &body) {
             eprintln!("caller notify settlement: {err}");
-            self.faileddigests
+            self.failures
+                .settlements
                 .insert((caller.vendor, caller.target, digest));
             return false;
         }
@@ -121,7 +124,7 @@ impl Runner {
         let Some(caller) = current(store, &self.cfg.formation) else {
             return Ok(false);
         };
-        if self.nextpost(store, &caller).is_some() {
+        if self.mention(store, &caller).is_some() {
             return Ok(true);
         }
         let view = store.inspect(&self.cfg.formation)?;
@@ -129,15 +132,16 @@ impl Runner {
             return Ok(false);
         }
         let digest = fingerprint(&view);
-        if caller.digest.as_deref() == Some(digest.as_str()) || caller.helddigest.is_some() {
+        if caller.digest.as_deref() == Some(digest.as_str()) || caller.withheld.is_some() {
             return Ok(false);
         }
         Ok(!self
-            .faileddigests
+            .failures
+            .settlements
             .contains(&(caller.vendor, caller.target, digest)))
     }
 
-    fn nextpost(&self, store: &Store, caller: &Caller) -> Option<Post> {
+    fn mention(&self, store: &Store, caller: &Caller) -> Option<Post> {
         if caller.held.is_some() {
             return None;
         }
@@ -148,7 +152,8 @@ impl Runner {
             .iter()
             .find(|p| relevant(p, &self.cfg.formation, floor))?;
         if self
-            .failedposts
+            .failures
+            .mentions
             .contains(&(caller.vendor, caller.target.clone(), post.sequence))
         {
             return None;

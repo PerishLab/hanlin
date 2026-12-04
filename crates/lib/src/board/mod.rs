@@ -62,7 +62,7 @@ impl Store {
         if draft.body.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
-        self.checkopen(&draft.formation)?;
+        self.opened(&draft.formation)?;
         if let Some(bid) = draft.binding {
             self.verify(&draft.formation, &draft.author, bid)?;
         }
@@ -94,11 +94,11 @@ impl Store {
     }
 
     pub fn assign(&mut self, task: Task) -> Outcome<Obligation> {
-        self.assignwith(task, None)
+        self.schedule(task, None)
     }
 
-    pub fn assignwith(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
-        let form = self.checkopen(&task.formation)?;
+    pub fn schedule(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
+        let form = self.opened(&task.formation)?;
         let seat = form
             .seats
             .get(&task.seat)
@@ -111,7 +111,7 @@ impl Store {
             if task.duty == Duty::Verify
                 && let Some((cur, worker)) = &holder
             {
-                self.verifyreview(&task.formation, target, (*cur, worker))?;
+                self.impartial(&task.formation, target, (*cur, worker))?;
             } else {
                 let _ = self.origin(&task.formation, target)?;
             }
@@ -156,7 +156,7 @@ impl Store {
         Ok(ob)
     }
 
-    fn clearflight(&mut self, formation: &str, seat: &str, binding: Option<u64>, oid: u64) {
+    fn retire(&mut self, formation: &str, seat: &str, binding: Option<u64>, oid: u64) {
         let Some(form) = self.ledger.formations.get_mut(formation) else {
             return;
         };
@@ -165,26 +165,26 @@ impl Store {
         };
         for item in &mut slot.history {
             if binding.is_none_or(|bid| item.id == bid) {
-                item.inflight.remove(&oid);
+                item.outstanding.remove(&oid);
             }
         }
     }
 
-    fn keyfor(&self, formation: &str, base: String) -> String {
-        if !self.haspost(formation, &base) {
+    fn deduplicate(&self, formation: &str, base: String) -> String {
+        if !self.published(formation, &base) {
             return base;
         }
         let mut suffix = 2usize;
         loop {
             let key = format!("{base}-{suffix}");
-            if !self.haspost(formation, &key) {
+            if !self.published(formation, &key) {
                 return key;
             }
             suffix += 1;
         }
     }
 
-    fn haspost(&self, formation: &str, key: &str) -> bool {
+    fn published(&self, formation: &str, key: &str) -> bool {
         self.ledger
             .posts
             .iter()

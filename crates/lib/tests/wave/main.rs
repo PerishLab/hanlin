@@ -5,7 +5,7 @@ mod slot;
 mod supply;
 mod window;
 use hanlin::board::{Draft, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::Class;
 use hanlin::model::{
     Activity, Candidate, Delivery, Duty, Observation, Policy, State, Tier, Vendor,
@@ -26,7 +26,7 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
     }
 }
 
-fn corespec() -> Spec {
+fn spec() -> Spec {
     Spec {
         name: "core".to_owned(),
         summary: "coding".to_owned(),
@@ -37,8 +37,8 @@ fn corespec() -> Spec {
     }
 }
 
-fn assign(form: &str) -> Assign {
-    Assign {
+fn assign(form: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: "author".to_owned(),
         worker: "w1".to_owned(),
@@ -70,7 +70,7 @@ fn task(form: &str) -> Task {
 fn unknowns() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        s.define(corespec())?;
+        s.define(spec())?;
         s.create(
             "f1",
             "unknown separation",
@@ -120,7 +120,7 @@ fn since() {
     let dir = tempdir().expect("tempdir");
     let home = dir.path().to_path_buf();
     let rev = Store::mutate(&home, |s| {
-        s.define(corespec())?;
+        s.define(spec())?;
         s.create(
             "f2",
             "since barrier",
@@ -198,7 +198,7 @@ fn quiesce() {
     let dir = tempdir().expect("tempdir");
     let home = dir.path().to_path_buf();
     let bid = Store::mutate(&home, |s| {
-        s.define(corespec())?;
+        s.define(spec())?;
         s.create(
             "f4",
             "quiesce",

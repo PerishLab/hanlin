@@ -15,7 +15,7 @@ fn lockenv() -> MutexGuard<'static, ()> {
     GUARD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn nextevent(sess: &mut Session) -> Event {
+fn event(sess: &mut Session) -> Event {
     let start = Instant::now();
     loop {
         if let Some(ev) = sess.poll() {
@@ -39,7 +39,7 @@ fn boot(vendor: Vendor, model: &str, policy: Policy) -> Boot {
 }
 
 #[test]
-fn inheritpermission() {
+fn inheritance() {
     let _guard = lockenv();
     let dir = tempdir().expect("tempdir");
     let agy = dir.path().join("agy.py");
@@ -79,7 +79,7 @@ for raw in sys.stdin:
     let arec: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
     assert_eq!(arec["policy"], "inherit");
     sa.send("hi").expect("send");
-    assert!(matches!(nextevent(&mut sa), Event::Auth(_)));
+    assert!(matches!(event(&mut sa), Event::Auth(_)));
     assert!(!sa.busy());
     sa.shutdown();
 
@@ -90,7 +90,7 @@ for raw in sys.stdin:
     assert!(crec["params"].get("approvalPolicy").is_none());
     assert!(crec["params"].get("sandbox").is_none());
     sc.send("hi").expect("send");
-    assert!(matches!(nextevent(&mut sc), Event::Auth(_)));
+    assert!(matches!(event(&mut sc), Event::Auth(_)));
     assert!(!sc.busy());
     sc.shutdown();
     unsafe {
@@ -153,7 +153,7 @@ for raw in sys.stdin:
 }
 
 #[test]
-fn modelconfirmation() {
+fn confirmation() {
     let _guard = lockenv();
     let dir = tempdir().expect("tempdir");
     let agy = dir.path().join("agy.py");
@@ -193,7 +193,7 @@ for raw in sys.stdin:
             let mut session = Session::connect(config).expect("agy");
             assert_eq!(session.identity(), ("a3", confirmed), "{open} {model}");
             session.send("hi").expect("send");
-            assert!(matches!(nextevent(&mut session), Event::Completed));
+            assert!(matches!(event(&mut session), Event::Completed));
             assert!(!session.busy());
             session.shutdown();
         }

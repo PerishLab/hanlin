@@ -79,7 +79,7 @@ fn tiersgrok() {
     assert_eq!(lines(&env.work.join("grok.prompts")), before);
 }
 
-fn snapof<'a>(view: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+fn snapshot<'a>(view: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
     &view["seats"]
         .as_array()
         .expect("seats")
@@ -89,7 +89,7 @@ fn snapof<'a>(view: &'a serde_json::Value, name: &str) -> &'a serde_json::Value 
 }
 
 #[test]
-fn driftjudge() {
+fn drift() {
     let env = Env::new();
     env.run("template|set|--name|old|--tier|standard|--supply|agy:m1|--supply|codex:m2");
     env.run("template|set|--name|new|--tier|light|--supply|agy:n1|--supply|codex:n2");
@@ -98,7 +98,7 @@ fn driftjudge() {
     assert!(start.status.success(), "{}", super::stderr(&start));
     let first = env.wait("f-mig");
     assert!(first["unknowns"].as_array().expect("u").is_empty());
-    assert_eq!(snapof(&first, "verifier-one")["tier"], "leader");
+    assert_eq!(snapshot(&first, "verifier-one")["tier"], "leader");
     let bid = first["seats"]
         .as_array()
         .expect("seats")
@@ -115,7 +115,7 @@ fn driftjudge() {
     assert!(out.status.success(), "{}", super::stderr(&out));
     let done = env.wait("f-mig");
     assert!(done["unknowns"].as_array().expect("u").is_empty());
-    let snap = snapof(&done, "verifier-one");
+    let snap = snapshot(&done, "verifier-one");
     assert_eq!(snap["template"], "new");
     assert_eq!(snap["tier"], "light");
     assert_eq!(snap["vendor"], "codex");
@@ -147,7 +147,7 @@ fn required() {
 }
 
 #[test]
-fn mixedtiers() {
+fn divergence() {
     let env = Env::new();
     env.run("template|set|--name|systems|--tier|leader|--supply|grok:grok-5@high");
     env.run("template|set|--name|systems|--tier|light|--supply|codex:review@low");
@@ -164,8 +164,8 @@ fn mixedtiers() {
     let done = env.wait("mixed");
     assert_eq!(done["closable"], true, "{done}");
     assert_eq!(done["reviews"].as_array().expect("reviews").len(), 2);
-    assert_eq!(snapof(&done, "author")["tier"], "leader");
-    assert_eq!(snapof(&done, "author")["vendor"], "grok");
-    assert_eq!(snapof(&done, "verifier")["tier"], "light");
-    assert_eq!(snapof(&done, "verifier")["model"], "review");
+    assert_eq!(snapshot(&done, "author")["tier"], "leader");
+    assert_eq!(snapshot(&done, "author")["vendor"], "grok");
+    assert_eq!(snapshot(&done, "verifier")["tier"], "light");
+    assert_eq!(snapshot(&done, "verifier")["model"], "review");
 }

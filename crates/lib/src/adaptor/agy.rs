@@ -126,7 +126,7 @@ impl Agy {
             json!({"sessionId": sid, "modelId": boot.model}),
         )?;
         self.session = sid;
-        self.confirmed = modelid(&setres);
+        self.confirmed = model(&setres);
         Ok(())
     }
 
@@ -175,7 +175,7 @@ fn args(policy: Policy) -> &'static [&'static str] {
     }
 }
 
-fn modelid(val: &Value) -> Option<String> {
+fn model(val: &Value) -> Option<String> {
     for ptr in [
         "/result/modelId",
         "/result/currentModelId",

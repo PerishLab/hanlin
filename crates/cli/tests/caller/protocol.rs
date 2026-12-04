@@ -1,4 +1,4 @@
-use hanlin::adaptor::caller::{bindwith, deliver};
+use hanlin::adaptor::caller::{attach, deliver};
 use hanlin::model::Caller;
 use serde_json::{Value, json};
 use std::net::{TcpListener, TcpStream};
@@ -99,13 +99,13 @@ impl Fixture {
             mode: "idle",
             ..State::default()
         }));
-        let handler = Arc::clone(&state);
+        let shared = Arc::clone(&state);
         let worker = thread::spawn(move || {
             for connection in listen.incoming() {
-                if handler.lock().unwrap().stop {
+                if shared.lock().unwrap().stop {
                     break;
                 }
-                session(connection.unwrap(), &handler);
+                session(connection.unwrap(), &shared);
             }
         });
         Self {
@@ -116,7 +116,7 @@ impl Fixture {
     }
     fn bind(&self, thread: &str) -> Option<Caller> {
         let endpoint = format!("ws://{}", self.address);
-        bindwith("auto", |key| match key {
+        attach("auto", |key| match key {
             "CODEX_THREAD_ID" => Some(thread.to_owned()),
             "HANLIN_CODEX_ENDPOINT" => Some(endpoint.clone()),
             _ => None,
@@ -232,7 +232,7 @@ fn uncertain() {
 }
 
 #[test]
-fn steerfallback() {
+fn fallback() {
     for mode in ["ended", "endedempty", "mismatch"] {
         let server = Fixture::new();
         let caller = server.bind("thread-a").unwrap();
@@ -270,7 +270,7 @@ fn steerfallback() {
 }
 
 #[test]
-fn steernoreplay() {
+fn uncertainty() {
     for (mode, expected, reads) in [
         ("steerdrop", "unknown", 1),
         ("steerempty", "unknown", 1),
