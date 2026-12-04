@@ -108,5 +108,5 @@ fn legacyledger() {
         Ok(s.ledger().formations.get("f-old").expect("form").repairs)
     })
     .expect("query");
-    assert_eq!(count, 3);
+    assert_eq!(count, 1);
 }

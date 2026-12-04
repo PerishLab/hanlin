@@ -24,30 +24,9 @@ pub(super) fn send(caller: &Caller, title: &str, body: &str) -> Outcome<()> {
     }
     let input = json!([{"type":"text","text":format!("{title}\n\n{body}")}]);
     match server.status(id)? {
-        Status::Idle => {
-            let ack = server.submit("turn/start", json!({"threadId":id,"input":input}))?;
-            if ack
-                .pointer("/turn/id")
-                .and_then(Value::as_str)
-                .is_none_or(str::is_empty)
-            {
-                return Err(state("unknown: turn/start receipt has no turn ID"));
-            }
-        }
-        Status::Active => {
-            let turn = server.active(id)?;
-            let ack = server.submit(
-                "turn/steer",
-                json!({"threadId":id,"input":input,"expectedTurnId":turn}),
-            )?;
-            if ack["turnId"].as_str() != Some(&turn) {
-                return Err(state(
-                    "unknown: turn/steer receipt does not identify the submitted turn",
-                ));
-            }
-        }
+        Status::Idle => server.start(id, input),
+        Status::Active => server.steer(id, input),
     }
-    Ok(())
 }
 
 enum Status {
@@ -117,6 +96,37 @@ impl Server {
             .ok_or_else(|| state("unreachable: missing active turn ID"))
     }
 
+    fn start(&mut self, id: &str, input: Value) -> Outcome<()> {
+        let reply = self.submit("turn/start", json!({"threadId":id,"input":input}))?;
+        let ack = receipt(reply, "turn/start")?;
+        if ack
+            .pointer("/turn/id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            return Err(state("unknown: turn/start receipt has no turn ID"));
+        }
+        Ok(())
+    }
+
+    fn steer(&mut self, id: &str, input: Value) -> Outcome<()> {
+        let turn = self.active(id)?;
+        let reply = self.submit(
+            "turn/steer",
+            json!({"threadId":id,"input":input,"expectedTurnId":turn}),
+        )?;
+        if ended(&reply, &turn) && matches!(self.status(id)?, Status::Idle) {
+            return self.start(id, input);
+        }
+        let ack = receipt(reply, "turn/steer")?;
+        if ack["turnId"].as_str() != Some(&turn) {
+            return Err(state(
+                "unknown: turn/steer receipt does not identify the submitted turn",
+            ));
+        }
+        Ok(())
+    }
+
     fn ask(&mut self, method: &str, params: Value) -> Outcome<Value> {
         let reply = self
             .exchange(method, params)
@@ -125,13 +135,8 @@ impl Server {
     }
 
     fn submit(&mut self, method: &str, params: Value) -> Outcome<Value> {
-        let reply = self
-            .exchange(method, params)
-            .map_err(|e| state(format!("unknown: {method}: {e}")))?;
-        if let Some(error) = reply.get("error") {
-            return Err(state(format!("rejected: {method}: {error}")));
-        }
-        result(reply, "unknown")
+        self.exchange(method, params)
+            .map_err(|e| state(format!("unknown: {method}: {e}")))
     }
 
     fn exchange(&mut self, method: &str, params: Value) -> std::io::Result<Value> {
@@ -148,6 +153,35 @@ impl Server {
         }
     }
 }
+
+fn ended(reply: &Value, turn: &str) -> bool {
+    let error = &reply["error"];
+    if reply.get("result").is_some() || error["code"].as_i64() != Some(-32600) {
+        return false;
+    }
+    let Some(message) = error["message"].as_str() else {
+        return false;
+    };
+    if message == "no active turn to steer" {
+        return true;
+    }
+    message
+        .strip_prefix(&format!("expected active turn id `{turn}` but found `"))
+        .and_then(|tail| tail.strip_suffix('`'))
+        .is_some_and(|actual| {
+            !actual.is_empty()
+                && actual != turn
+                && !actual.contains(|c: char| c == '`' || c.is_whitespace())
+        })
+}
+
+fn receipt(reply: Value, method: &str) -> Outcome<Value> {
+    if let Some(error) = reply.get("error") {
+        return Err(state(format!("rejected: {method}: {error}")));
+    }
+    result(reply, "unknown")
+}
+
 fn result(mut message: Value, phase: &str) -> Outcome<Value> {
     if message.get("result").is_none() {
         return Err(state(format!(

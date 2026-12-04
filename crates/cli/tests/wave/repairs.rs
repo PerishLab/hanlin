@@ -129,7 +129,7 @@ fn until<F: FnMut() -> bool>(mut pred: F) {
 #[test]
 fn caploop() {
     let env = Env::new();
-    env.run("commission|--tier|standard|--formation|f-cap|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--idle|5");
+    env.run("commission|--tier|standard|--formation|f-cap|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|3|--idle|5");
     let view = env.wait("f-cap");
     assert!(view["waiting"].as_array().expect("w").is_empty());
     assert!(view["unknowns"].as_array().expect("u").is_empty());
@@ -197,9 +197,9 @@ fn capzero() {
 }
 
 #[test]
-fn capone() {
+fn capdefault() {
     let env = Env::new();
-    env.run("commission|--tier|standard|--formation|f-one|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|1|--idle|5");
+    env.run("commission|--tier|standard|--formation|f-one|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--idle|5");
     let view = env.wait("f-one");
     assert!(view["waiting"].as_array().expect("w").is_empty());
     assert_eq!(view["closable"], true);
@@ -219,7 +219,7 @@ fn capone() {
 fn capcli() {
     let env = Env::new();
     let def = env.run("formation|create|--id|fc-def|--goal|g|--seat|author:author");
-    assert_eq!(def["repairs"], 3);
+    assert_eq!(def["repairs"], 1);
     let zero = env.run("formation|create|--id|fc-zero|--goal|g|--seat|author:author|--repairs|0");
     assert_eq!(zero["repairs"], 0);
     let two = env.run("formation|create|--id|fc-two|--goal|g|--seat|author:author|--repairs|2");
