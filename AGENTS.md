@@ -51,11 +51,13 @@ dependency direction `cli -> lib`) providing:
   paired symmetrically with an upstream `Caller Adaptor`. `agy` auto-binds
   `ANTIGRAVITY_CONVERSATION_ID` and wakes through `agentapi send-message`.
   `codex` auto-binds a live app-server thread on the default control socket
-  or an explicit loopback `ws://` / `unix://` endpoint and wakes through one
-  `turn/start` or one exact-turn `turn/steer`. Both forward `@coordinator`
-  mentions and abnormal halt wakeups immediately, while `quiescent` settlement
-  fires once idempotently only after all author and verification obligations
-  across the formation settle.
+  or an explicit loopback `ws://` / `unix://` endpoint and wakes through
+  `turn/start` or exact-turn `turn/steer`. If steering explicitly rejects the
+  input because the expected turn is no longer active, Hanlin starts one turn
+  after confirming the thread is idle. Both forward `@coordinator` mentions
+  and abnormal halt wakeups immediately, while `quiescent` settlement fires once
+  idempotently only after all author and verification obligations across the
+  formation settle.
   A Codex entry with no inbound socket (`stdio` app-server, `codex exec`,
   `--no-daemon`), a non-loopback or `wss` endpoint, or a thread that is only
   `notLoaded` on disk reports that callback is unavailable and does not
@@ -72,7 +74,7 @@ dependency direction `cli -> lib`) providing:
   `cwd` and `template`, with an optional verifier tier and manual `verifier`
   fallback, promoting each submitted author obligation immediately without
   waiting on sibling seats,
-  bounding automatic `Repair` loops per formation via `--repairs`, default `3`,
+  bounding automatic `Repair` loops per formation via `--repairs`, default `1`,
   with `@coordinator` escalation posts and scope-anchored `Verify` prompts),
   native upstream caller wakeups, and zero-token blocking
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
@@ -88,7 +90,7 @@ through Wharf Depot as the sole authority for each release generation.
 
 - **Formation**: One bounded multi-seat collaboration unit declaring its goal,
   required seats, delegation topology, completion authority, automatic `repairs`
-  limit (`--repairs`, default `3`), optional
+  limit (`--repairs`, default `1`), optional
   `distinct` cross-vendor verification enforcement, and optional upstream
   `Caller` callback target (`vendor`, `target`, mention `cursor`, idempotent
   settlement `digest`, latest callback `error`, and for Codex the bound
@@ -213,7 +215,7 @@ hanlin commission --formation wave-1 --goal "Ship API and UI" --seat ui \
   seat rather than the union across independent sibling seats. Formation
   `quiescent` settlement fires a single idempotent callback only after all
   author and verification obligations in the wave settle. Automatic `Repair`
-  handoff is bounded per formation (`--repairs`, default `3`, including `0` to
+  handoff is bounded per formation (`--repairs`, default `1`, including `0` to
   escalate on the first rejection): once a lineage reaches that count of prior
   `Repair` obligations, a rejected `Verify` verdict publishes an `@coordinator`
   escalation post instead of spawning another `Repair`, while manual

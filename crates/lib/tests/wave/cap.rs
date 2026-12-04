@@ -53,7 +53,7 @@ fn setup(store: &mut Store, form: &str, limit: Option<usize>) -> (u64, u64) {
             ],
         )
         .expect("create");
-    assert_eq!(created.repairs, 3);
+    assert_eq!(created.repairs, 1);
     if let Some(cap) = limit {
         store.setrepairs(form, cap).expect("setrepairs");
     }
@@ -111,10 +111,10 @@ fn round(store: &mut Store, form: &str, bids: (u64, u64), step: (u64, &str)) -> 
 }
 
 #[test]
-fn defaultcap() {
+fn multicap() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        let bids = setup(s, "f-def", None);
+        let bids = setup(s, "f-def", Some(3));
         let mut work = startwork(s, "f-def");
         for step in 1..=3 {
             let vid = round(s, "f-def", bids, (work, &format!("defect {step}")));
@@ -164,7 +164,7 @@ fn defaultcap() {
         );
         Ok(())
     })
-    .expect("defaultcap");
+    .expect("multicap");
 }
 
 #[test]

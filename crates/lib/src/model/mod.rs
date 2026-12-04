@@ -210,7 +210,7 @@ pub struct Formation {
 }
 
 pub fn defaultrepairs() -> usize {
-    3
+    1
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

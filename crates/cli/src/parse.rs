@@ -71,6 +71,13 @@ pub fn windowhelp() -> String {
     )
 }
 
+pub fn repairhelp() -> String {
+    format!(
+        "Maximum automatic repairs per formation (default {}, 0 escalates on the first rejection)",
+        hanlin::model::defaultrepairs()
+    )
+}
+
 pub fn render<T: Serialize>(value: &T, pretty: bool) -> Outcome<String> {
     if pretty {
         serde_json::to_string_pretty(value).map_err(|e| Fault::new(Class::State, e.to_string()))

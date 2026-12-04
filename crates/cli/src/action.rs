@@ -44,7 +44,7 @@ pub enum Team {
         seat: Vec<String>,
         #[arg(long)]
         caller: Option<String>,
-        #[arg(long)]
+        #[arg(long, help = crate::parse::repairhelp())]
         repairs: Option<usize>,
     },
     Close {

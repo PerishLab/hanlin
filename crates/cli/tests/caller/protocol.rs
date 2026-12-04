@@ -19,12 +19,48 @@ struct State {
     stop: bool,
 }
 impl State {
+    fn response(&mut self, request: Value) -> Option<Value> {
+        let method = request["method"].as_str().unwrap();
+        let result = self.reply(method, request["params"].clone())?;
+        let id = &request["id"];
+        if let Some(error) = self.error(method) {
+            return Some(json!({"id":id,"error":error}));
+        }
+        Some(json!({"id":id,"result":result}))
+    }
+
+    fn error(&mut self, method: &str) -> Option<Value> {
+        if method == "turn/start" && matches!(self.mode, "reject" | "mixed") {
+            return Some(json!({"code":-1,"message":"拒绝"}));
+        }
+        if method != "turn/steer" {
+            return None;
+        }
+        let ended = "no active turn to steer";
+        let (status, code, message) = match self.mode {
+            "ended" => ("idle", -32600, ended),
+            "endedempty" => ("empty", -32600, ended),
+            "mismatch" => (
+                "idle",
+                -32600,
+                "expected active turn id `running` but found `later`",
+            ),
+            "stillactive" => ("active", -32600, ended),
+            "wrongcode" => ("idle", -32603, ended),
+            "wrongmessage" => ("idle", -32600, "invalid steer request"),
+            _ => return None,
+        };
+        self.mode = status;
+        Some(json!({"code":code,"message":message}))
+    }
+
     fn reply(&mut self, method: &str, params: Value) -> Option<Value> {
         self.calls.push((method.to_owned(), params.clone()));
         let thread = &params["threadId"];
         let status = match self.mode {
-            "mixed" | "drop" | "reject" | "malformed" => "idle",
-            "race" => "active",
+            "mixed" | "drop" | "reject" | "malformed" | "empty" => "idle",
+            "race" | "ended" | "endedempty" | "mismatch" | "stillactive" | "steerdrop"
+            | "steerempty" | "wrongcode" | "wrongmessage" => "active",
             "disk" => "notLoaded",
             other => other,
         };
@@ -46,7 +82,10 @@ impl State {
             "thread/turns/list" if self.mode == "race" => Some(json!({"data":[completed]})),
             "thread/turns/list" => Some(json!({"data":[{"id":"running","status":"inProgress"}]})),
             "turn/start" if self.mode == "malformed" => Some(json!({})),
+            "turn/start" if self.mode == "empty" => Some(json!({"turn":{"id":""}})),
             "turn/start" => Some(json!({"turn":{"id":"new"}})),
+            "turn/steer" if self.mode == "steerdrop" => None,
+            "turn/steer" if self.mode == "steerempty" => Some(json!({})),
             "turn/steer" => Some(json!({"turnId":params["expectedTurnId"]})),
             _ => None,
         }
@@ -122,17 +161,9 @@ fn session(stream: TcpStream, state: &Mutex<State>) {
         if msg.get("id").is_none() {
             continue;
         }
-        let method = msg["method"].as_str().unwrap();
-        let Some(result) = state.lock().unwrap().reply(method, msg["params"].clone()) else {
+        let Some(reply) = state.lock().unwrap().response(msg) else {
             break;
         };
-        let refused = json!({"code":-1,"message":"拒绝"});
-        let reply =
-            if method == "turn/start" && matches!(state.lock().unwrap().mode, "reject" | "mixed") {
-                json!({"id":msg["id"],"error":refused})
-            } else {
-                json!({"id":msg["id"],"result":result})
-            };
         socket.send(Message::text(reply.to_string())).unwrap();
     }
 }
@@ -198,4 +229,75 @@ fn uncertain() {
         3
     );
     assert!(!entries.iter().any(|line| line.starts_with("turn/steer")));
+}
+
+#[test]
+fn steerfallback() {
+    for mode in ["ended", "endedempty", "mismatch"] {
+        let server = Fixture::new();
+        let caller = server.bind("thread-a").unwrap();
+        server.set(mode);
+        let sent = deliver(&caller, "Hanlin", "one event");
+        match mode {
+            "endedempty" => assert_eq!(
+                sent.unwrap_err().detail,
+                "unknown: turn/start receipt has no turn ID"
+            ),
+            _ => sent.unwrap(),
+        }
+        let state = server.state.lock().unwrap();
+        let calls = &state.calls[3..];
+        assert_eq!(
+            calls
+                .iter()
+                .map(|(method, _)| method.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "thread/read",
+                "thread/turns/list",
+                "turn/steer",
+                "thread/read",
+                "turn/start"
+            ]
+        );
+        let steer = &calls[2].1;
+        assert_eq!(steer["expectedTurnId"], "running");
+        assert_eq!(
+            calls[4].1,
+            json!({"threadId":"thread-a","input":steer["input"]})
+        );
+    }
+}
+
+#[test]
+fn steernoreplay() {
+    for (mode, expected, reads) in [
+        ("steerdrop", "unknown", 1),
+        ("steerempty", "unknown", 1),
+        ("stillactive", "rejected", 2),
+        ("wrongcode", "rejected", 1),
+        ("wrongmessage", "rejected", 1),
+    ] {
+        let server = Fixture::new();
+        let caller = server.bind("thread-a").unwrap();
+        server.set(mode);
+        let fault = deliver(&caller, "Hanlin", "one event").unwrap_err();
+        assert!(fault.detail.starts_with(expected), "{mode}: {fault}");
+        let entries = server.entries();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|line| line.starts_with("thread/read"))
+                .count(),
+            reads + 1
+        );
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|line| line.starts_with("turn/steer"))
+                .count(),
+            1
+        );
+        assert!(!entries.iter().any(|line| line.starts_with("turn/start")));
+    }
 }
