@@ -5,6 +5,7 @@ mod codex;
 mod grok;
 mod meter;
 mod rpc;
+mod trace;
 
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy, Usage, Vendor};
@@ -12,6 +13,7 @@ use agy::Agy;
 use codex::Codex;
 use grok::Grok;
 use std::path::PathBuf;
+pub use trace::Evidence;
 
 pub struct Boot {
     pub vendor: Vendor,
@@ -83,6 +85,14 @@ impl Session {
             Self::Agy(s) => s.poll(),
             Self::Codex(s) => s.poll(),
             Self::Grok(s) => s.poll(),
+        }
+    }
+
+    pub fn evidence(&mut self) -> Evidence {
+        match self {
+            Self::Agy(s) => s.evidence(),
+            Self::Codex(s) => s.evidence(),
+            Self::Grok(s) => s.evidence(),
         }
     }
 

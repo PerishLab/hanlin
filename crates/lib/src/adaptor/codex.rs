@@ -1,10 +1,11 @@
 mod flow;
 
 use super::meter::Meter;
-use super::rpc::{Frame, launch, reader, send, wait};
+use super::rpc::{self, Frame, Stderr, launch, reader, send, wait};
+use super::trace::{Evidence, Trace};
 use super::{Boot, Event};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, Policy};
+use crate::model::{Delivery, Policy, Vendor};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::process::{Child, ChildStdin};
@@ -23,6 +24,7 @@ pub struct Codex {
     child: Child,
     stdin: ChildStdin,
     rx: Receiver<Frame>,
+    stderr: Stderr,
     counter: u64,
     pub thread: String,
     pub confirmed: Option<String>,
@@ -33,6 +35,7 @@ pub struct Codex {
     settled: Option<Event>,
     ready: VecDeque<Event>,
     meter: Meter,
+    trace: Trace,
 }
 
 impl Codex {
@@ -55,10 +58,15 @@ impl Codex {
             .stdout
             .take()
             .ok_or_else(|| Fault::new(Class::State, "codex stdout unavailable"))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| Fault::new(Class::State, "codex stderr unavailable"))?;
         let mut client = Self {
             child,
             stdin,
             rx: reader(stdout),
+            stderr: rpc::stderr(stderr),
             counter: 0,
             thread: String::new(),
             confirmed: None,
@@ -69,10 +77,15 @@ impl Codex {
             settled: None,
             ready: VecDeque::new(),
             meter: Meter::default(),
+            trace: Trace::default(),
         };
         if let Err(err) = client.handshake(boot) {
+            if err.detail.contains("stream closed") {
+                client.trace.exit(rpc::exit(&mut client.child, true));
+            }
+            let ev = client.evidence();
             client.shutdown();
-            return Err(err);
+            return Err(Fault::new(err.class, ev.attach(err.detail)));
         }
         Ok(client)
     }
@@ -109,6 +122,12 @@ impl Codex {
         None
     }
 
+    pub fn evidence(&mut self) -> Evidence {
+        let status = rpc::exit(&mut self.child, false);
+        self.trace
+            .evidence(Vendor::Codex, &self.thread, self.stderr.tail(), status)
+    }
+
     pub fn shutdown(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -126,6 +145,7 @@ impl Codex {
         let params = json!({"threadId": self.thread, "input": payload(text)});
         let req = json!({"jsonrpc": "2.0", "id": id, "method": "turn/start", "params": params});
         send(&mut self.stdin, &req)?;
+        self.trace.begin();
         self.pending = Some(id);
         Ok(Delivery::Started)
     }

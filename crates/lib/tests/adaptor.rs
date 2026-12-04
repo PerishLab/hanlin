@@ -2,6 +2,8 @@ use hanlin::adaptor::{Boot, Event, Session};
 use hanlin::error::Class;
 use hanlin::model::{Policy, Vendor};
 
+#[path = "policy/evidence.rs"]
+mod evidence;
 #[path = "policy/tokens.rs"]
 mod tokens;
 use serde_json::{Value, json};
