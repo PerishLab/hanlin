@@ -209,8 +209,12 @@ fn summary(view: &View, home: &Path) -> (String, String) {
         view.formation, view.goal
     )];
     for u in &view.unknowns {
+        let ob = u
+            .obligation
+            .map(|id| format!(" obligation #{id}"))
+            .unwrap_or_default();
         lines.push(format!(
-            "- Unresolved {:?} on seat `{}` (binding {}): {}",
+            "- Unresolved {:?} on seat `{}` (binding {}{ob}): {}",
             u.delivery, u.seat, u.binding, u.detail
         ));
     }

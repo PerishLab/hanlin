@@ -14,6 +14,7 @@ impl Codex {
     }
 
     pub(super) fn closed(&mut self) -> Event {
+        self.trace.exit(super::rpc::exit(&mut self.child, true));
         if self.active() {
             self.clear();
             return Event::Unknown("codex closed while turn active".to_owned());
@@ -37,6 +38,7 @@ impl Codex {
             return None;
         }
         if method != "turn/completed" {
+            self.trace.codex(&msg, &self.thread);
             return None;
         }
         if msg.pointer("/params/threadId").and_then(Value::as_str) != Some(self.thread.as_str()) {
@@ -49,12 +51,24 @@ impl Codex {
         self.turn = None;
         let st = msg.pointer("/params/turn/status").and_then(Value::as_str);
         let status = st.unwrap_or("completed");
+        self.trace.stop(Some(status));
         if status != "completed" {
             let err = msg
                 .pointer("/params/turn/error/message")
                 .and_then(Value::as_str);
+            let extra = msg
+                .pointer("/params/turn/error/additionalDetails")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty());
+            let detail = match (err, extra) {
+                (Some(e), Some(a)) if !e.contains(a) => format!("turn {status}: {e} ({a})"),
+                (Some(e), _) if e != status => format!("turn {status}: {e}"),
+                (Some(e), _) => e.to_owned(),
+                (None, Some(a)) => format!("turn {status}: {a}"),
+                (None, None) => format!("turn {status}"),
+            };
             self.clear();
-            return Some(classify(err.unwrap_or(status).to_owned()));
+            return Some(classify(detail));
         }
         let done = self.finish(&msg);
         if self.pending.is_some() || !self.steers.is_empty() {

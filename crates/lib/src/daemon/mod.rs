@@ -5,7 +5,7 @@ mod provision;
 mod step;
 mod work;
 
-use crate::adaptor::Session;
+use crate::adaptor::{Evidence, Session};
 use crate::error::{Fault, Outcome};
 use crate::model::{
     Activity, Binding, Delivery, Duty, Obligation, Observation, State, Tier, Vendor,
@@ -213,15 +213,16 @@ impl Runner {
         binding: u64,
         info: (Option<u64>, (Delivery, String)),
     ) -> Outcome<()> {
-        let (obligation, pair) = info;
+        let (obligation, (delivery, mut detail)) = info;
         if let Some(mut w) = self.workers.remove(seat) {
+            detail = w.session.evidence().attach(detail);
             w.session.shutdown();
         }
         if let Some(oid) = obligation {
             self.halted.insert((oid, binding));
         }
         self.staled.insert(binding);
-        let mut item = self.note(seat, binding, obligation, pair);
+        let mut item = self.note(seat, binding, obligation, (delivery, detail));
         Store::mutate(&self.cfg.home, |s| {
             let _ = s.stale(&self.cfg.formation, seat, binding);
             item.obligation = unsettled(s, item.obligation);
@@ -261,11 +262,16 @@ impl Runner {
                     .copied()
                     .find(|id| snap.pending.iter().any(|p| p.id == *id))
                     .or_else(|| b.outstanding.iter().next().copied());
+                let ev = Evidence {
+                    vendor: Some(b.snapshot.vendor),
+                    session: b.session.clone(),
+                    ..Evidence::default()
+                };
                 let info = (
                     ob,
                     (
                         Delivery::Unknown,
-                        "daemon restarted while turn in flight".to_owned(),
+                        ev.attach("daemon restarted while turn in flight".to_owned()),
                     ),
                 );
                 self.freeze(seat, b.id, info)?;

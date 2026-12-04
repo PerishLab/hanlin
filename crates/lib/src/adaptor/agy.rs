@@ -1,7 +1,8 @@
-use super::rpc::{Frame, launch, reader, send, wait};
+use super::rpc::{self, Frame, Stderr, launch, reader, send, wait};
+use super::trace::{Evidence, Trace};
 use super::{Boot, Event, classify};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, Policy};
+use crate::model::{Delivery, Policy, Vendor};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::process::{Child, ChildStdin};
@@ -11,11 +12,13 @@ pub struct Agy {
     child: Child,
     stdin: ChildStdin,
     rx: Receiver<Frame>,
+    stderr: Stderr,
     counter: u64,
     pub session: String,
     pub confirmed: Option<String>,
     active: Option<u64>,
     handoff: BTreeSet<u64>,
+    trace: Trace,
 }
 
 impl Agy {
@@ -34,19 +37,29 @@ impl Agy {
             .stdout
             .take()
             .ok_or_else(|| Fault::new(Class::State, "agy stdout unavailable"))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| Fault::new(Class::State, "agy stderr unavailable"))?;
         let mut client = Self {
             child,
             stdin,
             rx: reader(stdout),
+            stderr: rpc::stderr(stderr),
             counter: 0,
             session: String::new(),
             confirmed: None,
             active: None,
             handoff: BTreeSet::new(),
+            trace: Trace::default(),
         };
         if let Err(err) = client.handshake(boot) {
+            if err.detail.contains("stream closed") {
+                client.trace.exit(rpc::exit(&mut client.child, true));
+            }
+            let ev = client.evidence();
             client.shutdown();
-            return Err(err);
+            return Err(Fault::new(err.class, ev.attach(err.detail)));
         }
         Ok(client)
     }
@@ -62,6 +75,7 @@ impl Agy {
         let body =
             json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": params});
         send(&mut self.stdin, &body)?;
+        self.trace.begin();
         if let Some(prev) = self.active.replace(id) {
             self.handoff.insert(prev);
             return Ok(Delivery::Queued);
@@ -78,6 +92,12 @@ impl Agy {
         None
     }
 
+    pub fn evidence(&mut self) -> Evidence {
+        let status = rpc::exit(&mut self.child, false);
+        self.trace
+            .evidence(Vendor::Agy, &self.session, self.stderr.tail(), status)
+    }
+
     pub fn shutdown(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -91,6 +111,7 @@ impl Agy {
     }
 
     fn closed(&mut self) -> Event {
+        self.trace.exit(rpc::exit(&mut self.child, true));
         let pending = self.active.take().is_some();
         self.handoff.clear();
         if pending {
@@ -138,7 +159,10 @@ impl Agy {
                 "permission approval requested under inherit policy".to_owned(),
             ));
         }
-        let id = msg.get("id")?.as_u64()?;
+        let Some(id) = msg.get("id").and_then(Value::as_u64) else {
+            self.trace.acp(&msg);
+            return None;
+        };
         if self.handoff.remove(&id) {
             if let Some(err) = msg.get("error") {
                 return Some(classify(err.to_string()));
@@ -152,6 +176,7 @@ impl Agy {
         if let Some(err) = msg.get("error") {
             return Some(classify(err.to_string()));
         }
+        self.trace.acp(&msg);
         Some(Event::Completed(super::meter::prompt(&msg)))
     }
 

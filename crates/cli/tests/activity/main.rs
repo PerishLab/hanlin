@@ -1,3 +1,4 @@
+mod diagnostics;
 mod policy;
 
 use serde_json::Value;

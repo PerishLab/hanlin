@@ -39,7 +39,7 @@ pub(super) fn observation(obs: &Observation) -> String {
         .obligation
         .map(|id| format!(" · 义务：#{id}"))
         .unwrap_or_default();
-    let detail = Text(&obs.detail).preview(180);
+    let detail = Text(&obs.detail).preview(360);
     format!(
         "[执行观测] 席位 {} (绑定 #{}) · 观测：{}{} · {}",
         Text(&obs.seat).inline(),
