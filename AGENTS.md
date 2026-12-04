@@ -80,6 +80,11 @@ dependency direction `cli -> lib`) providing:
   `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
   that wakes immediately on full settlement or any
   `unknown`/`failed`/`limited`/`auth` observation.
+  Read-only `hanlin usage [--formation <ID>] [--json]` aggregates completed
+  turn counts, protocol-reported native token totals, per-duty obligation
+  counts and elapsed milliseconds from the ledger without writing
+  `ledger.json`, revision, cursors or seat state. Token fields stay `null`
+  (text: `unreported`) when a group has no protocol-reported usage.
 
 Wharf packages the Linux x86_64 GNU executable for the release authority in
 `plumb.toml`. The `hanlin` CLI provides `hanlin skill` to manage hosted agent
@@ -152,7 +157,10 @@ through Wharf Depot as the sole authority for each release generation.
 - **Observation**: A source-attributed delivery or execution fact reported by a
   harness adaptor (`queued`, `accepted`, `started`, `completed`, `unknown`,
   `failed`, `limited` or `auth`), kept separate from Hanlin's own recorded
-  obligations and review verdicts.
+  obligations and review verdicts. Completed turns may carry optional native
+  `usage` (`input` / `cached` / `output` / `reasoning` / `total`) and
+  `elapsed_ms` when the adaptor reported them; omitted fields stay `null`
+  so older `ledger.json` files remain readable.
 
 ## Tier selection
 
@@ -231,7 +239,10 @@ hanlin commission --formation wave-1 --goal "Ship API and UI" --seat ui \
   readers' read cursors or waking idle workers; a reader's cursor advances only
   when that reader explicitly acknowledges read progress, `hanlin read
   --formation <ID> --sequence <REF>` re-reads any historical post `#<sequence>`
-  purely read-only without mutating cursors, revision or seat activity, an
+  purely read-only without mutating cursors, revision or seat activity,
+  `hanlin usage [--formation <ID>]` aggregates turn, duty and native token
+  totals without mutating `ledger.json`, revision, cursors or seat activity
+  (`--formation` on an unknown id is a missing-formation error), an
   active `Obligation` triggers `idle_wake`, a fresh `@seat` mention to a busy
   worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
   atomically assigns a `Decide` `Obligation` (without triggering `verifier`

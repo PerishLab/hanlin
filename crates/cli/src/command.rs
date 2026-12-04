@@ -98,6 +98,11 @@ pub enum Command {
         #[arg(long)]
         formation: String,
     },
+    #[command(about = "Read-only native token and turn usage from the ledger")]
+    Usage {
+        #[arg(long, help = "Limit aggregation to one formation")]
+        formation: Option<String>,
+    },
     Wait {
         #[arg(long)]
         formation: String,

@@ -252,6 +252,8 @@ fn resumed(mode: &'static str) -> (Env, u64) {
                 obligation: Some(id),
                 delivery: Delivery::Started,
                 detail: "first dispatch".into(),
+                usage: None,
+                elapsed: None,
             },
             started,
         )?;

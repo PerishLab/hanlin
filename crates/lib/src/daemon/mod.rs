@@ -1,3 +1,4 @@
+mod finish;
 mod notify;
 pub mod prompt;
 mod provision;
@@ -37,6 +38,7 @@ struct Worker {
     reminded: BTreeSet<u64>,
     steered: BTreeSet<u64>,
     watermark: u64,
+    clock: Option<Instant>,
 }
 
 struct Runner {
@@ -243,6 +245,8 @@ impl Runner {
             obligation,
             delivery: pair.0,
             detail: pair.1,
+            usage: None,
+            elapsed: None,
         }
     }
 

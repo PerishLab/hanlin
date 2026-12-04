@@ -148,6 +148,8 @@ fn freeze(
         obligation,
         delivery: Delivery::Failed,
         detail: err.to_string(),
+        usage: None,
+        elapsed: None,
     })?;
     Ok(())
 }

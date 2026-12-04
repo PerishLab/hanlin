@@ -152,7 +152,7 @@ impl Agy {
         if let Some(err) = msg.get("error") {
             return Some(classify(err.to_string()));
         }
-        Some(Event::Completed)
+        Some(Event::Completed(super::meter::prompt(&msg)))
     }
 
     fn request(&mut self, method: &str, params: Value) -> Outcome<Value> {

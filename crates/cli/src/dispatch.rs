@@ -98,10 +98,13 @@ impl Dispatcher {
                     obligation,
                     delivery: signal(delivery),
                     detail,
+                    usage: None,
+                    elapsed: None,
                 };
                 self.mutate(|s| s.observe(obs))
             }
             Command::Status { formation } => self.query(|s| s.inspect(&formation)),
+            Command::Usage { formation } => crate::usage::show(&self.dir, formation, self.pretty),
             other => control(&self.dir, other, self.pretty),
         }
     }

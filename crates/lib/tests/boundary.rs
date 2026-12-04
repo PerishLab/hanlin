@@ -95,6 +95,8 @@ fn interrupted() {
             obligation: Some(o1.id),
             delivery: Delivery::Started,
             detail: "dispatched".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         let p = s.publish(Draft {
             formation: "f1".to_owned(),
@@ -121,6 +123,8 @@ fn interrupted() {
             obligation: Some(o2.id),
             delivery: Delivery::Queued,
             detail: "busy_append".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         let b = s.inspect("f1")?.seats[0].active.clone().expect("b");
         assert_eq!(b.outstanding, BTreeSet::from([o1.id, o2.id]));

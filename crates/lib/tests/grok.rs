@@ -86,7 +86,7 @@ for raw in sys.stdin:
         Event::Accepted("prompt handoff".to_owned())
     );
     assert!(sess.busy());
-    assert_eq!(event(&mut sess), Event::Completed);
+    assert_eq!(event(&mut sess), Event::Completed(None));
     assert!(!sess.busy());
     sess.shutdown();
 

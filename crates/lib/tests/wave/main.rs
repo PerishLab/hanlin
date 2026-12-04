@@ -3,6 +3,7 @@ mod prompt;
 mod repair;
 mod slot;
 mod supply;
+mod usage;
 mod window;
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Request;
@@ -86,6 +87,8 @@ fn unknowns() {
             obligation: Some(ob.id),
             delivery: Delivery::Failed,
             detail: "handshake boom".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         s.observe(Observation {
             id: 0,
@@ -95,6 +98,8 @@ fn unknowns() {
             obligation: None,
             delivery: Delivery::Unknown,
             detail: "pipe closed".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         assert_eq!(s.inspect("f1")?.unknowns.len(), 2);
 
@@ -214,6 +219,8 @@ fn quiesce() {
             obligation: Some(ob.id),
             delivery: Delivery::Started,
             detail: "dispatched".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         s.submit(Submit {
             obligation: ob.id,
@@ -237,6 +244,8 @@ fn quiesce() {
                 obligation: None,
                 delivery: Delivery::Completed,
                 detail: "turn completed".to_owned(),
+                usage: None,
+                elapsed: None,
             })
         })
         .expect("complete");
