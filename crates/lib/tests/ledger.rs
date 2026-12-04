@@ -224,6 +224,8 @@ fn verification() {
             obligation: Some(audit.id),
             delivery: Delivery::Unknown,
             detail: "pipe closed before turn ack".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         assert_eq!(s.inspect("f3")?.unknowns.len(), 1);
 

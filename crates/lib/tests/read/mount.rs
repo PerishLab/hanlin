@@ -239,6 +239,8 @@ fn navigation() {
             obligation: Some(ou.id),
             delivery: Delivery::Unknown,
             detail: "pipe eof".to_owned(),
+            usage: None,
+            elapsed: None,
         })?;
         s.stale("f-unk", "helper", bh.id)?;
         Ok(())

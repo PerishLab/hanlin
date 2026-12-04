@@ -1,4 +1,4 @@
-use super::prompt::{Envelope, Origin, brief, nudge, primer, reminder};
+use super::prompt::{Envelope, Origin, brief, nudge, primer};
 use super::step::{Frame, fresh};
 use super::{Runner, Worker};
 use crate::adaptor::{Boot, Event, Session};
@@ -7,10 +7,10 @@ use crate::error::Outcome;
 use crate::model::{Binding, Delivery, Duty, Obligation, Observation, Post};
 use crate::store::Store;
 use std::collections::BTreeSet;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 impl Runner {
-    fn ctx<'a>(&'a self, seat: &'a str, binding: u64) -> Envelope<'a> {
+    pub(super) fn ctx<'a>(&'a self, seat: &'a str, binding: u64) -> Envelope<'a> {
         Envelope {
             exe: &self.cfg.exe,
             home: &self.cfg.home,
@@ -25,8 +25,9 @@ impl Runner {
             return Ok(());
         };
         match event {
-            Event::Accepted(d) => self.accept(seat, binding, d),
-            Event::Completed => self.finish(seat, binding),
+            Event::Accepted(d) => self.accept(seat, binding, (Delivery::Accepted, d)),
+            Event::Started(d) => self.accept(seat, binding, (Delivery::Started, d)),
+            Event::Completed(usage) => self.finish(seat, binding, usage),
             Event::Unknown(d) => self.halt(seat, (Delivery::Unknown, d)),
             Event::Limited(d) => self.halt(seat, (Delivery::Limited, d)),
             Event::Auth(d) => self.halt(seat, (Delivery::Auth, d)),
@@ -38,62 +39,13 @@ impl Runner {
         }
     }
 
-    fn accept(&mut self, seat: &str, binding: u64, detail: String) -> Outcome<()> {
+    fn accept(&mut self, seat: &str, binding: u64, pair: (Delivery, String)) -> Outcome<()> {
         let ob = self
             .workers
             .get(seat)
             .and_then(|w| w.outstanding.iter().next().copied());
-        let item = self.note(seat, binding, ob, (Delivery::Accepted, detail));
+        let item = self.note(seat, binding, ob, pair);
         self.ackdispatch(seat, None, item)
-    }
-
-    fn finish(&mut self, seat: &str, binding: u64) -> Outcome<()> {
-        let ids: Vec<u64> = self
-            .workers
-            .get(seat)
-            .map(|w| w.outstanding.iter().copied().collect())
-            .unwrap_or_default();
-        let pending = Store::query(&self.cfg.home, |s| {
-            Ok(s.earliest(&self.cfg.formation, seat, &ids))
-        })?;
-        if let Some(ob) = pending {
-            return self.remind(seat, binding, &ob);
-        }
-        if let Some(w) = self.workers.get_mut(seat) {
-            w.outstanding.clear();
-        }
-        let item = self.note(
-            seat,
-            binding,
-            ids.first().copied(),
-            (Delivery::Completed, "turn completed".to_owned()),
-        );
-        self.ackdispatch(seat, None, item)
-    }
-
-    fn remind(&mut self, seat: &str, binding: u64, ob: &Obligation) -> Outcome<()> {
-        let first = self
-            .workers
-            .get_mut(seat)
-            .is_some_and(|w| w.reminded.insert(ob.id));
-        let text = reminder(&self.ctx(seat, binding), ob);
-        if first && let Some(w) = self.workers.get_mut(seat) {
-            if let Err(err) = w.session.send(&text) {
-                return self.abort(seat, binding, (Some(ob.id), err));
-            }
-            return Ok(());
-        }
-        self.freeze(
-            seat,
-            binding,
-            (
-                Some(ob.id),
-                (
-                    Delivery::Failed,
-                    "turn ended without settling obligation".to_owned(),
-                ),
-            ),
-        )
     }
 
     fn halt(&mut self, seat: &str, pair: (Delivery, String)) -> Outcome<()> {
@@ -175,7 +127,17 @@ impl Runner {
         }
     }
 
-    fn ackdispatch(&self, seat: &str, post: Option<u64>, item: Observation) -> Outcome<()> {
+    pub(super) fn ackdispatch(
+        &mut self,
+        seat: &str,
+        post: Option<u64>,
+        item: Observation,
+    ) -> Outcome<()> {
+        if item.delivery == Delivery::Started
+            && let Some(w) = self.workers.get_mut(seat)
+        {
+            w.clock = Some(Instant::now());
+        }
         let observed = SystemTime::now();
         Store::mutate(&self.cfg.home, |s| {
             if let Some(seq) = post {
@@ -229,6 +191,7 @@ impl Runner {
                 reminded: BTreeSet::new(),
                 steered,
                 watermark: snap.latest,
+                clock: None,
             },
         );
         Ok(())

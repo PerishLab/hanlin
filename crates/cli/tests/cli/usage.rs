@@ -1,0 +1,104 @@
+use super::*;
+use hanlin::model::{Delivery, Observation, Usage};
+use hanlin::store::Store;
+use std::process::Command;
+
+fn item(binding: u64, oid: u64, usage: Option<Usage>, elapsed: Option<u64>) -> Observation {
+    Observation {
+        id: 0,
+        formation: "alpha".into(),
+        seat: "author".into(),
+        binding,
+        obligation: Some(oid),
+        delivery: Delivery::Completed,
+        detail: "turn completed".into(),
+        usage,
+        elapsed,
+    }
+}
+
+#[test]
+fn help() {
+    let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
+        .args(["usage", "--help"])
+        .output()
+        .expect("help");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("--formation"), "{stdout}");
+    assert!(stdout.contains("token"), "{stdout}");
+}
+
+#[test]
+fn aggregate() {
+    let h = Host::new(true);
+    h.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
+    h.run("formation|create|--id|alpha|--goal|g|--seat|author:author");
+    h.run("formation|create|--id|beta|--goal|g|--seat|author:author");
+    let b1 = h.run(
+        "seat|bind|--tier|standard|--formation|alpha|--seat|author|--worker|w1|--template|solo|--entry|agy-acp",
+    );
+    let b2 = h.run(
+        "seat|bind|--tier|standard|--formation|beta|--seat|author|--worker|w2|--template|solo|--entry|agy-acp",
+    );
+    let o1 =
+        h.run("obligation|assign|--formation|alpha|--seat|author|--duty|implement|--summary|s");
+    let o2 = h.run("obligation|assign|--formation|beta|--seat|author|--duty|verify|--summary|v");
+    let bid1 = b1["id"].as_u64().expect("b1");
+    let bid2 = b2["id"].as_u64().expect("b2");
+    let oid1 = o1["id"].as_u64().expect("o1");
+    let oid2 = o2["id"].as_u64().expect("o2");
+    Store::mutate(&h.home, |s| {
+        s.observe(item(
+            bid1,
+            oid1,
+            Some(Usage {
+                input: Some(10),
+                cached: Some(2),
+                output: Some(4),
+                reasoning: None,
+                total: Some(16),
+            }),
+            Some(80),
+        ))?;
+        s.observe(item(bid1, oid1, None, Some(20)))?;
+        let mut other = item(bid2, oid2, None, Some(5));
+        other.formation = "beta".into();
+        s.observe(other)?;
+        Ok(())
+    })
+    .expect("seed");
+    let ledger = h.home.join("ledger.json");
+    let before = fs::read(&ledger).expect("before");
+    let rev = serde_json::from_slice::<Value>(&before).expect("j")["revision"].clone();
+    let all = h.run("usage");
+    assert_eq!(all["completed"], 3);
+    assert_eq!(all["reported"], 1);
+    assert_eq!(all["unreported"], 2);
+    assert_eq!(all["elapsed_ms"], 105);
+    assert_eq!(all["tokens"]["input"], 10);
+    assert_eq!(all["tokens"]["total"], 16);
+    assert_eq!(all["duties"]["implement"], 1);
+    assert_eq!(all["duties"]["verify"], 1);
+    assert_eq!(all["by_formation"]["beta"]["reported"], 0);
+    assert!(all["by_formation"]["beta"]["tokens"].is_null());
+    let scoped = h.run("usage|--formation|alpha");
+    assert_eq!(scoped["formation"], "alpha");
+    assert_eq!(scoped["completed"], 2);
+    assert_eq!(scoped["reported"], 1);
+    assert!(scoped.get("by_seat").is_some());
+    assert!(scoped.get("by_formation").is_none());
+    let text = h
+        .command()
+        .args(["--home", s(&h.home), "usage", "--formation", "beta"])
+        .output()
+        .expect("text");
+    assert!(text.status.success());
+    let body = String::from_utf8_lossy(&text.stdout);
+    assert!(body.contains("unreported"), "{body}");
+    assert!(body.contains("by_seat"), "{body}");
+    assert_eq!(fs::read(&ledger).expect("after"), before);
+    let after = serde_json::from_slice::<Value>(&before).expect("j2");
+    assert_eq!(after["revision"], rev);
+    h.deny("usage|--formation|ghost", "unknown formation");
+}

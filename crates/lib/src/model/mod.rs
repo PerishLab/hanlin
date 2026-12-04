@@ -1,8 +1,10 @@
 mod origin;
 mod supply;
+mod usage;
 mod view;
 mod window;
 
+pub use usage::Usage;
 pub use window::{Timing, Window};
 
 pub use origin::Origin;
@@ -292,6 +294,14 @@ pub struct Observation {
     pub obligation: Option<u64>,
     pub delivery: Delivery,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    #[serde(
+        default,
+        rename = "elapsed_ms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub elapsed: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

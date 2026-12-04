@@ -6,6 +6,7 @@ pub mod mount;
 mod root;
 mod text;
 mod token;
+mod usage;
 
 use crate::engine;
 use crate::error::{Class, Fault, Outcome};
@@ -17,6 +18,7 @@ use crate::store::Store;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
+pub use usage::Report;
 
 pub struct Waiter<'a> {
     pub home: &'a Path,

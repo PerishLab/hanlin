@@ -1,6 +1,9 @@
 use hanlin::adaptor::{Boot, Event, Session};
 use hanlin::error::Class;
 use hanlin::model::{Policy, Vendor};
+
+#[path = "policy/tokens.rs"]
+mod tokens;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -193,7 +196,7 @@ for raw in sys.stdin:
             let mut session = Session::connect(config).expect("agy");
             assert_eq!(session.identity(), ("a3", confirmed), "{open} {model}");
             session.send("hi").expect("send");
-            assert!(matches!(event(&mut session), Event::Completed));
+            assert!(matches!(event(&mut session), Event::Completed(_)));
             assert!(!session.busy());
             session.shutdown();
         }

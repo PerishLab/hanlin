@@ -1,10 +1,12 @@
+mod flow;
+
+use super::meter::Meter;
 use super::rpc::{Frame, launch, reader, send, wait};
-use super::{Boot, Event, classify};
+use super::{Boot, Event};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::mem;
 use std::process::{Child, ChildStdin};
 use std::sync::mpsc::Receiver;
 
@@ -30,6 +32,7 @@ pub struct Codex {
     steers: BTreeMap<u64, String>,
     settled: Option<Event>,
     ready: VecDeque<Event>,
+    meter: Meter,
 }
 
 impl Codex {
@@ -65,6 +68,7 @@ impl Codex {
             steers: BTreeMap::new(),
             settled: None,
             ready: VecDeque::new(),
+            meter: Meter::default(),
         };
         if let Err(err) = client.handshake(boot) {
             client.shutdown();
@@ -73,8 +77,12 @@ impl Codex {
         Ok(client)
     }
 
-    pub fn busy(&self) -> bool {
+    pub(super) fn active(&self) -> bool {
         self.turn.is_some() || self.pending.is_some() || !self.steers.is_empty()
+    }
+
+    pub fn busy(&self) -> bool {
+        self.active() || !self.ready.is_empty()
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
@@ -111,23 +119,6 @@ impl Codex {
             Frame::Line(msg) => self.handle(msg),
             Frame::Closed => Some(self.closed()),
         }
-    }
-
-    fn clear(&mut self) {
-        self.turn = None;
-        self.pending = None;
-        self.buffered.clear();
-        self.steers.clear();
-        self.settled = None;
-        self.ready.clear();
-    }
-
-    fn closed(&mut self) -> Event {
-        if self.busy() {
-            self.clear();
-            return Event::Unknown("codex closed while turn active".to_owned());
-        }
-        Event::Closed
     }
 
     fn start(&mut self, text: &str) -> Outcome<Delivery> {
@@ -189,94 +180,6 @@ impl Codex {
         self.thread = tid;
         self.confirmed = model;
         Ok(())
-    }
-
-    fn handle(&mut self, msg: Value) -> Option<Event> {
-        if msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null()) {
-            self.clear();
-            return Some(Event::Auth(
-                "approval requested under inherit policy".to_owned(),
-            ));
-        }
-        if let Some(id) = msg.get("id").and_then(Value::as_u64) {
-            return self.reply(id, &msg);
-        }
-        if msg.get("method").and_then(Value::as_str) != Some("turn/completed") {
-            return None;
-        }
-        if msg.pointer("/params/threadId").and_then(Value::as_str) != Some(self.thread.as_str()) {
-            return None;
-        }
-        let tid = msg.pointer("/params/turn/id").and_then(Value::as_str)?;
-        if self.turn.as_deref() != Some(tid) {
-            return None;
-        }
-        self.turn = None;
-        let st = msg.pointer("/params/turn/status").and_then(Value::as_str);
-        let status = st.unwrap_or("completed");
-        if status != "completed" {
-            let err = msg
-                .pointer("/params/turn/error/message")
-                .and_then(Value::as_str);
-            self.clear();
-            return Some(classify(err.unwrap_or(status).to_owned()));
-        }
-        if self.pending.is_some() || !self.steers.is_empty() {
-            self.settled = Some(Event::Completed);
-            return None;
-        }
-        Some(Event::Completed)
-    }
-
-    fn reply(&mut self, id: u64, msg: &Value) -> Option<Event> {
-        if Some(id) == self.pending {
-            self.pending = None;
-            self.settled = None;
-            if let Some(err) = msg.get("error") {
-                self.buffered.clear();
-                return Some(classify(err.to_string()));
-            }
-            let tid = msg.pointer("/result/turn/id").and_then(Value::as_str);
-            self.turn = tid.map(str::to_owned);
-            return self.flush();
-        }
-        let saved = self.steers.remove(&id)?;
-        if msg.get("error").is_some() {
-            self.settled = None;
-            if self.pending.is_some() {
-                self.buffered.push(saved);
-                return None;
-            }
-            return self
-                .start(&saved)
-                .err()
-                .map(|e| Event::Failed(e.to_string()));
-        }
-        if !self.busy()
-            && let Some(ev) = self.settled.take()
-        {
-            self.ready.push_back(ev);
-        }
-        Some(Event::Accepted("turn steered".to_owned()))
-    }
-
-    fn flush(&mut self) -> Option<Event> {
-        let queued = mem::take(&mut self.buffered);
-        if queued.is_empty() {
-            return None;
-        }
-        let Some(tid) = self.turn.clone() else {
-            return self
-                .start(&queued.join("\n"))
-                .err()
-                .map(|e| Event::Failed(e.to_string()));
-        };
-        for text in queued {
-            if let Err(err) = self.steer(&tid, &text) {
-                return Some(Event::Failed(err.to_string()));
-            }
-        }
-        None
     }
 
     fn request(&mut self, method: &str, params: Value) -> Outcome<Value> {

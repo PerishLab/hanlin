@@ -7,6 +7,7 @@ mod parse;
 mod post;
 mod process;
 mod skill;
+mod usage;
 
 use clap::Parser;
 use command::{Cli, Command};
