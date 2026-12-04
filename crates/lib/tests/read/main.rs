@@ -3,8 +3,8 @@ mod mount;
 
 use hanlin::board::{Draft, Task, sequence};
 use hanlin::daemon::fresh;
-use hanlin::daemon::prompt::{Context, brief, nudge, primer};
-use hanlin::engine::Assign;
+use hanlin::daemon::prompt::{Envelope, brief, nudge, primer};
+use hanlin::engine::Request;
 use hanlin::error::Class;
 use hanlin::model::{Candidate, Duty, Policy, Post, Tier, Vendor};
 use hanlin::store::Store;
@@ -22,8 +22,8 @@ fn candidate(vendor: Vendor, model: &str) -> Candidate {
     }
 }
 
-fn assign(form: &str, worker: &str) -> Assign {
-    Assign {
+fn assign(form: &str, worker: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: "author".to_owned(),
         worker: worker.to_owned(),
@@ -52,7 +52,7 @@ fn parse() {
 #[test]
 fn legacy() {
     let dir = tempdir().expect("tempdir");
-    let ledgerraw = r#"{
+    let contents = r#"{
         "version": 1,
         "revision": 4,
         "counter": 11,
@@ -80,7 +80,7 @@ fn legacy() {
         "obligations": {},
         "observations": []
     }"#;
-    std::fs::write(dir.path().join("ledger.json"), ledgerraw).expect("write");
+    std::fs::write(dir.path().join("ledger.json"), contents).expect("write");
     let post = Store::query(dir.path(), |s| s.lookup("f1", "#2")).expect("lookup");
     assert_eq!(post.id, 11);
     assert_eq!(post.sequence, 2);
@@ -200,9 +200,9 @@ fn lookup() {
     assert_eq!(missseq.class, Class::Missing);
     assert!(missseq.detail.contains("unknown post #99 in formation f1"));
 
-    let missform = Store::query(home, |s| s.lookup("ghost", "1")).expect_err("miss form");
-    assert_eq!(missform.class, Class::Missing);
-    assert!(missform.detail.contains("unknown formation: ghost"));
+    let missing = Store::query(home, |s| s.lookup("ghost", "1")).expect_err("miss form");
+    assert_eq!(missing.class, Class::Missing);
+    assert!(missing.detail.contains("unknown formation: ghost"));
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn prompts() {
         })
     })
     .expect("ob");
-    let ctx = Context {
+    let ctx = Envelope {
         exe,
         home: dir.path(),
         formation: "f1",
@@ -264,7 +264,7 @@ fn prompts() {
 }
 
 #[test]
-fn selfreply() {
+fn reflexive() {
     let steered = BTreeSet::new();
     let passive = Post {
         id: 1,

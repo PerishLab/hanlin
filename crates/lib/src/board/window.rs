@@ -26,7 +26,7 @@ impl Store {
                 formation: formation.to_owned(),
                 author: "hanlin".to_owned(),
                 binding: None,
-                key: self.keyfor(formation, format!("ob-{id}-overdue")),
+                key: self.deduplicate(formation, format!("ob-{id}-overdue")),
                 body,
                 mentions: vec!["coordinator".to_owned()],
                 reply: false,

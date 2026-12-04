@@ -1,4 +1,4 @@
-use super::{Assign, missing};
+use super::{Request, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Tier, Vendor};
 use crate::store::Store;
@@ -8,7 +8,7 @@ pub fn verifier(slot: &Seat) -> bool {
     slot.name == "verifier" || slot.role == "verifier"
 }
 
-pub fn verifierseat(seat: &str) -> String {
+pub fn designation(seat: &str) -> String {
     if seat == "author" {
         "verifier".to_owned()
     } else {
@@ -16,12 +16,12 @@ pub fn verifierseat(seat: &str) -> String {
     }
 }
 
-pub fn reservedseat(seat: &str) -> bool {
+pub fn reserved(seat: &str) -> bool {
     seat == "verifier" || seat.starts_with("verifier-")
 }
 
-pub fn verifierslot<'a>(form: &'a Formation, seat: &str) -> Option<&'a str> {
-    if reservedseat(seat) {
+pub fn paired<'a>(form: &'a Formation, seat: &str) -> Option<&'a str> {
+    if reserved(seat) {
         return None;
     }
     if seat != "author" {
@@ -40,20 +40,20 @@ pub fn verifierslot<'a>(form: &'a Formation, seat: &str) -> Option<&'a str> {
 }
 
 impl Store {
-    pub(super) fn reserve(&self, req: &Assign, snap: &Snapshot) -> Outcome<()> {
-        let form = self.checkopen(&req.formation)?;
+    pub(super) fn reserve(&self, req: &Request, snap: &Snapshot) -> Outcome<()> {
+        let form = self.opened(&req.formation)?;
         let Some(slot) = form.seats.get(&req.seat) else {
             return Err(missing("seat", &req.seat));
         };
         if verifier(slot) || !(req.distinct || form.distinct) {
             return Ok(());
         }
-        self.checkreserve(&req.formation, &req.seat, snap)
+        self.reconsider(&req.formation, &req.seat, snap)
     }
 
-    pub(crate) fn checkreserve(&self, formation: &str, seat: &str, snap: &Snapshot) -> Outcome<()> {
-        let form = self.checkopen(formation)?;
-        let Some(vseat) = verifierslot(form, seat).map(str::to_owned) else {
+    pub(crate) fn reconsider(&self, formation: &str, seat: &str, snap: &Snapshot) -> Outcome<()> {
+        let form = self.opened(formation)?;
+        let Some(vseat) = paired(form, seat).map(str::to_owned) else {
             return Ok(());
         };
         let Some(slot) = form.seats.get(&vseat) else {
@@ -65,8 +65,8 @@ impl Store {
             .get(&snap.template)
             .ok_or_else(|| missing("template", &snap.template))?;
         let mut avoid = vec![snap.vendor];
-        self.collectauthors(formation, &vseat, &mut avoid);
-        self.collectseats(form, &vseat, false, &mut avoid);
+        self.authors(formation, &vseat, &mut avoid);
+        self.roles(form, &vseat, false, &mut avoid);
         let tier = slot.review.unwrap_or(snap.tier);
         if !tpl
             .pool(tier)
@@ -79,18 +79,13 @@ impl Store {
             .current
             .and_then(|id| slot.history.iter().find(|b| b.id == id));
         if let Some(binding) = current.filter(|b| kept(b, snap, tier)) {
-            self.checkverifier((formation, &vseat), &binding.snapshot, &avoid)?;
+            self.compatible((formation, &vseat), &binding.snapshot, &avoid)?;
         }
         Ok(())
     }
 
-    fn checkverifier(
-        &self,
-        target: (&str, &str),
-        snap: &Snapshot,
-        avoid: &[Vendor],
-    ) -> Outcome<()> {
-        self.validmember(snap)?;
+    fn compatible(&self, target: (&str, &str), snap: &Snapshot, avoid: &[Vendor]) -> Outcome<()> {
+        self.membership(snap)?;
         let blocked = self.contrast(target.0, target.1, true);
         if avoid.contains(&snap.vendor) || blocked.contains(&snap.vendor) {
             return Err(Fault::new(

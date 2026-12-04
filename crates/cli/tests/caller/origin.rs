@@ -167,11 +167,11 @@ fn rollback() {
         "policy:",
     );
     deny(
-        env.cmdline("formation list --origin codex desk").arg(" "),
+        env.command("formation list --origin codex desk").arg(" "),
         "input: origin",
     );
     deny(
-        &mut env.cmdline("formation list --origin codex desk"),
+        &mut env.command("formation list --origin codex desk"),
         "3 values required",
     );
     assert_eq!(fs::read(&ledger).expect("after refusal"), before);

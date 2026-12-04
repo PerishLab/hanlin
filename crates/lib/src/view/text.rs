@@ -55,7 +55,7 @@ impl Text<'_> {
                 out.push(line);
                 continue;
             }
-            splitline(&line, limit, &mut out);
+            wrap(&line, limit, &mut out);
         }
         out
     }
@@ -165,7 +165,7 @@ fn blocked(ch: char) -> bool {
     )
 }
 
-fn splitline(line: &str, limit: usize, out: &mut Vec<String>) {
+fn wrap(line: &str, limit: usize, out: &mut Vec<String>) {
     let mut start = 0;
     while start < line.len() {
         let rest = &line[start..];
@@ -216,7 +216,7 @@ fn fit(
     total: usize,
     nextfn: &impl Fn(usize) -> String,
 ) -> Outcome<()> {
-    while encodedsize(resp)? > MAXBYTES {
+    while size(resp)? > MAXBYTES {
         if resp.rows.len() > 1 {
             resp.rows.pop();
             let cursor = offset + resp.rows.len();
@@ -237,7 +237,7 @@ fn fit(
     Ok(())
 }
 
-fn encodedsize(resp: &Response) -> Outcome<usize> {
+fn size(resp: &Response) -> Outcome<usize> {
     let raw =
         serde_json::to_string(resp).map_err(|err| Fault::new(Class::State, err.to_string()))?;
     Ok(raw.len() + 1)

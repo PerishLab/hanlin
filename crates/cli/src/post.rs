@@ -1,4 +1,4 @@
-use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, validtpl};
+use crate::process::{Boot, binary, log, resolve, spawn, validcwd, validtpl};
 use hanlin::board::{Draft, targets};
 use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
@@ -52,14 +52,14 @@ pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
             },
         };
         if let Some(found) = router.existing(&spec.draft.formation, &spec.draft.key) {
-            wake = router.replaywake(&spec.draft, spec.idle)?;
+            wake = router.replay(&spec.draft, spec.idle)?;
             return Ok(found);
         }
         wake = router.prepare(&spec.draft, spec.idle)?;
         router.store.publish(spec.draft)
     })?;
     if let Some((boot, log)) = wake {
-        spawnserve(home, &boot, &exe, log)?;
+        spawn(home, &boot, &exe, log)?;
     }
     Ok(post)
 }
@@ -74,18 +74,18 @@ impl Router<'_> {
             .cloned()
     }
 
-    fn replaywake(&self, draft: &Draft, idle: u64) -> Outcome<Option<(Boot, Stdio)>> {
-        let Some(triple) = self.pendingboot(&draft.formation, &draft.mentions) else {
+    fn replay(&self, draft: &Draft, idle: u64) -> Outcome<Option<(Boot, Stdio)>> {
+        let Some(triple) = self.recovery(&draft.formation, &draft.mentions) else {
             return Ok(None);
         };
         self.boot(draft.formation.clone(), triple, idle).map(Some)
     }
 
-    fn pendingboot(&self, formation: &str, mentions: &[String]) -> Option<(PathBuf, String, Tier)> {
+    fn recovery(&self, formation: &str, mentions: &[String]) -> Option<(PathBuf, String, Tier)> {
         let form = self.store.ledger().formations.get(formation)?;
         for seat in targets(mentions) {
             let slot = form.seats.get(&seat)?;
-            let pending = self.haspending(formation, &seat);
+            let pending = self.pending(formation, &seat);
             let running = active(slot).is_some_and(|b| b.activity == Activity::Running);
             if pending && !running {
                 let triple = self.fb.resolve(slot);
@@ -111,10 +111,10 @@ impl Router<'_> {
                 "reply requires at least one seat mention",
             ));
         }
-        self.checkform(&draft.formation)?;
+        self.validate(&draft.formation)?;
         let mut launch = None;
         for seat in list {
-            if let Some(triple) = self.prepareseat(&draft.formation, &seat)?
+            if let Some(triple) = self.provision(&draft.formation, &seat)?
                 && launch.is_none()
             {
                 launch = Some(triple);
@@ -132,7 +132,7 @@ impl Router<'_> {
         idle: u64,
     ) -> Outcome<(Boot, Stdio)> {
         let (cwd, template, tier) = triple;
-        let log = stderrlog(self.home, &formation)?;
+        let log = log(self.home, &formation)?;
         Ok((
             Boot {
                 formation,
@@ -145,7 +145,7 @@ impl Router<'_> {
         ))
     }
 
-    fn checkform(&self, formation: &str) -> Outcome<()> {
+    fn validate(&self, formation: &str) -> Outcome<()> {
         let form = self
             .store
             .ledger()
@@ -161,7 +161,7 @@ impl Router<'_> {
         Ok(())
     }
 
-    fn prepareseat(
+    fn provision(
         &mut self,
         formation: &str,
         seat: &str,
@@ -211,7 +211,7 @@ impl Router<'_> {
         Ok(triple)
     }
 
-    fn haspending(&self, formation: &str, seat: &str) -> bool {
+    fn pending(&self, formation: &str, seat: &str) -> bool {
         self.store
             .ledger()
             .obligations

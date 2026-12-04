@@ -76,7 +76,7 @@ impl Host {
     }
 
     fn deny(&self, line: &str, needle: &str) {
-        checkerr(self.call(&line.split('|').collect::<Vec<_>>()), needle);
+        failure(self.call(&line.split('|').collect::<Vec<_>>()), needle);
     }
 
     fn comm(&self, form: &str, cwd: &Path, tpl: &str, extra: &[&str]) -> Output {
@@ -102,11 +102,11 @@ fn s(p: &Path) -> &str {
     p.to_str().expect("u")
 }
 
-fn checkerr(out: Output, needle: &str) {
+fn failure(out: Output, needle: &str) {
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(needle));
 }
 
-fn checkpost(v: &Value, seq: u64, auth: &str, body: &str) {
+fn assertion(v: &Value, seq: u64, auth: &str, body: &str) {
     assert_eq!(v["sequence"].as_u64(), Some(seq));
     assert_eq!(v["reference"].as_str(), Some(format!("#{seq}").as_str()));
     assert_eq!(v["author"].as_str(), Some(auth));
@@ -146,7 +146,7 @@ fn preflight() {
         &format!("serve|--formation|f1|--cwd|{}|--template|ghost", s(&miss)),
         "input:",
     );
-    checkerr(h.comm("f1", &h.work, "ghost", &[]), "missing:");
+    failure(h.comm("f1", &h.work, "ghost", &[]), "missing:");
     h.run("template|set|--name|sick|--supply|agy:gemini-4-carbon-low");
     h.run("template|health|--name|sick|--vendor|agy|--healthy|false");
     h.deny(
@@ -157,7 +157,7 @@ fn preflight() {
     #[cfg(unix)]
     read::badutf8(&h);
     fs::write(h.home.join("logs"), "file").expect("log file");
-    checkerr(h.comm("f1", &h.work, "sick", &[]), "state:");
+    failure(h.comm("f1", &h.work, "sick", &[]), "state:");
     let j: Value =
         serde_json::from_str(&fs::read_to_string(h.home.join("ledger.json")).expect("l"))
             .expect("j");
@@ -177,7 +177,7 @@ fn reserve() {
             &["--seat", "verifier", "--verify"][..],
             &["--seat", "verifier"][..],
         ] {
-            checkerr(h.comm(form, &h.work, "solo", extra), "policy:");
+            failure(h.comm(form, &h.work, "solo", extra), "policy:");
             assert_eq!(snap(), before);
         }
     };

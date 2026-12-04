@@ -1,5 +1,5 @@
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine;
 use hanlin::model::{Candidate, Delivery, Duty, Observation, Origin, Policy, Tier, Vendor};
 use hanlin::mount::{MAXBYTES, MAXROWS, Request, Response, VERSION};
 use hanlin::store::Store;
@@ -55,8 +55,8 @@ pub(crate) fn orig(runtime: &str, namespace: &str, session: &str) -> Origin {
     Origin::new(runtime, namespace, session).expect("origin")
 }
 
-pub(crate) fn bindreq(formation: &str, seat: &str, worker: &str) -> Assign {
-    Assign {
+pub(crate) fn bindreq(formation: &str, seat: &str, worker: &str) -> engine::Request {
+    engine::Request {
         formation: formation.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -72,7 +72,7 @@ pub(crate) fn bindreq(formation: &str, seat: &str, worker: &str) -> Assign {
     }
 }
 
-pub(crate) fn assertfit(resp: &Response) {
+pub(crate) fn bounded(resp: &Response) {
     assert_eq!(resp.version, VERSION);
     assert!(resp.rows.len() <= MAXROWS);
     let encoded = serde_json::to_string(resp).expect("encode");
@@ -80,7 +80,7 @@ pub(crate) fn assertfit(resp: &Response) {
 }
 
 #[test]
-fn summaryanddrill() {
+fn navigation() {
     let fix = Fixture::new();
     let src = orig("codex", "lab", "A");
     let vob = Store::mutate(fix.dir.path(), |s| {
@@ -164,7 +164,7 @@ fn summaryanddrill() {
     .expect("setup");
 
     let two = fix.query(src.clone(), "root", None);
-    assertfit(&two);
+    bounded(&two);
     assert_eq!(two.summary, "2 个编组 · 1 项待复核");
     assert_eq!(two.title, "Hanlin");
     assert_eq!(two.rows[0].id, "formation:f-ver");
@@ -177,15 +177,15 @@ fn summaryanddrill() {
         .find(|r| r.id == format!("obligation:{vob}"))
         .expect("verify obligation");
     let obpage = fix.query(src.clone(), obrow.page.as_deref().expect("ob"), None);
-    let postlink = obpage
+    let permalink = obpage
         .rows
         .iter()
         .find(|r| r.id == "ob:post")
         .and_then(|r| r.page.as_deref())
         .expect("post link");
-    let postview = fix.query(src.clone(), postlink, None);
-    assert_eq!(postview.title, "f-ver #1");
-    assert!(postview.rows.iter().any(|r| r.text == "ready for review"));
+    let entry = fix.query(src.clone(), permalink, None);
+    assert_eq!(entry.title, "f-ver #1");
+    assert!(entry.rows.iter().any(|r| r.text == "ready for review"));
 
     Store::mutate(fix.dir.path(), |s| {
         s.establish(
@@ -271,9 +271,9 @@ fn summaryanddrill() {
             .iter()
             .any(|r| r.id == "seat:verifier" && r.text.contains("vacant"))
     );
-    let judgedetail = fix.query(src, all.rows[1].page.as_deref().expect("judge"), None);
+    let judgment = fix.query(src, all.rows[1].page.as_deref().expect("judge"), None);
     assert!(
-        judgedetail
+        judgment
             .rows
             .iter()
             .any(|r| r.text.contains("待协调者裁决"))

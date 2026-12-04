@@ -1,9 +1,9 @@
-use super::guard::{matches, samepin};
-use super::{Assign, Pin, Profile, missing};
+use super::guard::{matches, pinned};
+use super::{Pin, Profile, Request, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Candidate, Lifecycle, Seat, Snapshot, Template, Tier, Vendor};
 use crate::store::Store;
-use crate::template::{cursorof, exhausted, rules};
+use crate::template::{cursor, exhausted, rules};
 
 #[derive(Clone, Copy)]
 pub enum Supply<'a> {
@@ -59,7 +59,7 @@ impl<'a> Supply<'a> {
             Self::Vendor(vendor) if vendor != snap.vendor => {
                 Some("vendor mismatches existing binding")
             }
-            Self::Pin(pin) if !samepin(snap, pin) => {
+            Self::Pin(pin) if !pinned(snap, pin) => {
                 Some("pinned candidate mismatches existing binding")
             }
             _ => None,
@@ -85,7 +85,7 @@ impl Seat {
 }
 
 impl Store {
-    pub fn checksupply(&self, spec: &Profile<'_>, supply: Supply<'_>) -> Outcome<()> {
+    pub fn available(&self, spec: &Profile<'_>, supply: Supply<'_>) -> Outcome<()> {
         let slot = self
             .ledger
             .formations
@@ -109,15 +109,15 @@ impl Store {
             .or_else(|| slot.and_then(|s| s.tier))
             .or_else(|| active.map(|b| b.snapshot.tier))
             .unwrap_or_default();
-        let tpl = self.poolof(spec.template, tier)?;
+        let tpl = self.pool(spec.template, tier)?;
         if !tpl.pool(tier).iter().any(|cand| supply.allows(cand)) {
             return Err(supply.unavailable(spec.template));
         }
         Ok(())
     }
 
-    pub fn configurewith(&mut self, spec: Profile<'_>, supply: Supply<'_>) -> Outcome<()> {
-        self.checksupply(&spec, supply)?;
+    pub fn prefer(&mut self, spec: Profile<'_>, supply: Supply<'_>) -> Outcome<()> {
+        self.available(&spec, supply)?;
         let (formation, seat) = (spec.formation, spec.seat);
         self.configure(spec)?;
         let slot = self.slot(formation, seat)?;
@@ -137,13 +137,13 @@ impl Store {
 
     pub(super) fn select(
         &self,
-        req: &Assign,
+        req: &Request,
         supply: Supply<'_>,
         avoid: &[Vendor],
         opt: (Tier, bool),
     ) -> Outcome<(Snapshot, Option<usize>)> {
         let (tier, strict) = opt;
-        let tpl = self.poolof(&req.template, tier)?;
+        let tpl = self.pool(&req.template, tier)?;
         let pool = tpl.pool(tier);
         if let Supply::Pin((vendor, _, _)) = supply {
             let cand = pool
@@ -161,7 +161,7 @@ impl Store {
             return Err(supply.unavailable(&req.template));
         }
         let total = pool.len();
-        let start = cursorof(tpl, tier) % total;
+        let start = cursor(tpl, tier) % total;
         let mut captured = None;
         for blocked in rules(avoid, strict) {
             for offset in 0..total {
@@ -186,7 +186,7 @@ impl Store {
         Err(supply.unavailable(&tpl.name))
     }
 
-    pub(super) fn poolof(&self, template: &str, tier: Tier) -> Outcome<&Template> {
+    pub(super) fn pool(&self, template: &str, tier: Tier) -> Outcome<&Template> {
         let tpl = self
             .ledger
             .templates
@@ -202,7 +202,7 @@ impl Store {
     }
 }
 
-fn snapshot(req: &Assign, tpl: &Template, tier: Tier, cand: &Candidate) -> Snapshot {
+fn snapshot(req: &Request, tpl: &Template, tier: Tier, cand: &Candidate) -> Snapshot {
     let vendor = cand.vendor;
     Snapshot {
         template: req.template.clone(),

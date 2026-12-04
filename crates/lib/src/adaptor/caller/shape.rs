@@ -10,7 +10,7 @@ pub(super) fn blank(vendor: Vendor, target: impl Into<String>) -> Caller {
         error: None,
         instance: None,
         held: None,
-        helddigest: None,
+        withheld: None,
     }
 }
 

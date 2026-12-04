@@ -20,7 +20,7 @@ impl<'a> Codec<'a> {
         Self { origin }
     }
 
-    pub(super) fn encodepage(&self, target: &Target) -> String {
+    pub(super) fn page(&self, target: &Target) -> String {
         let tag = self.tag();
         match target {
             Target::Root => "root".to_owned(),
@@ -30,7 +30,7 @@ impl<'a> Codec<'a> {
         }
     }
 
-    pub(super) fn decodepage(&self, raw: &str) -> Outcome<Target> {
+    pub(super) fn target(&self, raw: &str) -> Outcome<Target> {
         if raw == "root" {
             return Ok(Target::Root);
         }
@@ -42,19 +42,19 @@ impl<'a> Codec<'a> {
             return Err(Fault::new(Class::Policy, "page does not belong to origin"));
         }
         match parts.as_slice() {
-            ["v1", _, "f", key] => Ok(Target::Formation(decodekey(key)?)),
+            ["v1", _, "f", key] => Ok(Target::Formation(identifier(key)?)),
             ["v1", _, "p", key, seq] => {
-                Ok(Target::Post(decodekey(key)?, positive(seq, "sequence")?))
+                Ok(Target::Post(identifier(key)?, positive(seq, "sequence")?))
             }
             ["v1", _, "o", key, oid] => Ok(Target::Obligation(
-                decodekey(key)?,
+                identifier(key)?,
                 positive(oid, "obligation")?,
             )),
             _ => Err(Fault::new(Class::Input, "invalid mount page")),
         }
     }
 
-    pub(super) fn encodecursor(&self, target: &Target, offset: usize) -> String {
+    pub(super) fn cursor(&self, target: &Target, offset: usize) -> String {
         let tag = self.tag();
         match target {
             Target::Root => format!("c1:{tag}:root:{offset}"),
@@ -64,7 +64,7 @@ impl<'a> Codec<'a> {
         }
     }
 
-    pub(super) fn decodecursor(&self, target: &Target, raw: Option<&str>) -> Outcome<usize> {
+    pub(super) fn offset(&self, target: &Target, raw: Option<&str>) -> Outcome<usize> {
         let Some(token) = raw else {
             return Ok(0);
         };
@@ -80,13 +80,13 @@ impl<'a> Codec<'a> {
         }
         let (parsed, tail) = match parts.as_slice() {
             ["c1", _, "root", off] => (Target::Root, *off),
-            ["c1", _, "f", key, off] => (Target::Formation(decodekey(key)?), *off),
+            ["c1", _, "f", key, off] => (Target::Formation(identifier(key)?), *off),
             ["c1", _, "p", key, seq, off] => (
-                Target::Post(decodekey(key)?, positive(seq, "sequence")?),
+                Target::Post(identifier(key)?, positive(seq, "sequence")?),
                 *off,
             ),
             ["c1", _, "o", key, oid, off] => (
-                Target::Obligation(decodekey(key)?, positive(oid, "obligation")?),
+                Target::Obligation(identifier(key)?, positive(oid, "obligation")?),
                 *off,
             ),
             _ => return Err(Fault::new(Class::Input, "invalid mount cursor")),
@@ -107,7 +107,7 @@ impl<'a> Codec<'a> {
     }
 }
 
-pub(super) fn formkey(id: &str) -> String {
+pub(super) fn key(id: &str) -> String {
     digest256(id.as_bytes())
 }
 
@@ -119,7 +119,7 @@ pub(super) fn stableid(prefix: &str, raw: &str) -> String {
     format!("{prefix}#{}", digest(raw.as_bytes()))
 }
 
-fn decodekey(raw: &str) -> Outcome<String> {
+fn identifier(raw: &str) -> Outcome<String> {
     let valid = raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     if !valid {
         return Err(Fault::new(Class::Input, "invalid page identifier"));

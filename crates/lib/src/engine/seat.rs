@@ -1,4 +1,4 @@
-use super::{Assign, Link, Supply, missing};
+use super::{Link, Request, Supply, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Activity, Binding, Lifecycle, Seat, Tier, Vendor};
 use crate::store::Store;
@@ -6,12 +6,12 @@ use crate::template::{advance, exhausted};
 use std::collections::BTreeSet;
 
 impl Store {
-    pub fn bind(&mut self, req: Assign) -> Outcome<Binding> {
-        self.bindwith(req, None)
+    pub fn bind(&mut self, req: Request) -> Outcome<Binding> {
+        self.enlist(req, None)
     }
 
-    pub fn bindwith(&mut self, req: Assign, vendor: Option<Vendor>) -> Outcome<Binding> {
-        let form = self.checkopen(&req.formation)?;
+    pub fn enlist(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
+        let form = self.opened(&req.formation)?;
         let slot = form
             .seats
             .get(&req.seat)
@@ -36,7 +36,7 @@ impl Store {
                 ));
             }
             supply.check(&existing.snapshot)?;
-            self.validmember(&existing.snapshot)?;
+            self.membership(&existing.snapshot)?;
             if existing.snapshot.template != req.template {
                 return Err(Fault::new(
                     Class::Conflict,
@@ -73,7 +73,7 @@ impl Store {
             session: req.session,
             lifecycle: Lifecycle::Active,
             activity: Activity::Idle,
-            inflight: BTreeSet::new(),
+            outstanding: BTreeSet::new(),
             snapshot,
         };
         slot.tier = Some(tier);
@@ -95,10 +95,10 @@ impl Store {
         let item = entry(slot, pair.0)?;
         let worker = item.worker.clone();
         let snap = item.snapshot.clone();
-        self.validmember(&snap)?;
-        self.reviewguard(formation, pair.1, (pair.0, &worker))?;
+        self.membership(&snap)?;
+        self.independence(formation, pair.1, (pair.0, &worker))?;
         let slot = self.holder(formation, seat, pair.0)?;
-        entry(slot, pair.0)?.inflight.insert(pair.1);
+        entry(slot, pair.0)?.outstanding.insert(pair.1);
         Ok(())
     }
 
@@ -108,7 +108,7 @@ impl Store {
         let item = entry(slot, binding)?;
         item.lifecycle = Lifecycle::Released;
         item.activity = Activity::Idle;
-        item.inflight.clear();
+        item.outstanding.clear();
         Ok(item.clone())
     }
 
@@ -128,7 +128,7 @@ impl Store {
         let item = entry(slot, cur)?;
         item.lifecycle = Lifecycle::Revoked;
         item.activity = Activity::Unknown;
-        item.inflight.clear();
+        item.outstanding.clear();
         Ok(Some(item.clone()))
     }
 
@@ -148,7 +148,7 @@ fn entry(slot: &mut Seat, id: u64) -> Outcome<&mut Binding> {
         .ok_or_else(|| Fault::new(Class::Missing, "unknown binding"))
 }
 
-fn same(existing: &Binding, req: &Assign) -> bool {
+fn same(existing: &Binding, req: &Request) -> bool {
     if existing.lifecycle != Lifecycle::Active {
         return false;
     }

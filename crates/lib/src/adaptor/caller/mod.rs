@@ -10,7 +10,7 @@ pub use agy::{attempt, fallbacks};
 pub use entry::resolve;
 use shape::{blank, envvar, label, missing, nonblank};
 
-pub fn rootguard() -> Outcome<()> {
+pub fn standalone() -> Outcome<()> {
     if let Some(raw) = env::var_os("HANLIN_DEPTH") {
         let text = raw.to_string_lossy();
         if !text.trim().is_empty() && text != "0" {
@@ -33,10 +33,10 @@ struct Spec<'a>(&'a str);
 
 impl<'a> Spec<'a> {
     fn resolve(self) -> Outcome<Option<Caller>> {
-        self.resolvewith(|key| env::var(key).ok())
+        self.discover(|key| env::var(key).ok())
     }
 
-    fn resolvewith<F>(self, lookup: F) -> Outcome<Option<Caller>>
+    fn discover<F>(self, lookup: F) -> Outcome<Option<Caller>>
     where
         F: Fn(&str) -> Option<String>,
     {
@@ -61,10 +61,10 @@ impl<'a> Spec<'a> {
     }
 
     fn bind(self) -> Outcome<Bound> {
-        self.bindwith(|key| env::var(key).ok())
+        self.attach(|key| env::var(key).ok())
     }
 
-    fn bindwith<F>(self, lookup: F) -> Outcome<Bound>
+    fn attach<F>(self, lookup: F) -> Outcome<Bound>
     where
         F: Fn(&str) -> Option<String>,
     {
@@ -76,18 +76,18 @@ pub fn bind(spec: &str) -> Outcome<Bound> {
     Spec(spec).bind()
 }
 
-pub fn bindwith<F>(spec: &str, lookup: F) -> Outcome<Bound>
+pub fn attach<F>(spec: &str, lookup: F) -> Outcome<Bound>
 where
     F: Fn(&str) -> Option<String>,
 {
-    Spec(spec).bindwith(lookup)
+    Spec(spec).attach(lookup)
 }
 
-pub fn resolvewith<F>(spec: &str, lookup: F) -> Outcome<Option<Caller>>
+pub fn discover<F>(spec: &str, lookup: F) -> Outcome<Option<Caller>>
 where
     F: Fn(&str) -> Option<String>,
 {
-    Spec(spec).resolvewith(lookup)
+    Spec(spec).discover(lookup)
 }
 
 pub fn supported(caller: &Caller) -> Outcome<()> {

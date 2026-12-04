@@ -12,7 +12,7 @@ pub(super) fn commission(env: &Env, formation: &str, tpl: &str, extra: &str) -> 
     cmd
 }
 
-pub(super) fn mountraw(home: &Path, input: &[u8], depth: bool) -> Output {
+pub(super) fn request(home: &Path, input: &[u8], depth: bool) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
     if depth {
         cmd.env("HANLIN_DEPTH", "1");
@@ -35,9 +35,9 @@ pub(super) fn mountraw(home: &Path, input: &[u8], depth: bool) -> Output {
     child.wait_with_output().expect("wait mount")
 }
 
-pub(super) fn mountok(home: &Path, body: &Value) -> Value {
+pub(super) fn query(home: &Path, body: &Value) -> Value {
     let raw = serde_json::to_vec(body).expect("json");
-    let out = mountraw(home, &raw, false);
+    let out = request(home, &raw, false);
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -49,8 +49,8 @@ pub(super) fn mountok(home: &Path, body: &Value) -> Value {
     val
 }
 
-pub(super) fn mountdeny(home: &Path, raw: &[u8], needle: &str) {
-    let out = mountraw(home, raw, false);
+pub(super) fn refuse(home: &Path, raw: &[u8], needle: &str) {
+    let out = request(home, raw, false);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "unexpected ok");
     assert!(out.stdout.is_empty(), "stdout leaked: {:?}", out.stdout);
@@ -58,7 +58,7 @@ pub(super) fn mountdeny(home: &Path, raw: &[u8], needle: &str) {
 }
 
 #[test]
-fn mountreadonly() {
+fn readonly() {
     let env = Env::new("", false);
     env.run(
         "template set --name dual --supply agy:gemini-4-argon-medium --supply codex:gpt-6.2-sol",
@@ -103,59 +103,59 @@ fn mountreadonly() {
     let before = fs::read(&ledger).expect("ledger before");
 
     let origin = json!({"runtime": "codex", "namespace": "lab", "session": "A"});
-    let withnull = mountok(
+    let nullable = query(
         &home,
         &json!({"version": 1, "origin": origin, "page": "root", "cursor": null}),
     );
-    let omitted = mountok(
+    let omitted = query(
         &home,
         &json!({"version": 1, "origin": origin, "page": "root"}),
     );
-    assert_eq!(withnull, omitted);
-    assert_eq!(withnull["version"], 1);
-    assert_eq!(withnull["title"], "Hanlin");
+    assert_eq!(nullable, omitted);
+    assert_eq!(nullable["version"], 1);
+    assert_eq!(nullable["title"], "Hanlin");
     assert!(
-        withnull["summary"]
+        nullable["summary"]
             .as_str()
             .expect("s")
             .contains("2 个编组")
     );
-    let rows = withnull["rows"].as_array().expect("rows");
+    let rows = nullable["rows"].as_array().expect("rows");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["id"], "formation:beta");
     assert_eq!(rows[1]["id"], "formation:alpha");
-    assert!(withnull["next"].is_null());
+    assert!(nullable["next"].is_null());
 
-    let depthout = mountraw(
+    let restricted = request(
         &home,
         &serde_json::to_vec(&json!({"version": 1, "origin": origin, "page": "root"})).expect("j"),
         true,
     );
-    assert!(depthout.status.success());
+    assert!(restricted.status.success());
 
-    let betapage = rows[0]["page"].as_str().expect("beta page");
-    let beta = mountok(
+    let secondary = rows[0]["page"].as_str().expect("beta page");
+    let beta = query(
         &home,
-        &json!({"version": 1, "origin": origin, "page": betapage, "cursor": null}),
+        &json!({"version": 1, "origin": origin, "page": secondary, "cursor": null}),
     );
-    let betarows = beta["rows"].as_array().expect("beta rows");
+    let entries = beta["rows"].as_array().expect("beta rows");
     assert!(
-        betarows
+        entries
             .iter()
             .any(|r| r["id"].as_str().expect("id").starts_with("unknown:"))
     );
-    assert!(betarows.iter().any(|r| r["id"] == "seat:author"));
+    assert!(entries.iter().any(|r| r["id"] == "seat:author"));
     assert!(
-        betarows
+        entries
             .iter()
             .any(|r| r["id"].as_str().expect("id").starts_with("obligation:"))
     );
-    let bpost = betarows
+    let bpost = entries
         .iter()
         .find(|r| r["id"] == "post:1")
         .and_then(|r| r["page"].as_str())
         .expect("post 1");
-    let bpostview = mountok(
+    let bpostview = query(
         &home,
         &json!({"version": 1, "origin": origin, "page": bpost, "cursor": null}),
     );
@@ -167,10 +167,10 @@ fn mountreadonly() {
             .any(|r| r["text"].as_str().expect("t") == "warn")
     );
 
-    let alphapage = rows[1]["page"].as_str().expect("alpha page");
-    let alpha = mountok(
+    let primary = rows[1]["page"].as_str().expect("alpha page");
+    let alpha = query(
         &home,
-        &json!({"version": 1, "origin": origin, "page": alphapage, "cursor": null}),
+        &json!({"version": 1, "origin": origin, "page": primary, "cursor": null}),
     );
     let apost = alpha["rows"]
         .as_array()
@@ -179,7 +179,7 @@ fn mountreadonly() {
         .find(|r| r["id"] == "post:2")
         .and_then(|r| r["page"].as_str())
         .expect("alpha post 2");
-    let apostview = mountok(
+    let apostview = query(
         &home,
         &json!({"version": 1, "origin": origin, "page": apost, "cursor": null}),
     );
@@ -193,14 +193,14 @@ fn mountreadonly() {
     );
 
     let other = json!({"runtime": "codex", "namespace": "other", "session": "A"});
-    let otherroot = mountok(
+    let foreign = query(
         &home,
         &json!({"version": 1, "origin": other, "page": "root", "cursor": null}),
     );
-    assert_eq!(otherroot["rows"].as_array().expect("r").len(), 1);
-    assert_eq!(otherroot["rows"][0]["id"], "formation:gamma");
+    assert_eq!(foreign["rows"].as_array().expect("r").len(), 1);
+    assert_eq!(foreign["rows"][0]["id"], "formation:gamma");
 
-    let empty = mountok(
+    let empty = query(
         &home,
         &json!({
             "version": 1,
@@ -215,11 +215,11 @@ fn mountreadonly() {
     let cross = serde_json::to_vec(&json!({
         "version": 1,
         "origin": other,
-        "page": alphapage,
+        "page": primary,
         "cursor": null
     }))
     .expect("cross");
-    mountdeny(&home, &cross, "policy:");
+    refuse(&home, &cross, "policy:");
 
     assert_eq!(fs::read(&ledger).expect("ledger after"), before);
 }

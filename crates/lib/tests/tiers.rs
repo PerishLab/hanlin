@@ -1,5 +1,5 @@
 use hanlin::board::{Submit, Task};
-use hanlin::engine::{Assign, Link, Profile};
+use hanlin::engine::{Link, Profile, Request};
 use hanlin::error::Class;
 use hanlin::model::{Candidate, Duty, Policy, Tier, Vendor};
 use hanlin::store::Store;
@@ -28,8 +28,8 @@ fn spec(name: &str, tier: Tier, supply: Vec<Candidate>, policy: Option<Policy>) 
     }
 }
 
-fn assign(form: &str, seat: &str, worker: &str, tier: Option<Tier>) -> Assign {
-    Assign {
+fn assign(form: &str, seat: &str, worker: &str, tier: Option<Tier>) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -58,7 +58,7 @@ fn task(form: &str, seat: &str, duty: Duty, against: Option<u64>) -> Task {
 }
 
 #[test]
-fn multitierpool() {
+fn tiers() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         let mut first = spec(
@@ -193,7 +193,7 @@ fn unconfiguredandhealth() {
 }
 
 #[test]
-fn legacyledger() {
+fn legacy() {
     let dir = tempdir().expect("tempdir");
     let raw = r#"{"version":1,"revision":2,"counter":4,"templates":{"legacy":{"name":"legacy","summary":"old","supply":[{"vendor":"agy","model":"m1","healthy":true}],"cursor":0}},"formations":{"f1":{"id":"f1","goal":"g","status":"open","sequence":0,"seats":{"author":{"name":"author","role":"author","current":1,"history":[{"id":1,"worker":"w1","role":"author","session":null,"lifecycle":"active","activity":"idle","snapshot":{"template":"legacy","vendor":"agy","model":"m1","entry":"agy-acp","confirmed":null}}]}}}},"posts":[],"cursors":{},"obligations":{},"observations":[]}"#;
     fs::write(dir.path().join("ledger.json"), raw).expect("write");
@@ -238,7 +238,7 @@ fn legacyledger() {
 }
 
 #[test]
-fn repairguards() {
+fn bounds() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(spec(
@@ -290,7 +290,7 @@ fn repairguards() {
                 .active
                 .as_ref()
                 .expect("b")
-                .inflight
+                .outstanding
                 .is_empty()
         );
 

@@ -1,8 +1,8 @@
 mod setup;
 use crate::command::Command;
 use crate::parse::{caller, codex, level, origin, pair, render, runtime};
-use crate::process::{Boot, binary, resolve, spawnserve, stderrlog, validcwd, validserve};
-use hanlin::adaptor::caller::rootguard;
+use crate::process::{Boot, binary, log, resolve, spawn, validcwd, verify};
+use hanlin::adaptor::caller::standalone;
 use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
 use hanlin::error::{Class, Fault, Outcome};
@@ -106,7 +106,7 @@ impl Host<'_> {
         let cwd = resolve(&spec.cwd)?;
         validcwd(&cwd)?;
         Store::query(self.home, |s| {
-            validserve(s, &spec.formation, &spec.template, explicit)
+            verify(s, &spec.formation, &spec.template, explicit)
         })?;
         let exe = binary()?;
         serve(Config {
@@ -121,7 +121,7 @@ impl Host<'_> {
     }
 
     fn commission(&self, mut req: Request) -> Outcome<View> {
-        rootguard()?;
+        standalone()?;
         if req.distinct && !req.verify {
             return Err(Fault::new(Class::Input, "--distinct requires --verify"));
         }
@@ -134,12 +134,12 @@ impl Host<'_> {
         };
         req.boot.cwd = resolve(&req.boot.cwd)?;
         let exe = binary()?;
-        let mut errlog = None;
+        let mut output = None;
         let mut view = Store::mutate(self.home, |s| {
             prepare(s, &req, source.as_ref())?;
             setup(s, &req, source)?;
             s.attach(&req.boot.formation, bound.caller.clone(), replace)?;
-            s.assignwith(
+            s.schedule(
                 Task {
                     formation: req.boot.formation.clone(),
                     seat: req.seat.clone(),
@@ -152,13 +152,13 @@ impl Host<'_> {
                 req.window,
             )?;
             preflight(s, &req.profile())?;
-            errlog = Some(stderrlog(self.home, &req.boot.formation)?);
+            output = Some(log(self.home, &req.boot.formation)?);
             s.inspect(&req.boot.formation)
         })?;
         if view.caller.is_none() {
             view.unavailable = bound.unavailable;
         }
-        spawnserve(self.home, &req.boot, &exe, errlog.expect("log"))?;
+        spawn(self.home, &req.boot, &exe, output.expect("log"))?;
         Ok(view)
     }
 }

@@ -146,7 +146,7 @@ fn len(v: &Value, k: &str) -> usize {
 }
 
 #[test]
-fn idlewake() {
+fn waking() {
     let env = Env::new();
     env.run(
         "template|set|--name|scholar|--supply|agy:gemini-4-argon-medium|--supply|codex:gpt-6.2-sol",
@@ -195,7 +195,7 @@ fn idlewake() {
 }
 
 #[test]
-fn busysteer() {
+fn steering() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     for s in ["alpha", "beta"] {
@@ -243,7 +243,7 @@ fn busysteer() {
 }
 
 #[test]
-fn quietposts() {
+fn passive() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     env.run("commission|--tier|standard|--formation|f-quiet|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|1");

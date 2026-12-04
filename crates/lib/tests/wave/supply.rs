@@ -1,7 +1,7 @@
-use super::{assign as request, candidate, corespec, task};
+use super::{assign as request, candidate, spec, task};
 use hanlin::board::{Submit, Task};
 use hanlin::daemon::{Config, preflight, provision};
-use hanlin::engine::{Assign, Profile, Supply};
+use hanlin::engine::{Profile, Request, Supply};
 use hanlin::error::{Class, Outcome};
 use hanlin::model::{Candidate, Duty, Lifecycle, Seat, Tier, Vendor};
 use hanlin::store::Store;
@@ -54,8 +54,8 @@ fn profile(home: &Path) -> Profile<'_> {
     }
 }
 
-fn assign(seat: &str) -> Assign {
-    Assign {
+fn assign(seat: &str) -> Request {
+    Request {
         formation: "form".into(),
         seat: seat.into(),
         worker: seat.into(),
@@ -79,12 +79,12 @@ fn rotation() {
         let tpl = &store.ledger().templates["dual"];
         assert_eq!(tpl.cursor, 0);
         let fault = store
-            .bindwith(assign("author"), Some(Vendor::Grok))
+            .enlist(assign("author"), Some(Vendor::Grok))
             .expect_err("unhealthy vendor");
         assert_eq!(fault.class, Class::Policy);
         assert_eq!(fault.detail, "vendor grok not healthy in template: dual");
 
-        store.configurewith(profile(dir.path()), Supply::Vendor(Vendor::Codex))?;
+        store.prefer(profile(dir.path()), Supply::Vendor(Vendor::Codex))?;
         let first = store.bind(assign("author"))?;
         assert_eq!(first.snapshot.model, "second");
         assert_eq!(store.ledger().templates["dual"].cursors[&Tier::Light], 2);
@@ -96,7 +96,7 @@ fn rotation() {
         store.release("form", "author", second.id)?;
 
         let pin = (Vendor::Codex, "second".into(), None);
-        store.configurewith(profile(dir.path()), Supply::Pin(&pin))?;
+        store.prefer(profile(dir.path()), Supply::Pin(&pin))?;
         let third = store.bind(assign("author"))?;
         assert_eq!(third.snapshot.model, "second");
         assert_eq!(store.ledger().templates["dual"].cursors[&Tier::Light], 3);
@@ -116,8 +116,8 @@ fn drift() {
     let past = Store::mutate(home, |store| {
         populate(store)?;
         let pin = (Vendor::Codex, "third".into(), None);
-        store.configurewith(profile(home), Supply::Pin(&pin))?;
-        let binding = store.bindwith(assign("author"), Some(Vendor::Agy))?;
+        store.prefer(profile(home), Supply::Pin(&pin))?;
+        let binding = store.enlist(assign("author"), Some(Vendor::Agy))?;
         assert_eq!(binding.snapshot.vendor, Vendor::Agy);
         store.assign(Task {
             formation: "form".into(),
@@ -168,10 +168,10 @@ fn contrast() {
     Store::mutate(dir.path(), |store| {
         populate(store)?;
         store.setdistinct("form", true)?;
-        store.bindwith(assign("author"), Some(Vendor::Codex))?;
+        store.enlist(assign("author"), Some(Vendor::Codex))?;
         let req = assign("verifier");
         let fault = store
-            .bindwith(req, Some(Vendor::Codex))
+            .enlist(req, Some(Vendor::Codex))
             .expect_err("blocked vendor");
         assert_eq!(fault.class, Class::Policy);
         assert!(
@@ -210,7 +210,7 @@ fn legacy() {
 fn reserve() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
-        let mut spec = corespec();
+        let mut spec = spec();
         spec.supply.push(candidate(Vendor::Codex, "codex"));
         s.define(spec)?;
         for form in ["released", "revoked"] {
@@ -238,7 +238,7 @@ fn reserve() {
             let mut req = request(form);
             req.distinct = true;
             let fault = s
-                .bindwith(req, Some(Vendor::Codex))
+                .enlist(req, Some(Vendor::Codex))
                 .expect_err("vendor exhausts reserve");
             assert_eq!(fault.class, Class::Policy);
             assert!(

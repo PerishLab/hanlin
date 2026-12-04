@@ -62,7 +62,7 @@ Before using leader, ask the user unless they already authorized it for this del
 Explain what remains uncertain, which lower-cost investigations or splits you tried,
 and how many seats need leader.";
 
-pub fn windowhelp() -> String {
+pub fn window() -> String {
     use hanlin::model::Window;
     format!(
         "Remind the caller once from the obligation's first started observation (short {} min, medium {} min)",
@@ -71,10 +71,10 @@ pub fn windowhelp() -> String {
     )
 }
 
-pub fn repairhelp() -> String {
+pub fn repairs() -> String {
     format!(
         "Maximum automatic repairs per formation (default {}, 0 escalates on the first rejection)",
-        hanlin::model::defaultrepairs()
+        hanlin::model::allowance()
     )
 }
 
@@ -231,7 +231,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn verifiertier() {
+    fn verifier() {
         let args = [
             "hanlin",
             "commission",
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn defaultdata() {
+    fn defaults() {
         let dir = plumb::config::data("hanlin").expect("data");
         let leaf = if cfg!(windows) { "hanlin" } else { ".hanlin" };
         assert_eq!(dir.file_name().and_then(|s| s.to_str()), Some(leaf));

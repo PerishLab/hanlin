@@ -1,6 +1,6 @@
 use super::*;
 #[test]
-fn readpost() {
+fn lookup() {
     let h = Host::new(true);
     h.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     h.run("formation|create|--id|f1|--goal|g1|--seat|author:author|--seat|verifier:verifier");
@@ -25,13 +25,13 @@ fn readpost() {
     ));
     h.run("post|--formation|f2|--author|coordinator|--key|o1|--body|other one");
     let o2 = h.run("post|--formation|f2|--author|alpha|--key|o2|--body|other two");
-    checkpost(&o2, 2, "alpha", "other two");
+    assertion(&o2, 2, "alpha", "other two");
     h.run("post|--formation|f1|--author|coordinator|--key|m1|--body|main one");
     let m2 = h.run("post|--formation|f1|--author|coordinator|--key|m2|--body|main two");
     assert!(m2["id"].as_u64().expect("id") > 2);
-    checkpost(&m2, 2, "coordinator", "main two");
+    assertion(&m2, 2, "coordinator", "main two");
     let peek = h.run("inbox|--formation|f1|--reader|verifier");
-    checkpost(&peek["posts"][1], 2, "coordinator", "main two");
+    assertion(&peek["posts"][1], 2, "coordinator", "main two");
     let ack = h.run("inbox|--formation|f1|--reader|verifier|--ack");
     assert_eq!(ack["cursor"], 2);
     let empty = h.run("inbox|--formation|f1|--reader|verifier");
@@ -39,11 +39,11 @@ fn readpost() {
     let snap = fs::read(h.home.join("ledger.json")).expect("ledger");
     let r1 = h.run("read|--formation|f1|--sequence|#1");
     let r2 = h.run("read|--formation|f1|--sequence|#2");
-    checkpost(&r1, 1, "coordinator", "main one");
-    checkpost(&r2, 2, "coordinator", "main two");
+    assertion(&r1, 1, "coordinator", "main one");
+    assertion(&r2, 2, "coordinator", "main two");
     assert_eq!(r2, h.run("read|--formation|f1|--sequence|2"));
     let ro = h.run("read|--formation|f2|--sequence|#2");
-    checkpost(&ro, 2, "alpha", "other two");
+    assertion(&ro, 2, "alpha", "other two");
     assert_eq!(fs::read(h.home.join("ledger.json")).expect("same"), snap);
     h.deny("read|--formation|f1|--sequence|#99", "unknown post #99");
     h.deny("read|--formation|ghost|--sequence|1", "unknown formation");
@@ -78,5 +78,5 @@ pub(super) fn badutf8(h: &Host) {
     let name = OsString::from_vec(b"bad-\xff-dir".to_vec());
     let raw = h._dir.path().join("raw").join(name);
     fs::create_dir_all(&raw).expect("rawdir");
-    checkerr(h.comm("f1", &raw, "sick", &[]), "utf-8");
+    failure(h.comm("f1", &raw, "sick", &[]), "utf-8");
 }

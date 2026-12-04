@@ -97,7 +97,7 @@ fn count(log: &[String], prefix: &str) -> usize {
 }
 
 #[test]
-fn autowake() {
+fn automatic() {
     let env = Env::new("idle");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
@@ -138,7 +138,7 @@ fn autowake() {
 }
 
 #[test]
-fn callernone() {
+fn disabled() {
     let env = Env::new("idle");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
@@ -151,7 +151,7 @@ fn callernone() {
 }
 
 #[test]
-fn noretry() {
+fn uncertainty() {
     let env = Env::new("drop");
     env.ok("template set --name solo --supply codex:gpt-6.2-sol");
     let view = env.ok(
@@ -243,7 +243,7 @@ fn resumed(mode: &'static str) -> (Env, u64) {
     let id = env.ok("obligation assign --formation f --seat author --summary work --duty implement --window short")["id"].as_u64().unwrap();
     let started = SystemTime::now() - Duration::from_secs(1000);
     Store::mutate(&env.dir.path().join("state"), |s| {
-        s.observeat(
+        s.timestamp(
             Observation {
                 id: 0,
                 formation: "f".into(),
@@ -294,7 +294,7 @@ fn overdue() {
 }
 
 #[test]
-fn heldwindow() {
+fn watermark() {
     let (env, _) = resumed("drop");
     let view = env.ok("status --formation f");
     let caller = &view["caller"];

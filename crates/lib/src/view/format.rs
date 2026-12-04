@@ -1,7 +1,7 @@
 use super::text::Text;
 use crate::model::{Activity, Delivery, Duty, Lifecycle, Observation, Post, Slot, State, Vendor};
 
-pub(super) fn formatseat(slot: &Slot) -> String {
+pub(super) fn seat(slot: &Slot) -> String {
     let Some(bind) = &slot.active else {
         return format!(
             "[席位] {} ({}) · 未绑定(vacant) · 活动：无",
@@ -14,8 +14,8 @@ pub(super) fn formatseat(slot: &Slot) -> String {
         Text(&slot.seat).inline(),
         Text(&slot.role).inline(),
         bind.id,
-        lifecyclelabel(bind.lifecycle),
-        activitylabel(bind.activity)
+        lifecycle(bind.lifecycle),
+        activity(bind.activity)
     )];
     let model = bind
         .snapshot
@@ -24,17 +24,17 @@ pub(super) fn formatseat(slot: &Slot) -> String {
         .unwrap_or(&bind.snapshot.model);
     parts.push(format!(
         "{}/{}",
-        vendorlabel(bind.snapshot.vendor),
+        vendor(bind.snapshot.vendor),
         Text(model).inline()
     ));
-    if !bind.inflight.is_empty() {
-        let ids: Vec<String> = bind.inflight.iter().map(|id| format!("#{id}")).collect();
+    if !bind.outstanding.is_empty() {
+        let ids: Vec<String> = bind.outstanding.iter().map(|id| format!("#{id}")).collect();
         parts.push(format!("在途：{}", ids.join(",")));
     }
     parts.join(" · ")
 }
 
-pub(super) fn formatobs(obs: &Observation) -> String {
+pub(super) fn observation(obs: &Observation) -> String {
     let obref = obs
         .obligation
         .map(|id| format!(" · 义务：#{id}"))
@@ -44,13 +44,13 @@ pub(super) fn formatobs(obs: &Observation) -> String {
         "[执行观测] 席位 {} (绑定 #{}) · 观测：{}{} · {}",
         Text(&obs.seat).inline(),
         obs.binding,
-        deliverylabel(obs.delivery),
+        delivery(obs.delivery),
         obref,
         detail
     )
 }
 
-pub(super) fn formatpostmeta(post: &Post) -> String {
+pub(super) fn post(post: &Post) -> String {
     let mut parts = vec![
         format!("帖子 {}", post.reference),
         format!("作者：{}", Text(&post.author).inline()),
@@ -73,7 +73,7 @@ pub(super) fn formatpostmeta(post: &Post) -> String {
     parts.join(" · ")
 }
 
-pub(super) fn activitylabel(val: Activity) -> &'static str {
+pub(super) fn activity(val: Activity) -> &'static str {
     match val {
         Activity::Idle => "idle",
         Activity::Running => "running",
@@ -82,7 +82,7 @@ pub(super) fn activitylabel(val: Activity) -> &'static str {
     }
 }
 
-pub(super) fn lifecyclelabel(val: Lifecycle) -> &'static str {
+pub(super) fn lifecycle(val: Lifecycle) -> &'static str {
     match val {
         Lifecycle::Active => "active",
         Lifecycle::Released => "released",
@@ -91,7 +91,7 @@ pub(super) fn lifecyclelabel(val: Lifecycle) -> &'static str {
     }
 }
 
-pub(super) fn dutylabel(val: Duty) -> &'static str {
+pub(super) fn duty(val: Duty) -> &'static str {
     match val {
         Duty::Implement => "implement",
         Duty::Repair => "repair",
@@ -100,7 +100,7 @@ pub(super) fn dutylabel(val: Duty) -> &'static str {
     }
 }
 
-pub(super) fn statelabel(val: State) -> &'static str {
+pub(super) fn state(val: State) -> &'static str {
     match val {
         State::Pending => "pending",
         State::Submitted => "submitted",
@@ -110,7 +110,7 @@ pub(super) fn statelabel(val: State) -> &'static str {
     }
 }
 
-pub(super) fn deliverylabel(val: Delivery) -> &'static str {
+pub(super) fn delivery(val: Delivery) -> &'static str {
     match val {
         Delivery::Queued => "queued",
         Delivery::Accepted => "accepted",
@@ -123,7 +123,7 @@ pub(super) fn deliverylabel(val: Delivery) -> &'static str {
     }
 }
 
-pub(super) fn vendorlabel(val: Vendor) -> &'static str {
+pub(super) fn vendor(val: Vendor) -> &'static str {
     match val {
         Vendor::Agy => "agy",
         Vendor::Codex => "codex",

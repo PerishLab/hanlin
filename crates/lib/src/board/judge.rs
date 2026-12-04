@@ -20,7 +20,7 @@ struct Carry {
 impl Store {
     pub fn judge(&mut self, req: Review) -> Outcome<Obligation> {
         let item = self.target(req.obligation)?;
-        let form = self.checkopen(&item.form)?;
+        let form = self.opened(&item.form)?;
         let limit = form.repairs;
         if !matches!(item.state, State::Pending | State::Submitted) {
             return Err(Fault::new(Class::Conflict, "obligation already settled"));
@@ -37,7 +37,7 @@ impl Store {
         if let Some(bid) = req.binding {
             let worker = self.verify(&item.form, &item.seat, bid)?;
             if let Some(target) = item.against {
-                self.verifyreview(&item.form, target, (bid, &worker))?;
+                self.impartial(&item.form, target, (bid, &worker))?;
             }
         }
         let artifact = item
@@ -65,7 +65,7 @@ impl Store {
             orig.state = next;
             orig.verdict = Some(req.detail.clone());
         }
-        self.clearflight(&item.form, &item.seat, req.binding, req.obligation);
+        self.retire(&item.form, &item.seat, req.binding, req.obligation);
         if !req.approved
             && let Some(owner) = req.repair.as_deref()
         {
@@ -111,7 +111,7 @@ impl Store {
     }
 
     fn escalate(&mut self, item: &Target, req: &Review, owner: &str, limit: usize) -> Outcome<()> {
-        let before = self.checkopen(&item.form)?.sequence;
+        let before = self.opened(&item.form)?.sequence;
         let body = format!(
             "Auto-repair limit ({limit}) reached on obligation #{} for seat `{owner}`; escalating to @coordinator: {}",
             req.obligation, req.detail
@@ -120,7 +120,7 @@ impl Store {
             formation: item.form.clone(),
             author: item.seat.clone(),
             binding: req.binding,
-            key: self.keyfor(&item.form, format!("ob-{}-escalated", req.obligation)),
+            key: self.deduplicate(&item.form, format!("ob-{}-escalated", req.obligation)),
             body,
             mentions: vec!["coordinator".to_owned()],
             reply: false,

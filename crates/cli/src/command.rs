@@ -161,9 +161,9 @@ pub enum Command {
         verify: bool,
         #[arg(long)]
         distinct: bool,
-        #[arg(long, help = crate::parse::repairhelp())]
+        #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,
-        #[arg(long, value_name = "short|medium", help = crate::parse::windowhelp())]
+        #[arg(long, value_name = "short|medium", help = crate::parse::window())]
         window: Option<Window>,
         #[arg(long, default_value_t = 180)]
         idle: u64,

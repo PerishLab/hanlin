@@ -1,6 +1,6 @@
 use hanlin::board::{Review, Submit, Task};
 use hanlin::daemon::{Config, provision};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::model::{Candidate, Duty, Policy, State, Tier, Vendor};
 use hanlin::store::Store;
 use hanlin::template::Spec;
@@ -27,8 +27,8 @@ fn dual(name: &str, tier: Tier) -> Spec {
     }
 }
 
-fn assign(seat: &str, worker: &str, tpl: &str, tier: Tier) -> Assign {
-    Assign {
+fn assign(seat: &str, worker: &str, tpl: &str, tier: Tier) -> Request {
+    Request {
         formation: "f1".to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -45,7 +45,7 @@ fn assign(seat: &str, worker: &str, tpl: &str, tier: Tier) -> Assign {
 }
 
 #[test]
-fn driftjudge() {
+fn drift() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(dual("old", Tier::Standard))?;

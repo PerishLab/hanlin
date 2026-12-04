@@ -79,7 +79,7 @@ impl Store {
         match (&mut form.caller, caller) {
             (_, None) if replace => form.caller = None,
             (None, Some(next)) => form.caller = Some(next),
-            (Some(cur), Some(next)) if replace && !samecaller(cur, &next) => *cur = next,
+            (Some(cur), Some(next)) if replace && !matching(cur, &next) => *cur = next,
             _ => {}
         }
         Ok(form.clone())
@@ -88,7 +88,7 @@ impl Store {
     pub fn advance(&mut self, formation: &str, target: &Caller, sequence: u64) -> Outcome<()> {
         if let Some(form) = self.ledger.formations.get_mut(formation)
             && let Some(caller) = &mut form.caller
-            && samecaller(caller, target)
+            && matching(caller, target)
         {
             caller.cursor = caller.cursor.max(sequence);
             if caller
@@ -106,22 +106,22 @@ impl Store {
     pub fn stamped(&mut self, formation: &str, target: &Caller, digest: &str) -> Outcome<()> {
         if let Some(form) = self.ledger.formations.get_mut(formation)
             && let Some(caller) = &mut form.caller
-            && samecaller(caller, target)
+            && matching(caller, target)
         {
             caller.digest = Some(digest.to_owned());
             if caller
-                .helddigest
+                .withheld
                 .as_ref()
                 .is_some_and(|item| item.event == digest)
             {
-                caller.helddigest = None;
+                caller.withheld = None;
             }
             caller.error = outstanding(caller);
         }
         Ok(())
     }
 
-    pub fn holdpost(
+    pub fn quarantine(
         &mut self,
         formation: &str,
         target: &Caller,
@@ -130,7 +130,7 @@ impl Store {
     ) -> Outcome<()> {
         if let Some(form) = self.ledger.formations.get_mut(formation)
             && let Some(caller) = &mut form.caller
-            && samecaller(caller, target)
+            && matching(caller, target)
         {
             caller.held = Some(Held {
                 event: sequence,
@@ -141,7 +141,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn holddigest(
+    pub fn suspend(
         &mut self,
         formation: &str,
         target: &Caller,
@@ -150,9 +150,9 @@ impl Store {
     ) -> Outcome<()> {
         if let Some(form) = self.ledger.formations.get_mut(formation)
             && let Some(caller) = &mut form.caller
-            && samecaller(caller, target)
+            && matching(caller, target)
         {
-            caller.helddigest = Some(Held {
+            caller.withheld = Some(Held {
                 event: digest.to_owned(),
                 reason: detail.to_owned(),
             });
@@ -161,10 +161,10 @@ impl Store {
         Ok(())
     }
 
-    pub fn callererr(&mut self, formation: &str, target: &Caller, detail: &str) -> Outcome<()> {
+    pub fn unreachable(&mut self, formation: &str, target: &Caller, detail: &str) -> Outcome<()> {
         if let Some(form) = self.ledger.formations.get_mut(formation)
             && let Some(caller) = &mut form.caller
-            && samecaller(caller, target)
+            && matching(caller, target)
         {
             caller.error = Some(detail.to_owned());
         }
@@ -204,10 +204,10 @@ fn outstanding(caller: &Caller) -> Option<String> {
         .held
         .as_ref()
         .map(|held| held.reason.clone())
-        .or_else(|| caller.helddigest.as_ref().map(|held| held.reason.clone()))
+        .or_else(|| caller.withheld.as_ref().map(|held| held.reason.clone()))
 }
 
-fn samecaller(left: &Caller, right: &Caller) -> bool {
+fn matching(left: &Caller, right: &Caller) -> bool {
     left.vendor == right.vendor && left.target == right.target && left.instance == right.instance
 }
 

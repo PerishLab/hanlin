@@ -1,15 +1,15 @@
-use crate::engine::{Profile, verifierslot};
+use crate::engine::{Profile, paired};
 use crate::model::{Duty, Obligation, Seat, Snapshot, State, Tier};
 use crate::store::Store;
 use std::path::PathBuf;
 
-pub(super) fn needof(
+pub(super) fn required(
     store: &Store,
     cfg: &Profile<'_>,
     seat: &str,
     slot: &Seat,
 ) -> (String, Tier, PathBuf) {
-    let (src, snap) = match authorof(store, cfg.formation, seat) {
+    let (src, snap) = match author(store, cfg.formation, seat) {
         Some((src, snap)) => (Some(src), snap),
         None => (None, None),
     };
@@ -33,7 +33,7 @@ pub(super) fn needof(
     (template, tier, cwd)
 }
 
-fn authorof<'a>(
+fn author<'a>(
     store: &'a Store,
     formation: &str,
     seat: &str,
@@ -42,7 +42,7 @@ fn authorof<'a>(
         .ledger
         .obligations
         .values()
-        .find(|o| pendingverify(o, formation, seat));
+        .find(|o| awaiting(o, formation, seat));
     let against = if let Some(ob) = pending {
         store.ledger.obligations.get(&ob.against?)?
     } else {
@@ -51,7 +51,7 @@ fn authorof<'a>(
             .ledger
             .obligations
             .values()
-            .find(|o| sourced(o, formation) && verifierslot(form, &o.seat) == Some(seat))?
+            .find(|o| sourced(o, formation) && paired(form, &o.seat) == Some(seat))?
     };
     let src = store
         .ledger
@@ -73,7 +73,7 @@ fn sourced(ob: &Obligation, formation: &str) -> bool {
     matches!(ob.duty, Duty::Implement | Duty::Repair)
 }
 
-fn pendingverify(ob: &Obligation, formation: &str, seat: &str) -> bool {
+fn awaiting(ob: &Obligation, formation: &str, seat: &str) -> bool {
     if ob.formation != formation || ob.seat != seat {
         return false;
     }

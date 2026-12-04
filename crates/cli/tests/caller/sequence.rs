@@ -1,6 +1,6 @@
 use super::*;
 #[test]
-fn orderedcursor() {
+fn acknowledgement() {
     let env = Env::new("conv-ord", true);
     env.run("formation create --id f-ord --goal ord --seat alpha:author --caller agy:conv-ord");
     env.run("post --formation f-ord --author alpha --key p1 --body m1 --mention coordinator");
@@ -17,12 +17,12 @@ fn orderedcursor() {
 }
 
 #[test]
-fn staleidle() {
+fn stale() {
     let env = Env::new("conv-stale", true);
     env.run("formation create --id f-stale --goal s --seat alpha:author --caller agy:conv-stale");
     env.run("obligation assign --formation f-stale --seat alpha --duty implement --summary w");
-    env.servefail("f-stale", "0", "initfail", "all");
-    assert!(env.servefail("f-stale", "0", "initfail", "all") < Duration::from_secs(2));
+    env.failure("f-stale", "0", "initfail", "all");
+    assert!(env.failure("f-stale", "0", "initfail", "all") < Duration::from_secs(2));
     let st = env.run("status --formation f-stale");
     assert!(
         st["unknowns"].as_array().expect("u").len() == 1

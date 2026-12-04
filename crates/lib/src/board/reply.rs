@@ -27,20 +27,20 @@ impl Store {
                 "reply requires at least one seat mention",
             ));
         }
-        let form = self.checkopen(&draft.formation)?;
+        let form = self.opened(&draft.formation)?;
         for seat in &list {
             let slot = form
                 .seats
                 .get(seat)
                 .ok_or_else(|| Fault::new(Class::Missing, format!("unknown seat: {seat}")))?;
-            checkslot(slot)?;
+            eligible(slot)?;
         }
         Ok(())
     }
 
     pub(crate) fn quiesce(&mut self, post: &Post) {
         for seat in targets(&post.mentions) {
-            if !self.isbusy(&post.formation, &seat)
+            if !self.busy(&post.formation, &seat)
                 && let Some(form) = self.ledger.formations.get_mut(&post.formation)
                 && let Some(slot) = form.seats.get_mut(&seat)
             {
@@ -64,7 +64,7 @@ impl Store {
                 formation: post.formation.clone(),
                 seat,
                 duty: Duty::Decide,
-                summary: replysummary(post),
+                summary: summary(post),
                 post: Some(post.sequence),
                 artifact: None,
                 against: None,
@@ -73,8 +73,8 @@ impl Store {
         Ok(())
     }
 
-    fn isbusy(&self, formation: &str, seat: &str) -> bool {
-        if self.haspending(formation, seat) {
+    fn busy(&self, formation: &str, seat: &str) -> bool {
+        if self.pending(formation, seat) {
             return true;
         }
         self.ledger
@@ -88,7 +88,7 @@ impl Store {
             .is_some_and(|b| b.lifecycle == Lifecycle::Active && b.activity == Activity::Running)
     }
 
-    fn haspending(&self, formation: &str, seat: &str) -> bool {
+    fn pending(&self, formation: &str, seat: &str) -> bool {
         self.ledger
             .obligations
             .values()
@@ -96,7 +96,7 @@ impl Store {
     }
 }
 
-fn checkslot(slot: &Seat) -> Outcome<()> {
+fn eligible(slot: &Seat) -> Outcome<()> {
     let active = slot
         .current
         .and_then(|id| slot.history.iter().find(|b| b.id == id));
@@ -115,7 +115,7 @@ fn checkslot(slot: &Seat) -> Outcome<()> {
     ))
 }
 
-fn replysummary(post: &Post) -> String {
+fn summary(post: &Post) -> String {
     format!(
         "Reply to post #{} from {}: {}",
         post.sequence, post.author, post.body

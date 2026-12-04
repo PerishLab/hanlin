@@ -127,7 +127,7 @@ fn until<F: FnMut() -> bool>(mut pred: F) {
 }
 
 #[test]
-fn caploop() {
+fn exhaustion() {
     let env = Env::new();
     env.run("commission|--tier|standard|--formation|f-cap|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|3|--idle|5");
     let view = env.wait("f-cap");
@@ -178,7 +178,7 @@ fn caploop() {
 }
 
 #[test]
-fn capzero() {
+fn zero() {
     let env = Env::new();
     env.run("commission|--tier|standard|--formation|f-zero|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--repairs|0|--idle|5");
     let view = env.wait("f-zero");
@@ -197,7 +197,7 @@ fn capzero() {
 }
 
 #[test]
-fn capdefault() {
+fn defaulted() {
     let env = Env::new();
     env.run("commission|--tier|standard|--formation|f-one|--goal|ship|--cwd|CWD|--template|dual|--summary|work|--verify|--idle|5");
     let view = env.wait("f-one");
@@ -249,7 +249,7 @@ fn capcli() {
 }
 
 #[test]
-fn capcollide() {
+fn collision() {
     let env = Env::new();
     env.run("formation|create|--id|f-col|--goal|g|--seat|author:author|--seat|verifier:verifier|--repairs|0");
     let ba = env.run("seat|bind|--tier|standard|--formation|f-col|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp")["id"]

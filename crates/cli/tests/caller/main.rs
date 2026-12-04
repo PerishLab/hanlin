@@ -69,7 +69,7 @@ impl Env {
         self.0.path().join(name)
     }
 
-    fn cmdline(&self, line: &str) -> Command {
+    fn command(&self, line: &str) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
         for p in "AGY:agy.py CODEX:codex.py CALLER:caller.py LOG:caller.jsonl ATTEMPTS:attempts.log"
             .split(' ')
@@ -99,20 +99,20 @@ impl Env {
     }
 
     fn run(&self, line: &str) -> Value {
-        self.ok(&mut self.cmdline(line))
+        self.ok(&mut self.command(line))
     }
 
     fn comm(&self, form: &str, seat: &str, tpl: &str, extra: &str) -> Command {
-        self.cmdline(&format!("commission --tier standard --goal deliver --summary work --idle 3 --formation {form} --cwd CWD --template {tpl} --seat {seat} {extra}"))
+        self.command(&format!("commission --tier standard --goal deliver --summary work --idle 3 --formation {form} --cwd CWD --template {tpl} --seat {seat} {extra}"))
     }
 
     fn serve(&self, form: &str, idle: &str) -> Command {
-        self.cmdline(&format!(
+        self.command(&format!(
             "serve --formation {form} --cwd CWD --template solo --idle {idle}"
         ))
     }
 
-    fn servefail(&self, form: &str, idle: &str, mode: &str, fail: &str) -> Duration {
+    fn failure(&self, form: &str, idle: &str, mode: &str, fail: &str) -> Duration {
         let _ = fs::remove_file(self.p("attempts.log"));
         let start = Instant::now();
         self.ok(self
@@ -166,7 +166,7 @@ fn until<F: FnMut() -> bool>(mut pred: F, secs: u64) {
 }
 
 #[test]
-fn fireandforget() {
+fn dispatch() {
     let env = Env::new("conv-test-1", false);
     env.run(
         "template set --name scholar --supply agy:gemini-4-argon-medium --supply codex:gpt-6.2-sol",
@@ -191,7 +191,7 @@ fn fireandforget() {
 }
 
 #[test]
-fn haltcallback() {
+fn interruption() {
     let env = Env::new("conv-test-2", false);
     env.run("template set --name broken --supply agy:gemini-4-carbon-low");
     let view = env.ok(env
@@ -206,7 +206,7 @@ fn haltcallback() {
 }
 
 #[test]
-fn clearnone() {
+fn detach() {
     let env = Env::new("conv-ignored", true);
     env.run("formation create --id f-none --goal clear --seat alpha:author --caller agy:old");
     assert!(env.ok(&mut env.comm("f-none", "alpha", "solo", "--caller none"))["caller"].is_null());
@@ -216,7 +216,7 @@ fn clearnone() {
 }
 
 #[test]
-fn rebindinflight() {
+fn replacement() {
     let env = Env::new("conv-ignored", true);
     let mut first = env.comm("f-rebind", "alpha", "solo", "--caller agy:old");
     let hold = env.hold(&mut first, "settled", "");
@@ -234,11 +234,11 @@ fn rebindinflight() {
 }
 
 #[test]
-fn failedterminal() {
+fn terminal() {
     let env = Env::new("conv-fail", true);
     env.run("formation create --id f-term --goal g --seat alpha:author --caller agy:conv-fail");
     env.run("obligation assign --formation f-term --seat alpha --duty implement --summary w");
-    assert!(env.servefail("f-term", "5", "normal", "all") < Duration::from_secs(3));
+    assert!(env.failure("f-term", "5", "normal", "all") < Duration::from_secs(3));
     let fail = env.settled("f-term", 1);
     let obid = fail["reviews"][0]["id"].as_u64().expect("ob");
     assert!(fail["caller"]["digest"].is_null() && !fail["closable"].as_bool().expect("c"));
@@ -255,7 +255,7 @@ fn failedterminal() {
 }
 
 #[test]
-fn idlehandoff() {
+fn handoff() {
     let env = Env::new("conv-ignored", true);
     env.run("formation create --id f-idle --goal idle --seat alpha:author --caller agy:old");
     env.run("post --formation f-idle --author alpha --key p1 --body prog --mention coordinator");

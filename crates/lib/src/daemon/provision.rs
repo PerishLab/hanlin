@@ -2,39 +2,39 @@ mod profile;
 
 use super::Config;
 use crate::engine::distinct::verifier;
-use crate::engine::{Assign, Profile};
+use crate::engine::{Profile, Request};
 use crate::error::{Fault, Outcome};
 use crate::model::{
     Activity, Binding, Delivery, Lifecycle, Observation, Seat, Snapshot, State, Status, Tier,
     Vendor,
 };
 use crate::store::Store;
-use profile::needof;
+use profile::required;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 pub fn preflight(store: &Store, cfg: &Profile<'_>) -> Outcome<()> {
-    let form = store.checkopen(cfg.formation)?;
+    let form = store.opened(cfg.formation)?;
     let strict = form.distinct && form.seats.values().any(verifier);
     if !strict && !form.seats.values().any(|slot| slot.supply().restricted()) {
         return Ok(());
     }
     let mut preview = store.clone();
     for (seat, _) in jobs(store, cfg.formation) {
-        let slot = preview.checkopen(cfg.formation)?.seats.get(&seat);
+        let slot = preview.opened(cfg.formation)?.seats.get(&seat);
         if slot.is_some_and(|s| s.supply().restricted() || (strict && !verifier(s))) {
             preview.align(cfg, &seat)?;
         }
     }
-    let form = preview.checkopen(cfg.formation)?;
+    let form = preview.opened(cfg.formation)?;
     for (seat, slot) in &form.seats {
         if let Some(binding) = preview.current(cfg.formation, seat) {
             let snap = &binding.snapshot;
             if seat == cfg.seat && slot.supply().restricted() {
-                preview.validmember(snap)?;
+                preview.membership(snap)?;
             }
             if strict && !verifier(slot) {
-                preview.checkreserve(cfg.formation, seat, snap)?;
+                preview.reconsider(cfg.formation, seat, snap)?;
             }
         }
     }
@@ -82,10 +82,10 @@ fn jobs(store: &Store, formation: &str) -> Vec<(String, u64)> {
         .collect()
 }
 
-fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> Assign {
+fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> Request {
     let tag = store.allocate();
-    let (template, tier, cwd) = needof(store, cfg, seat, slot);
-    Assign {
+    let (template, tier, cwd) = required(store, cfg, seat, slot);
+    Request {
         formation: cfg.formation.to_owned(),
         seat: seat.to_owned(),
         worker: format!("{seat}-{tag}"),
@@ -104,7 +104,7 @@ fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> 
 fn drifted(slot: &Seat, want: Option<(String, Tier, PathBuf)>) -> Option<u64> {
     let binding = slot
         .current
-        .and_then(|id| slot.history.iter().find(|b| idlebind(b, id)))?;
+        .and_then(|id| slot.history.iter().find(|b| reusable(b, id)))?;
     if binding.activity != Activity::Idle {
         return None;
     }
@@ -119,11 +119,11 @@ fn drifted(slot: &Seat, want: Option<(String, Tier, PathBuf)>) -> Option<u64> {
     Some(binding.id)
 }
 
-fn idlebind(binding: &Binding, id: u64) -> bool {
+fn reusable(binding: &Binding, id: u64) -> bool {
     if binding.id != id || binding.lifecycle != Lifecycle::Active {
         return false;
     }
-    binding.inflight.is_empty()
+    binding.outstanding.is_empty()
 }
 
 fn freeze(
@@ -167,10 +167,10 @@ impl Store {
     }
 
     fn align(&mut self, cfg: &Profile<'_>, seat: &str) -> Outcome<()> {
-        let Some(mut slot) = self.checkopen(cfg.formation)?.seats.get(seat).cloned() else {
+        let Some(mut slot) = self.opened(cfg.formation)?.seats.get(seat).cloned() else {
             return Ok(());
         };
-        let want = verifier(&slot).then(|| needof(self, cfg, seat, &slot));
+        let want = verifier(&slot).then(|| required(self, cfg, seat, &slot));
         if let Some(binding) = drifted(&slot, want) {
             self.release(cfg.formation, seat, binding)?;
             slot.current = None;
@@ -189,7 +189,7 @@ impl Store {
             .find(|b| Some(b.id) == slot.current && b.lifecycle == Lifecycle::Active)
     }
 
-    fn unstarted(&mut self, req: Assign, role: String) -> Outcome<u64> {
+    fn unstarted(&mut self, req: Request, role: String) -> Outcome<u64> {
         let id = self.allocate();
         let tier = req.tier.unwrap_or_default();
         let tpl = self.ledger.templates.get(&req.template);
@@ -215,7 +215,7 @@ impl Store {
             session: None,
             lifecycle: Lifecycle::Stale,
             activity: Activity::Unknown,
-            inflight: BTreeSet::new(),
+            outstanding: BTreeSet::new(),
             snapshot,
         });
         Ok(id)

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn callererrorguard() {
+fn attribution() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.create(
@@ -17,7 +17,7 @@ fn callererrorguard() {
             error: None,
             instance: None,
             held: None,
-            helddigest: None,
+            withheld: None,
         };
         let c2 = Caller {
             vendor: Vendor::Agy,
@@ -27,25 +27,25 @@ fn callererrorguard() {
             error: None,
             instance: None,
             held: None,
-            helddigest: None,
+            withheld: None,
         };
         s.attach("f1", Some(c1.clone()), true)?;
-        s.callererr("f1", &c1, "boom-1")?;
+        s.unreachable("f1", &c1, "boom-1")?;
         assert_eq!(
             s.inspect("f1")?.caller.expect("c").error.as_deref(),
             Some("boom-1")
         );
         s.attach("f1", Some(c2.clone()), true)?;
-        s.callererr("f1", &c1, "stale-boom")?;
+        s.unreachable("f1", &c1, "stale-boom")?;
         assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
-        s.callererr("f1", &c2, "boom-2")?;
+        s.unreachable("f1", &c2, "boom-2")?;
         assert_eq!(
             s.inspect("f1")?.caller.expect("c").error.as_deref(),
             Some("boom-2")
         );
         s.advance("f1", &c2, 1)?;
         assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
-        s.callererr("f1", &c2, "boom-3")?;
+        s.unreachable("f1", &c2, "boom-3")?;
         s.stamped("f1", &c2, "dig-1")?;
         assert_eq!(s.inspect("f1")?.caller.expect("c").error, None);
 
@@ -57,14 +57,14 @@ fn callererrorguard() {
             error: None,
             instance: None,
             held: None,
-            helddigest: None,
+            withheld: None,
         };
         s.attach("f1", Some(codex.clone()), true)?;
-        s.holdpost("f1", &codex, 4, "state: unknown: dropped")?;
+        s.quarantine("f1", &codex, 4, "state: unknown: dropped")?;
         let held = s.inspect("f1")?.caller.expect("held");
         assert_eq!(held.held.map(|held| held.event), Some(4));
         assert_eq!(held.cursor, 0);
-        s.holddigest("f1", &codex, "settled", "awaiting receipt")?;
+        s.suspend("f1", &codex, "settled", "awaiting receipt")?;
         s.stamped("f1", &codex, "settled")?;
         let after = s.inspect("f1")?.caller.unwrap();
         assert_eq!(after.held.map(|held| held.event), Some(4));
@@ -73,19 +73,19 @@ fn callererrorguard() {
         let cleared = s.inspect("f1")?.caller.expect("cleared");
         assert_eq!(cleared.cursor, 4);
         assert!(cleared.held.is_none() && cleared.error.is_none());
-        s.holddigest("f1", &codex, "dig-9", "state: unreachable: down")?;
+        s.suspend("f1", &codex, "dig-9", "state: unreachable: down")?;
         assert_eq!(
             s.inspect("f1")?
                 .caller
                 .expect("digest")
-                .helddigest
+                .withheld
                 .as_ref()
                 .map(|held| held.event.as_str()),
             Some("dig-9")
         );
         s.stamped("f1", &codex, "dig-9")?;
         let stamped = s.inspect("f1")?.caller.expect("stamped");
-        assert!(stamped.helddigest.is_none() && stamped.error.is_none());
+        assert!(stamped.withheld.is_none() && stamped.error.is_none());
         Ok(())
     })
     .expect("callererr");

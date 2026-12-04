@@ -1,5 +1,5 @@
 use hanlin::adaptor::{Boot, Event, Session};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::Class;
 use hanlin::model::{Candidate, Delivery, Policy, Tier, Vendor};
 use hanlin::store::Store;
@@ -18,7 +18,7 @@ fn lockenv() -> MutexGuard<'static, ()> {
     GUARD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn nextevent(sess: &mut Session) -> Event {
+fn event(sess: &mut Session) -> Event {
     let start = Instant::now();
     loop {
         if let Some(ev) = sess.poll() {
@@ -42,7 +42,7 @@ fn boot(vendor: Vendor, model: &str, effort: Option<&str>, policy: Policy) -> Bo
 }
 
 #[test]
-fn connectandqueue() {
+fn handoff() {
     let _guard = lockenv();
     let dir = tempdir().expect("tempdir");
     let grok = dir.path().join("grok.py");
@@ -82,11 +82,11 @@ for raw in sys.stdin:
     assert!(sess.busy());
     assert_eq!(sess.send("second").expect("s2"), Delivery::Queued);
     assert_eq!(
-        nextevent(&mut sess),
+        event(&mut sess),
         Event::Accepted("prompt handoff".to_owned())
     );
     assert!(sess.busy());
-    assert_eq!(nextevent(&mut sess), Event::Completed);
+    assert_eq!(event(&mut sess), Event::Completed);
     assert!(!sess.busy());
     sess.shutdown();
 
@@ -202,7 +202,7 @@ for raw in sys.stdin:
     let mut sg = Session::connect(boot(Vendor::Grok, "grok-5", None, Policy::Inherit)).expect("gt");
     assert_eq!(sg.identity(), ("g-auth", Some("grok-5")));
     sg.send("run").expect("send");
-    assert!(matches!(nextevent(&mut sg), Event::Auth(_)));
+    assert!(matches!(event(&mut sg), Event::Auth(_)));
     assert!(!sg.busy());
     sg.shutdown();
 
@@ -229,8 +229,8 @@ fn cand(vendor: Vendor, model: &str, healthy: bool) -> Candidate {
     Candidate { vendor, model: model.to_owned(), effort: None, healthy }
 }
 #[rustfmt::skip]
-fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
-    Assign {
+fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Request {
+    Request {
         formation: form.to_owned(), seat: seat.to_owned(), worker: worker.to_owned(), role: None,
         template: tpl.to_owned(), tier: None, pin: None, entry: "resident".to_owned(),
         confirmed: None, session: None, cwd: None, distinct: false,
@@ -261,7 +261,7 @@ fn trio(s: &mut Store, form: &str, tpl: &str) -> (Vendor, Vendor, Vendor) {
 }
 #[test]
 #[rustfmt::skip]
-fn reservepick() {
+fn reservation() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         let dual = vec![cand(Vendor::Agy, "m1", true), cand(Vendor::Codex, "m2", true)];

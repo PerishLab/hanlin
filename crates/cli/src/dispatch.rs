@@ -6,9 +6,9 @@ use crate::parse::{
     candidates, home, kind, level, origin, pair, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
-use hanlin::adaptor::caller::rootguard;
+use hanlin::adaptor::caller::standalone;
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::Outcome;
 use hanlin::model::Observation;
 use hanlin::store::Store;
@@ -16,7 +16,7 @@ use hanlin::template::Spec;
 use serde::Serialize;
 use std::path::PathBuf;
 
-struct Context {
+struct Dispatcher {
     dir: PathBuf,
     pretty: bool,
 }
@@ -26,14 +26,14 @@ pub fn execute(cli: Cli) -> Outcome<String> {
     let Some(cmd) = cli.command else {
         return render(&hanlin::name(), pretty);
     };
-    Context {
+    Dispatcher {
         dir: home(cli.home)?,
         pretty,
     }
     .run(cmd)
 }
 
-impl Context {
+impl Dispatcher {
     fn run(&self, cmd: Command) -> Outcome<String> {
         match cmd {
             Command::Template { action } => self.preset(action),
@@ -165,7 +165,7 @@ impl Context {
                 let caller = target(spec.as_deref())?;
                 self.mutate(|s| {
                     s.create(&id, &goal, specs?)?;
-                    repairs.map_or(Ok(()), |limit| s.setrepairs(&id, limit))?;
+                    repairs.map_or(Ok(()), |limit| s.limit(&id, limit))?;
                     s.attach(&id, caller, true)
                 })
             }
@@ -193,8 +193,8 @@ impl Context {
                 session,
                 distinct,
             } => {
-                rootguard()?;
-                let req = Assign {
+                standalone()?;
+                let req = Request {
                     formation,
                     seat,
                     worker,
@@ -209,7 +209,7 @@ impl Context {
                     distinct,
                 };
                 let vendor = vendor.map(runtime);
-                self.mutate(|s| s.bindwith(req, vendor))
+                self.mutate(|s| s.enlist(req, vendor))
             }
             Roster::Release {
                 formation,
@@ -237,7 +237,7 @@ impl Context {
                 artifact,
                 against,
             } => self.mutate(|s| {
-                s.assignwith(
+                s.schedule(
                     Task {
                         formation,
                         seat,

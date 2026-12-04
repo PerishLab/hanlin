@@ -2,7 +2,7 @@
 mod execution;
 
 use hanlin::board::{Draft, Review, Submit, Task};
-use hanlin::engine::Assign;
+use hanlin::engine::Request;
 use hanlin::error::Class;
 use hanlin::model::{Candidate, Duty, Policy, State, Tier, Vendor};
 use hanlin::store::Store;
@@ -30,8 +30,8 @@ fn spec(name: &str, summary: &str, supply: Vec<Candidate>, policy: Policy) -> Sp
     }
 }
 
-fn assign(form: &str, seat: &str, worker: &str, tpl: &str) -> Assign {
-    Assign {
+fn assign(form: &str, seat: &str, worker: &str, tpl: &str) -> Request {
+    Request {
         formation: form.to_owned(),
         seat: seat.to_owned(),
         worker: worker.to_owned(),
@@ -82,7 +82,7 @@ fn form2(store: &mut Store, id: &str, goal: &str) {
 }
 
 #[test]
-fn legacydefaults() {
+fn defaults() {
     let dir = tempdir().expect("tempdir");
     let raw = r#"{"version":1,"revision":3,"counter":5,"templates":{"legacy":{"name":"legacy","summary":"old","supply":[{"vendor":"agy","model":"m1","healthy":true}],"cursor":0}},"formations":{"f1":{"id":"f1","goal":"g","status":"open","sequence":0,"caller":{"vendor":"agy","target":"c1","cursor":0,"digest":null},"seats":{"author":{"name":"author","role":"author","current":1,"history":[{"id":1,"worker":"w1","role":"author","session":null,"lifecycle":"active","activity":"idle","snapshot":{"template":"legacy","vendor":"agy","model":"m1","entry":"agy-acp","confirmed":null}}]}}}},"posts":[],"cursors":{},"obligations":{},"observations":[]}"#;
     fs::write(dir.path().join("ledger.json"), raw).expect("write");
@@ -100,7 +100,7 @@ fn legacydefaults() {
 }
 
 #[test]
-fn closableanddecide() {
+fn settlement() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         s.define(spec(
@@ -212,7 +212,7 @@ fn distinctsupply() {
 }
 
 #[test]
-fn strictregressions() {
+fn strict() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
         pools(s, Policy::Autonomous);
@@ -225,11 +225,11 @@ fn strictregressions() {
                 ("verifier".to_owned(), "verifier".to_owned()),
             ],
         )?;
-        let mut badpin = assign("f1", "verifier", "w0", "mono");
-        badpin.pin = Some((Vendor::Codex, "m2".to_owned(), None));
-        badpin.distinct = true;
+        let mut invalid = assign("f1", "verifier", "w0", "mono");
+        invalid.pin = Some((Vendor::Codex, "m2".to_owned(), None));
+        invalid.distinct = true;
         assert_eq!(
-            s.bind(badpin).expect_err("out of tpl pin").class,
+            s.bind(invalid).expect_err("out of tpl pin").class,
             Class::Policy
         );
 

@@ -219,7 +219,7 @@ fn codexfallback() {
 }
 
 #[test]
-fn steerorder() {
+fn ordering() {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
     env.run("commission|--tier|standard|--formation|f-ack|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5");
@@ -253,7 +253,7 @@ fn steerorder() {
     );
 }
 
-fn checklimit(form: &str, earlysub: bool) {
+fn exhaust(form: &str, earlysub: bool) {
     let env = Env::new();
     env.run("template|set|--name|solo|--supply|codex:gpt-6.2-sol");
     env.run(&format!("commission|--tier|standard|--formation|{form}|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5"));
@@ -286,7 +286,7 @@ fn checklimit(form: &str, earlysub: bool) {
 }
 
 #[test]
-fn steerlimit() {
-    checklimit("f-lim", false);
-    checklimit("f-lim-sub", true);
+fn saturation() {
+    exhaust("f-lim", false);
+    exhaust("f-lim-sub", true);
 }

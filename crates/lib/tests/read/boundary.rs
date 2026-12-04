@@ -1,4 +1,4 @@
-use crate::mount::{Fixture, assertfit, orig};
+use crate::mount::{Fixture, bounded, orig};
 use hanlin::board::Draft;
 use hanlin::error::Class;
 use hanlin::model::Origin;
@@ -12,13 +12,13 @@ fn deny(fix: &Fixture, req: Request, class: Class) {
     assert_eq!(err.class, class, "{err}");
 }
 
-fn collectlines(fix: &Fixture, origin: &Origin, page: &str) -> (usize, Vec<String>) {
+fn collect(fix: &Fixture, origin: &Origin, page: &str) -> (usize, Vec<String>) {
     let mut cursor = None;
     let mut lines = Vec::new();
     let mut pages = 0usize;
     loop {
         let resp = fix.query(origin.clone(), page, cursor);
-        assertfit(&resp);
+        bounded(&resp);
         pages += 1;
         lines.extend(
             resp.rows
@@ -72,10 +72,10 @@ fn paginationandlongbody() {
     .expect("setup");
 
     let p1 = fix.query(src.clone(), "root", None);
-    assertfit(&p1);
+    bounded(&p1);
     assert_eq!(p1.rows.len(), MAXROWS);
     let p2 = fix.query(src.clone(), "root", p1.next.clone());
-    assertfit(&p2);
+    bounded(&p2);
     assert_eq!(p2.rows.len(), 3);
     assert!(p2.next.is_none());
 
@@ -87,18 +87,18 @@ fn paginationandlongbody() {
             .find(|r| r.id == postid)
             .and_then(|r| r.page.clone())
             .expect(postid);
-        let (pages, chunks) = collectlines(&fix, &src, &ppage);
+        let (pages, chunks) = collect(&fix, &src, &ppage);
         assert!(pages >= 2);
         assert_eq!(chunks.concat(), expected);
     }
 
-    let multipage = f00
+    let continued = f00
         .rows
         .iter()
         .find(|r| r.id == "post:2")
         .and_then(|r| r.page.clone())
         .expect("post 2");
-    let (_, lines) = collectlines(&fix, &src, &multipage);
+    let (_, lines) = collect(&fix, &src, &continued);
     assert_eq!(lines.len(), 75);
     assert_eq!(lines[0], "line-1");
     assert_eq!(lines[74], "line-75");
@@ -205,8 +205,8 @@ fn isolationanderrors() {
 #[test]
 fn sanitizationandlegacy() {
     let dir = tempdir().expect("tempdir");
-    let legacyraw = r#"{"version":1,"revision":3,"counter":5,"templates":{},"formations":{"old":{"id":"old","goal":"legacy untagged","status":"open","sequence":1,"seats":{}}},"posts":[{"id":5,"formation":"old","sequence":1,"author":"author","binding":null,"key":"k1","body":"secret legacy","mentions":[]}],"cursors":{},"obligations":{},"observations":[]}"#;
-    fs::write(dir.path().join("ledger.json"), legacyraw).expect("write");
+    let legacy = r#"{"version":1,"revision":3,"counter":5,"templates":{},"formations":{"old":{"id":"old","goal":"legacy untagged","status":"open","sequence":1,"seats":{}}},"posts":[{"id":5,"formation":"old","sequence":1,"author":"author","binding":null,"key":"k1","body":"secret legacy","mentions":[]}],"cursors":{},"obligations":{},"observations":[]}"#;
+    fs::write(dir.path().join("ledger.json"), legacy).expect("write");
     let src = orig("codex", "lab", "S");
     let empty = Store::query(dir.path(), |s| {
         s.mount(&Request {
@@ -260,7 +260,7 @@ fn sanitizationandlegacy() {
         })
     })
     .expect("detail");
-    let postpage = detail
+    let permalink = detail
         .rows
         .iter()
         .find(|r| r.id == "post:1")
@@ -270,7 +270,7 @@ fn sanitizationandlegacy() {
         s.mount(&Request {
             version: VERSION,
             origin: src,
-            page: postpage,
+            page: permalink,
             cursor: None,
         })
     })
