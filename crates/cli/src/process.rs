@@ -3,12 +3,15 @@ use hanlin::model::Tier;
 use hanlin::store::Store;
 use std::env;
 use std::fs::{self, OpenOptions};
+use std::io;
+#[cfg(windows)]
+use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 pub struct Boot {
     pub formation: String,
@@ -156,23 +159,30 @@ pub fn spawn(home: &Path, boot: &Boot, exe: &Path, log: Stdio) -> Outcome<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
-    detach(&mut cmd);
-    cmd.spawn()
-        .map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))?;
+    launch(&mut cmd).map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))?;
     Ok(())
 }
 
 #[cfg(unix)]
-fn detach(cmd: &mut Command) {
+fn launch(cmd: &mut Command) -> io::Result<Child> {
     cmd.process_group(0);
+    cmd.spawn()
 }
 
 #[cfg(windows)]
-fn detach(cmd: &mut Command) {
+fn launch(cmd: &mut Command) -> io::Result<Child> {
     const GROUP: u32 = 0x0000_0200;
     const HIDDEN: u32 = 0x0800_0000;
+    const BREAKAWAY: u32 = 0x0100_0000;
     isolate();
-    cmd.creation_flags(GROUP | HIDDEN);
+    cmd.creation_flags(GROUP | HIDDEN | BREAKAWAY);
+    match cmd.spawn() {
+        Err(err) if err.kind() == ErrorKind::PermissionDenied => {
+            cmd.creation_flags(GROUP | HIDDEN);
+            cmd.spawn()
+        }
+        other => other,
+    }
 }
 
 #[cfg(windows)]
@@ -193,4 +203,6 @@ fn isolate() {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn detach(_: &mut Command) {}
+fn launch(cmd: &mut Command) -> io::Result<Child> {
+    cmd.spawn()
+}

@@ -26,7 +26,7 @@ while True:
         rid, meth = m.get("id"), m.get("method")
         if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
         elif meth in ("session/new", "session/load"):
-            open("agy.primer", "w").write(m["params"]["_meta"]["antigravity"]["systemPrompt"]["append"])
+            open("agy.primer", "w", newline="").write(m["params"]["_meta"]["antigravity"]["systemPrompt"]["append"])
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "agy-sess-1"}})
         elif meth == "session/set_model": send({"jsonrpc": "2.0", "id": rid, "result": {}})
         elif meth == "session/prompt":

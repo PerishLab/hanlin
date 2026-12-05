@@ -23,7 +23,7 @@ ns = "hanlin"
 [release]
 authority = "https://releases.hanlin.perish.uk"
 binaries = ["hanlin"]
-targets = ["x86_64-unknown-linux-gnu"]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 skill = true
 
 [[ectropy.grant]]

@@ -1,6 +1,8 @@
+#[cfg(unix)]
 mod queue;
 mod read;
 mod skill;
+#[cfg(unix)]
 mod tokens;
 mod usage;
 use serde_json::Value;
@@ -234,4 +236,17 @@ fn survival() {
         fs::read_to_string(&lpgid).expect("l").trim(),
         fs::read_to_string(&wpgid).expect("w").trim()
     );
+}
+
+#[test]
+fn manualserve() {
+    let h = Host::new(true);
+    h.run("template|set|--name|manual|--supply|agy:gemini-4-argon-medium");
+    let v = h.run(&format!(
+        "commission|--tier|standard|--formation|f-manual|--goal|g|--cwd|{}|--template|manual|--summary|s|--no-serve",
+        s(&h.work)
+    ));
+    assert_eq!(v["formation"], "f-manual");
+    assert_eq!(v["waiting"].as_array().expect("w").len(), 1);
+    assert!(!h.home.join("logs").join("serve-f-manual.log").exists());
 }
