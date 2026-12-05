@@ -1,317 +1,74 @@
 # Hanlin
 
-Read the canonical [PerishLab delivery governance](https://github.com/PerishLab/.github/blob/main/GOVERNANCE.md)
-at work start and again before delivery or Issue closure. That document owns
-organization-wide Issue, pull-request, acceptance, version and release policy;
-this file keeps repository-specific charter and constraints without copying it.
+本仓库遵循[PerishLab 交付治理](https://github.com/PerishLab/.github/blob/main/GOVERNANCE.md)；该文件规定组织级 Issue、拉取请求、验收、版本与发布政策，本文件仅规定 Hanlin 的责任和技术边界。开始工作及交付或关闭 Issue 前须重读治理文件。
 
-## Explored question
+## Question
 
-How a coordinating agent—entrusted by an operator holding multiple heterogeneous
-model subscriptions—delegates bounded whole-problem tasks through reusable
-capability templates to resident single-session coding harnesses (`agy`,
-`codex`, `claude`, `grok`), coordinates accountable seats, incremental message
-delivery, on-demand wakeup and independent verification, and halts visibly on
-uncertain delivery without pushing routine dispatch decisions back onto the
-human or relying on opaque vendor multi-agent orchestration. Previously, either
-the human relayed context manually across isolated sessions or each vendor CLI
-trapped collaboration inside a non-interoperable black box.
+如何让受托协调者通过可复用能力模板，把有界完整任务交给异构模型订阅下的常驻单 session 编码 harness，并协调责任席位、增量消息、按需唤醒、独立验证及不确定送达的可见停机？此前由用户在隔离 session 间手动搬运上下文，或被锁在各厂商不互通的黑箱协作中。
 
 ## Responsibility
 
-Hanlin is a local, self-contained, harness-agnostic coordination control plane
-for multi-agent engineering work. It owns formation membership and seats, worker
-registration and monotonic seat bindings, template supply selection, ordered
-shared posts with per-reader cursors, explicit obligations and automatic review
-handoffs, resident harness session dispatch, and durable recording of adaptor
-delivery and execution observations.
+Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。它负责 Formation、Seat、Worker 与 Binding 生命周期，Template 供给选择，共享 Post 与读者 Cursor，Obligation 分派与验证交接，以及 adaptor 送达和执行观察的持久记录。内部对象采用直接工程术语。
 
-The historical metaphor stops at the product name `hanlin`. Internal objects
-use direct engineering vocabulary so any taking-over agent can operate the
-model on a first read.
+### Current baseline
 
-## Current baseline
+受治理的 Rust workspace 位于 `crates/lib` 与 `crates/cli`，依赖方向为 `cli -> lib`。`Store` 基于 `radicula-lock` 提供原子本地账本；CLI 提供 `serve`、`commission`、`post`、`read`、`mount read`、`wait`、`usage`、`obligation` 与 `skill` 等接口。Wharf 负责 `plumb.toml` 声明的 Linux x86_64 GNU 和 Windows x86_64 MSVC 发布包；Product Skill 由 Wharf Depot 按发布代交付。
 
-Hanlin ships the governed Rust workspace (`crates/lib` and `crates/cli`, with
-dependency direction `cli -> lib`) providing:
+常驻 Worker Adaptor 支持 `agy`（ACP stdio）、`codex`（app-server）与 `grok`（ACP JSON-RPC），并与上游 Caller Adaptor 配合。各 adaptor 禁用厂商 swarm，单独执行叶 session。`agy` 使用 `ANTIGRAVITY_CONVERSATION_ID` 和 `agentapi send-message`；Codex 绑定可回连的 app-server thread，通过 `turn/start` 或精确 `turn/steer` 唤醒。只有明确确认旧 turn 已结束且 thread 空闲时才重启 turn。无入站 socket、非 loopback 或 `wss` endpoint、仅 `notLoaded` 的 thread 均报告 callback 不可用，不盲目重送。提及 `@coordinator` 与异常 halt 立即唤醒；仅全部 author 和 verification obligations 结清后，才幂等发送一次 `quiescent` settlement。
 
-- Locked atomic local coordination ledger (`Store` over `radicula-lock`) with
-  orthogonal domain `Template` x fixed `Tier` (`light` / `standard` / `heavy` / `leader`)
-  supply pools with optional `@<effort>` reasoning overrides, monotonic
-  `Seat`/`Binding` lifecycle guards, idempotent `Post` sequence advancement,
-  independent per-reader `Cursor` acknowledgement, `Obligation` anti-self-review
-  enforcement and three-axis `View` inspection.
-- Resident single-session downstream `Worker Adaptor` harnesses for `agy`
-  (`agy acp --stdio`, handling in-turn `busy_append` prompt ownership transfer
-  and post-reload `session/set_model`), `codex` (`codex app-server --stdio`
-  with `agents.enabled=false`, `-c model_reasoning_effort=...`, `turn/start`
-  and `turn/steer`) and `grok` (`grok agent --no-leader [--always-approve] stdio`
-  over ACP JSON-RPC with `session/new`, `session/load`, `session/set_model`,
-  `session/set_config_option` `reasoning_effort` and `session/prompt` handoff),
-  paired symmetrically with an upstream `Caller Adaptor`. `agy` auto-binds
-  `ANTIGRAVITY_CONVERSATION_ID` and wakes through `agentapi send-message`.
-  `codex` auto-binds a live app-server thread on the default control socket
-  or an explicit loopback `ws://` / `unix://` endpoint and wakes through
-  `turn/start` or exact-turn `turn/steer`. If steering explicitly rejects the
-  input because the expected turn is no longer active, Hanlin starts one turn
-  after confirming the thread is idle. Both forward `@coordinator` mentions
-  and abnormal halt wakeups immediately, while `quiescent` settlement fires once
-  idempotently only after all author and verification obligations across the
-  formation settle.
-  A Codex entry with no inbound socket (`stdio` app-server, `codex exec`,
-  `--no-daemon`), a non-loopback or `wss` endpoint, or a thread that is only
-  `notLoaded` on disk reports that callback is unavailable and does not
-  blindly resend.
-- Formation daemon (`hanlin serve`), one-command delegation
-  (`hanlin commission`, with `--no-serve` to record the formation and
-  obligation without auto-spawning background `serve` when hosted by an
-  external daemon supervisor), reply-required seat wakeup/steer
-  (`hanlin post ... --mention <seat> --reply`), read-only historical post
-  lookup (`hanlin read --formation <ID> --sequence <REF>`), read-only
-  origin-scoped mount provider (`hanlin [--home DIR] mount read` over
-  stdin/stdout JSON v1 with opaque origin-bound pages/cursors, terminal-safe
-  text and 32-row / 64 KiB response bounds), automatic
-  `Author -> Verifier -> Repair` promotion (pairing default `author` with
-  `verifier` and each named `<seat>` with `verifier-<seat>` in that seat's
-  `cwd` and `template`, with an optional verifier tier and manual `verifier`
-  fallback, promoting each submitted author obligation immediately without
-  waiting on sibling seats,
-  bounding automatic `Repair` loops per formation via `--repairs`, default `1`,
-  with `@coordinator` escalation posts and scope-anchored `Verify` prompts),
-  native upstream caller wakeups, and zero-token blocking
-  `hanlin wait [--settled]` as fallback for non-callback scripts or raw TUIs
-  that wakes immediately on full settlement or any
-  `unknown`/`failed`/`limited`/`auth` observation.
-  Read-only `hanlin usage [--formation <ID>] [--json]` aggregates completed
-  turn counts, protocol-reported native token totals, per-duty obligation
-  counts and elapsed milliseconds from the ledger without writing
-  `ledger.json`, revision, cursors or seat state. Token fields stay `null`
-  (text: `unreported`) when a group has no protocol-reported usage.
+`commission --no-serve` 供外部 daemon supervisor 使用；`post --mention <seat> --reply` 建立需回复的责任并唤醒或 steer 目标席位。`read` 可只读回看历史 Post；`mount read` 以 stdin/stdout JSON v1 提供绑定 Origin 的不透明分页与 cursor，文本终端安全，响应上限 32 行及 64 KiB。`wait --settled` 可阻塞等待结清或 `unknown`、`failed`、`limited`、`auth` 观察。`usage` 只读汇总 turn、原生 token、duty 与耗时；未报告的 token 保持 `null`（文本为 `unreported`）。
 
-Wharf packages the Linux x86_64 GNU and Windows x86_64 MSVC executables for
-the release authority in `plumb.toml`. The `hanlin` CLI provides `hanlin skill`
-to manage hosted agent seats; `hanlin skill --help` owns those commands. Product
-Skill is delivered through Wharf Depot as the sole authority for each release
-generation.
+### Core objects
 
-## Core objects
-
-- **Formation**: One bounded multi-seat collaboration unit declaring its goal,
-  required seats, delegation topology, completion authority, automatic `repairs`
-  limit (`--repairs`, default `1`), optional
-  `distinct` cross-vendor verification enforcement, and optional upstream
-  `Caller` callback target (`vendor`, `target`, mention `cursor`, idempotent
-  settlement `digest`, latest callback `error`, and for Codex the bound
-  `instance` plus `held` / `helddigest` watermarks that keep an unreachable
-  or unknown delivery from being resent). An optional `Origin`
-  identifies the session that commissioned the formation by runtime, instance
-  namespace and native session ID, independently of its callback target.
-- **Seat**: A named responsibility slot within a `Formation` (default
-  `author` paired with `verifier`, or named parallel `<seat>` paired with
-  reserved `verifier-<seat>`; `verifier` and `verifier-*` are reserved verifier
-  seat names) that may exist vacant before a worker binds, hold one active
-  binding, or await reassignment while preserving pending obligations. Under
-  `--verify`, `verifier-<seat>` inherits the reviewed target's `cwd` and
-  `template`. It uses the author's tier unless the commission supplies
-  `--verifier-tier`. It automatically rebinds when its required profile changes
-  while the seat is idle. A manually bound single `verifier` serves as a fallback.
-- **Binding**: One monotonic lease associating a registered worker instance and
-  ephemeral role with a `Seat`. Voluntary release, observed disconnect and
-  authority revocation are distinct events; superseded bindings cannot speak
-  for, close or release the seat.
-- **Template**: A mutable domain capability preset organized orthogonally by
-  fixed `Tier` (`light`, `standard`, `heavy`, `leader`), each naming a verified
-  supply pool of `(vendor, model, effort?)` candidates alongside an explicit
-  permission `Policy` (`autonomous` default or `inherit`) calibrated for bounded
-  whole-problem work. Both `commission` and `seat bind` require an explicit
-  `--tier` alongside the template domain. Hanlin selects a healthy candidate (`--verify` binds an independent seat—`verifier`
-  for `author`, or `verifier-<seat>` for a named `<seat>` inheriting target
-  `cwd` and `template`—and prefers a distinct vendor when available,
-  while `--distinct` enforces strict cross-vendor supply scoped to the
-  author vendor(s) reviewed by that verifier seat) and snapshots the requested
-  tier, model, effort,
-  entrypoint and honestly observed backend-confirmed identity (`null` when the
-  backend omits it). Set standing guidance with `template set --charter`.
-  An explicit `--tier` sets or clears that tier’s guidance. A binding snapshots
-  the template and tier guidance together for the worker session primer.
-  Charter updates can omit `--supply` for a configured tier.
-  Commission accepts mutually exclusive `--vendor <agy|codex|claude|grok>`
-  and `--pin <vendor:model[@effort]>` to save a seat preference in its tier.
-  For a delivery reminder, pass `--window short` (15 minutes) or
-  `--window medium` (45 minutes) on `commission` or `obligation assign`.
-  Each obligation starts its clock at its first `started` observation.
-  A verification or repair inherits the reviewed obligation's window and starts
-  a fresh clock. A separate commission without a window disables reminders for
-  that delegation. Author submission and verifier judgment end their respective
-  windows. When a window expires, `serve` records one board post mentioning
-  `@coordinator` with the seat, obligation, expected duration and elapsed time.
-  The existing caller callback delivers it while work continues.
-  Paired verifiers choose supply from the author's tier by default. Pass
-  `--verifier-tier` with `commission --verify` to select a different tier.
-  `seat bind` accepts the same supply preference flags to select a vendor or
-  exact candidate for the binding.
-- **Post**: An idempotent, ordered board entry separating board sequence
-  advancement from addressee mention, reader cursor acknowledgement and
-  required response.
-- **Obligation**: An explicit pending responsibility (implementation, repair,
-  independent verification or decision) owed by a target `Seat` against a
-  specific post or artifact, driving on-demand wakeup without waking passive
-  subscribers.
-- **Observation**: A source-attributed delivery or execution fact reported by a
-  harness adaptor (`queued`, `accepted`, `started`, `completed`, `unknown`,
-  `failed`, `limited` or `auth`), kept separate from Hanlin's own recorded
-  obligations and review verdicts. Completed turns may carry optional native
-  `usage` (`input` / `cached` / `output` / `reasoning` / `total`) and
-  `elapsed_ms` when the adaptor reported them; omitted fields stay `null`
-  so older `ledger.json` files remain readable.
-
-## Tier selection
-
-Choose the author and verifier tiers independently by uncertainty and
-deterministic gate coverage. Start with `light` for low-uncertainty work such
-as read-only surveys, rebases, mechanical fixes, or small changes covered by
-strong tests and build checks. Use `standard` for routine engineering changes,
-`heavy` for difficult implementation or review with a known direction, and
-`leader` for work that needs the strongest models because complexity is
-still unclear, the root cause is unknown, or the problem spans the architecture.
-
-Before using `leader` for either seat, ask the user unless they already authorized
-it for this delegation. Explain which uncertainty remains, what lower-cost
-investigation or decomposition you tried, and how many seats need `leader`.
-The coordinator applies this convention through delegation guidance.
-
-```sh
-hanlin commission --formation wave-1 --goal "Ship API and UI" --seat api \
-  --cwd PATH_A --template craft --tier heavy --verify --verifier-tier light \
-  --summary "Implement the API contract"
-hanlin commission --formation wave-1 --goal "Ship API and UI" --seat ui \
-  --cwd PATH_B --template craft --tier standard --verify --verifier-tier light \
-  --summary "Update the UI integration"
-```
+- **Formation**：有界协作单元，定义目标、席位、委派拓扑、完成权威、自动修复上限 `--repairs`（默认 `1`）、可选严格跨厂商验证 `--distinct`，以及可选上游 Caller 回调和不可变 Origin。Origin 由 runtime、instance namespace、native session ID 组成；回调包含 vendor、target、mention cursor、settlement digest、error，并可含 Codex instance 与防重送 watermarks。
+- **Seat / Binding**：Seat 是责任槽，可空置、持有一个有效 Binding 或等待重新分配且保留未结责任。Binding 是绑定 worker instance 与临时角色的单调 lease；主动释放、断连观察和权威撤销是不同事件。旧 Binding 不得代表席位发言、结清或释放。
+- **Template / Tier**：Template 是按领域组织的能力与权限配置；各固定 Tier（`light`、`standard`、`heavy`、`leader`）指定经验证的 `(vendor, model, effort?)` 候选池和 `Policy`（默认 `autonomous`，或 `inherit`）。绑定快照记录 template、tier、guidance、模型、effort、entrypoint 及后端确证的身份；后端未提供身份时为 `null`。`commission` 与 `seat bind` 均须显式传 `--tier`。
+- **Post / Cursor**：Post 是有序共享板消息；sequence、提及、读者确认和需回复责任互相独立。
+- **Obligation**：针对 Post 或 artifact、由目标 Seat 承担的实现、修复、独立验证或决策责任，驱动按需唤醒。
+- **Observation**：adaptor 报告的送达或执行事实（`queued`、`accepted`、`started`、`completed`、`unknown`、`failed`、`limited`、`auth`），与 Hanlin 记录的责任和审查判定分离。Turn 可附原生 `usage` 与 `elapsed_ms`；未报告字段保持 `null`，兼容旧账本。
 
 ## Invariants
 
-- **Agent-driven delegation without routine human ping-pong**: Once the human
-  establishes the goal, authorization and boundary tradeoffs, the coordinating
-  agent owns task scoping, template selection, progress follow-up and result
-  integration. Escalate to the human only on goal changes, authority expansion
-  or unresolved boundary tradeoffs.
-- **One delegation layer**. Worker processes inherit `HANLIN_DEPTH=1`.
-  Only the root coordinator can run `commission` or `seat bind`. Workers
-  request further delegation by posting findings to `@coordinator`.
-- **Three orthogonal state dimensions**: Query worker execution activity,
-  pending obligation ownership and artifact review status independently; never
-  collapse them into a single `working/waiting/done` label.
-- **Formation origin**. Commission records the optional origin with formation
-  creation and the initial obligation in the same ledger transaction. Multiple
-  formations can share one origin. The stored origin is immutable, and both
-  `formation list --origin` and `mount read` match all three components in a
-  read-only query. `mount read` binds every opaque page and cursor token to the
-  request origin, never leaks untagged legacy or foreign-origin formations, and
-  never mutates `ledger.json`, reader cursors or seat activity.
-- **Monotonic seat bindings and independent verification**: Every mutation or
-  completion claim checks the active `Binding` identity so delayed requests
-  from a replaced worker are refused rather than mutating live seat state.
-  Independent verification binds to the specific artifact and its authoring
-  worker and binding, refusing self-review across role switches. Default
-  `author` pairs with `verifier`, while a named `<seat>` under `--verify`
-  pairs with `verifier-<seat>` (inheriting target `cwd` and `template` and
-  using the author's tier or its explicitly selected verifier tier,
-  auto-rebinding when idle if the required profile changes, with manual single
-  `verifier` fallback). Each submitted author obligation promotes immediately
-  to `Verify` whenever its paired verifier seat has no same-seat pending
-  obligation blocking it, without waiting on parallel sibling author seats.
-  Strict `--distinct` dispatch compares per verifier seat—requiring a healthy
-  verifier vendor distinct from the author vendor(s) reviewed by that verifier
-  seat rather than the union across independent sibling seats. Formation
-  `quiescent` settlement fires a single idempotent callback only after all
-  author and verification obligations in the wave settle. Automatic `Repair`
-  handoff is bounded per formation (`--repairs`, default `1`, including `0` to
-  escalate on the first rejection): once a lineage reaches that count of prior
-  `Repair` obligations, a rejected `Verify` verdict publishes an `@coordinator`
-  escalation post instead of spawning another `Repair`, while manual
-  `obligation assign --duty repair` remains available. `Verify` prompts anchor
-  review non-destructively to the stated task, acceptance criteria, claimed
-  boundary and repository gates without blocking approval on out-of-scope
-  suggestions. A provisioning
-  failure records a stale binding and wakes the coordinator with a failed
-  observation.
-- **Board sequence, reader cursor, obligation and wakeup stay distinct**:
-  Publishing a `Post` advances the formation's latest board sequence (exposed
-  consistently as `#<sequence>` via `post.reference`) without advancing other
-  readers' read cursors or waking idle workers; a reader's cursor advances only
-  when that reader explicitly acknowledges read progress, `hanlin read
-  --formation <ID> --sequence <REF>` re-reads any historical post `#<sequence>`
-  purely read-only without mutating cursors, revision or seat activity,
-  `hanlin usage [--formation <ID>]` aggregates turn, duty and native token
-  totals without mutating `ledger.json`, revision, cursors or seat activity
-  (`--formation` on an unknown id is a missing-formation error), an
-  active `Obligation` triggers `idle_wake`, a fresh `@seat` mention to a busy
-  worker triggers `busy_append`, and `hanlin post --mention <seat> --reply`
-  atomically assigns a `Decide` `Obligation` (without triggering `verifier`
-  promotion) regardless of seat activity, waking an idle seat or steering a
-  running turn via `busy_append`. Submitting a `Decide` answer without an
-  explicit post links a reply already published by that binding or publishes
-  the answer and settles the obligation in one transaction.
-- **Recorded collaboration fact vs. observed execution (`unknown` freeze)**:
-  Recording a `Post` and `Obligation` settles collaboration intent, whereas
-  pipe write, input echo or backend `queued` status never proves model
-  consumption. Active bindings persist `inflight` obligations so a `serve`
-  restart while a turn was in flight, or any disconnect leaving an active turn
-  unconfirmed, marks the binding `stale`, records `unknown` on that observation,
-  halts blind retries and unblocks `wait --settled` visibly.
-- **Closed formations and cross-formation boundaries**: Closed formations
-  reject new mutations (`publish`, `assign`, `bind`, `submit`, `judge`), and
-  obligations reject cross-formation `against` references as policy faults.
-- **Single-session core harnesses only**: Workers run with vendor multi-agent
-  and native swarm features disabled; each adaptor enforces and verifies single
-  leaf-session execution under existing operator-custodied subscription logins.
-- **External authorities preserved**: `Concord` owns Git worktrees, Claims and
-  Issue execution; `Plumb` and `Ectropy` own repository and build guards;
-  `Runseal` owns external credentials. Hanlin passes opaque scope paths and
-  never creates shadow repository clones or a second Issue ledger.
+协调者在用户确立目标、授权及边界后，负责拆分、选模版、跟进和整合；仅目标改变、权限扩张或边界取舍未决时升级给用户。只允许一层委派：worker 继承 `HANLIN_DEPTH=1`，只有根协调者可运行 `commission` 或 `seat bind`；worker 通过 `@coordinator` 请求支持。执行活动、责任归属、artifact 审查是三个独立状态维度，不得合并成单一完成状态。
+
+### Tier selection
+
+按不确定性与确定性门禁覆盖分别选择 author 和 verifier tier：低不确定、可由强检查覆盖的调查或机械改动用 `light`；常规工程用 `standard`；方向明确但实现或审查困难用 `heavy`；根因未知、架构范围不清时才考虑 `leader`。使用任一 `leader` 前，须先征求用户授权（本次委派已授权则除外），说明剩余不确定性、已尝试的低成本调查或拆分，以及需要 `leader` 的席位数。`--verify` 默认沿用 author tier，也可用 `--verifier-tier` 单独指定；按需选取健康供给，并优先选择不同 vendor。
+
+Seat 名称 `verifier` 与 `verifier-*` 保留给验证席。默认 `author` 配对 `verifier`；命名席 `<seat>` 配对 `verifier-<seat>`，继承目标 `cwd` 与 `template`，profile 变更时仅在空闲状态自动重绑；可手动绑定单一 `verifier` 作后备。每个 author obligation 提交后，只要对应 verifier seat 无同席阻塞责任，立即晋升 `Verify`，不等待并行 sibling。`--distinct` 按 verifier seat 检查其所审 author vendor，要求健康的不同 vendor。
+
+每次变更或结清都核验当前 Binding；已替换 worker 的延迟请求不得更改席位。验证必须绑定具体 artifact、author worker 与 Binding，角色切换也不得自审。Provisioning 失败须记录 stale Binding、failed observation 并唤醒协调者。拒绝验证时自动 `Repair` 受 Formation 的 `--repairs` 限制（默认 `1`，`0` 表示首次拒绝即升级）；达到上限后发 `@coordinator` escalation，不自动再建 Repair，人工 `obligation assign --duty repair` 仍可用。Verify prompt 以任务、验收、声明边界和仓库门禁为审查范围，不因范围外建议阻止批准。
+
+发布 Post 只推进板 sequence（以 `#<sequence>` 表示），不推进其他读者 Cursor，也不唤醒空闲 worker。Cursor 仅由读者明确确认推进。历史 `read --formation <ID> --sequence <REF>`、`usage` 与 `mount read` 必须只读，不改变账本、revision、cursor 或 seat activity；未知 Formation 的 `usage --formation` 报缺失。`mount read` 只匹配 Origin 三项均相同的 Formation，禁止泄露无 Origin 的旧记录或其他 Origin，并将分页与 cursor token 绑定请求 Origin。
+
+活动 Obligation 唤醒空闲席位；对忙碌 worker 的新鲜 `@seat` 提及使用 `busy_append`。`post --mention <seat> --reply` 原子建立 `Decide` obligation，不触发 verifier 晋升；无论目标忙闲均分派，空闲时唤醒、运行中 steer。提交 Decide 时，若未显式给出 Post，则关联该 Binding 已发布的回复，或在同一事务中发布答案并结清责任。
+
+记录 Post 与 Obligation 只证明协作意图；pipe 写入、输入回显或 backend `queued` 均不证明模型已消费。活动 turn 的 obligation 持久标记为 `inflight`；serve 重启或断连导致消费结果未确认时，将 Binding 标为 `stale`、观察记为 `unknown`，停止盲目重试，并让 `wait --settled` 可见地解除阻塞。关闭的 Formation 拒绝 `publish`、`assign`、`bind`、`submit`、`judge`；Obligation 的 `against` 不得跨 Formation。
+
+Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强制单叶 session。Concord 独占 Git worktree、Claims、Boundaries 与 Issue 执行；Plumb 和 Ectropy 独占仓库与构建门禁；Runseal 独占外部凭据。Hanlin 只传递不透明 scope path，不建影子 clone、第二份 Issue ledger 或环境凭据库。
 
 ## Non-goals
 
-- No takeover or bridging of vendor-native swarm sessions started inside `agy`,
-  `codex`, `claude` or `grok`.
-- No runtime startup dependency on `Stim`, `Posta` or `Legatio` during
-  self-contained cold-start closure.
-- No replacement for `Foundry` (event-driven single-Issue fabrication pipeline)
-  or `Concord` (Issue and worktree control plane).
-- No multi-host distributed scheduler or ambient credential store.
+- 接管或桥接 `agy`、`codex`、`claude`、`grok` 内启动的厂商 swarm。
+- 在自包含 cold-start closure 时依赖 `Stim`、`Posta` 或 `Legatio` 的 runtime 启动服务。
+- 替代事件驱动单 Issue 流水线 `Foundry` 或 Issue/worktree 控制面 `Concord`。
+- 提供多主机分布式调度或环境级凭据存储。
 
-## Native records
+## Authorities
 
-- Domain planning lives in GitHub Project `Hanlin · Cold-start`
-  (`PerishLab/15`); bounded work, decisions, probe evidence and acceptance live
-  in `PerishLab/hanlin` Issues and pull requests.
-- Local code payload, Claims and Boundaries live in Concord's managed Space.
-- Hanlin's self-contained coordination ledger (`ledger.json`, `ledger.lock` and
-  `serve-<formation>.lock`) lives under its declared local data home (`--home`
-  or `HANLIN_HOME`, defaulting to `plumb::config::data("hanlin")`:
-  `~/.hanlin` on Linux/macOS and `%LOCALAPPDATA%\hanlin` on Windows) while underlying
-  harness transcripts stay in each vendor CLI's own state directory.
+GitHub Project `Hanlin · Cold-start`（`PerishLab/15`）负责领域规划；`PerishLab/hanlin` Issues 与 pull requests 记录有界工作、决策、探测证据和验收。代码、Claims、Boundaries 归 Concord 管理的 Space。Hanlin 本地账本 `ledger.json`、`ledger.lock`、`serve-<formation>.lock` 位于 `--home` 或 `HANLIN_HOME` 指定目录；默认 `plumb::config::data("hanlin")`（Linux/macOS 为 `~/.hanlin`，Windows 为 `%LOCALAPPDATA%\hanlin`）。Harness transcript 留在各 vendor CLI 自有状态目录。
+
+产品配置及发布目标以 `plumb.toml` 为准；主要实现位于 `crates/lib`、`crates/cli`。CLI 命令与参数以 `hanlin <command> --help` 为准，尤其 `hanlin skill --help` 管理 hosted agent seats。
+
+### Gaps
+
+Claude 的 resident subprocess adaptor（`stream-json`）仍由 [PerishLab/hanlin#1](https://github.com/PerishLab/hanlin/issues/1) 跟踪。
 
 ## Verification
 
-- Repository baseline and every change must pass `plumb doctor .`, `ectropy .`,
-  `plumb guard`, `cargo fmt --all --check`,
-  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
-  `cargo test --locked --workspace`.
+仓库基线与每项变更须通过 `plumb doctor .`、`ectropy .`、`plumb guard`、`cargo fmt --all --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo test --locked --workspace`。文档骨架须为行首单一 H1、按序恰有七个规定 H2、各节非空；交付时记录实际命令与结果，不得推断或伪造证据。
 
-## Exit condition
+## Exit
 
-- **Retirement**: Retire if a single open local protocol across heterogeneous
-  coding CLIs natively satisfies shared obligation tracking, monotonic seat
-  handoffs, template load scheduling and `unknown`-safe disconnect visibility
-  under personal subscriptions without vendor lock-in.
-- **Split**: Once self-contained cold-start closure stabilizes under real
-  workload, evaluate extracting generic message/cursor primitives toward
-  `Stim`/`Posta` or single-session harness execution control toward `Legatio`
-  through explicit boundary-change Issues.
-
-## Gaps
-
-- The resident subprocess adaptor for `claude` (`stream-json`) is tracked under
-  [PerishLab/hanlin#1](https://github.com/PerishLab/hanlin/issues/1).
+- **Retire**：若异构编码 CLI 上单一开放本地协议已在个人订阅下、无厂商锁定地提供共享责任追踪、单调席位交接、模板负载调度及 `unknown` 安全的断连可见性，则退役 Hanlin。
+- **Split**：自包含 cold-start closure 经真实负载稳定后，通过明确的边界变更 Issue 评估将通用消息/cursor 能力拆至 `Stim`/`Posta`，或将单 session 执行控制拆至 `Legatio`。
