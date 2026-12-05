@@ -72,6 +72,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             caller,
             origin,
             skip,
+            manual,
         } => render(
             &host.commission(Request {
                 boot: Boot {
@@ -94,6 +95,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 caller,
                 origin,
                 skip,
+                manual,
             })?,
             pretty,
         ),
@@ -152,13 +154,17 @@ impl Host<'_> {
                 req.window,
             )?;
             preflight(s, &req.profile())?;
-            output = Some(log(self.home, &req.boot.formation)?);
+            if !req.manual {
+                output = Some(log(self.home, &req.boot.formation)?);
+            }
             s.inspect(&req.boot.formation)
         })?;
         if view.caller.is_none() {
             view.unavailable = bound.unavailable;
         }
-        spawn(self.home, &req.boot, &exe, output.expect("log"))?;
+        if let Some(file) = output {
+            spawn(self.home, &req.boot, &exe, file)?;
+        }
         Ok(view)
     }
 }

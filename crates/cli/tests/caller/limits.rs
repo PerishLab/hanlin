@@ -16,7 +16,7 @@ fn limits() {
         "--caller none --origin codex lab L",
     ));
     env.run("wait --formation longf --settled --timeout 10");
-    let body = "正文abcdef0123".repeat(6_000);
+    let body = "正文测试数据分页校验".repeat(2_500);
     let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
         .env_remove("HANLIN_DEPTH")
         .args([

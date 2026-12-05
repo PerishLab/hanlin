@@ -59,7 +59,7 @@ for raw in sys.stdin:
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"userAgent": "mock"}})
     elif meth in ("thread/start", "thread/resume"):
         open("codex.eff", "w").write(os.environ.get("HANLIN_EFFORT", ""))
-        open("codex.primer", "w").write(m["params"]["developerInstructions"])
+        open("codex.primer", "w", newline="").write(m["params"]["developerInstructions"])
         send({"jsonrpc": "2.0", "id": rid, "result": {"thread": {"id": "codex-wave-1"}, "model": m["params"].get("model", "gpt-6.2-sol")}})
     elif meth == "turn/start":
         open("prompts.log", "a").write("codex\n")
@@ -99,7 +99,7 @@ for raw in sys.stdin:
     if meth == "initialize": send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}})
     elif meth == "session/new":
         assert os.environ["HANLIN_DEPTH"] == "1"
-        open("grok.primer", "w").write(m["params"]["_meta"]["rules"])
+        open("grok.primer", "w", newline="").write(m["params"]["_meta"]["rules"])
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "grok-1"}})
     elif meth == "session/load": send({"jsonrpc": "2.0", "id": rid, "result": {"models": {"currentModelId": "pre"}}})
     elif meth == "session/set_model":

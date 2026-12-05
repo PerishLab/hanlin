@@ -182,6 +182,11 @@ pub enum Command {
             help = "Skip automatic Codex origin recording"
         )]
         skip: bool,
+        #[arg(
+            long = "no-serve",
+            help = "Skip automatic background hanlin serve launch"
+        )]
+        manual: bool,
     },
     Skill {
         #[command(subcommand)]

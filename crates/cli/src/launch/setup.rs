@@ -19,6 +19,7 @@ pub struct Request {
     pub caller: String,
     pub origin: Vec<String>,
     pub skip: bool,
+    pub manual: bool,
 }
 
 pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {

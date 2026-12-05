@@ -63,7 +63,9 @@ dependency direction `cli -> lib`) providing:
   `notLoaded` on disk reports that callback is unavailable and does not
   blindly resend.
 - Formation daemon (`hanlin serve`), one-command delegation
-  (`hanlin commission`), reply-required seat wakeup/steer
+  (`hanlin commission`, with `--no-serve` to record the formation and
+  obligation without auto-spawning background `serve` when hosted by an
+  external daemon supervisor), reply-required seat wakeup/steer
   (`hanlin post ... --mention <seat> --reply`), read-only historical post
   lookup (`hanlin read --formation <ID> --sequence <REF>`), read-only
   origin-scoped mount provider (`hanlin [--home DIR] mount read` over
@@ -86,10 +88,11 @@ dependency direction `cli -> lib`) providing:
   `ledger.json`, revision, cursors or seat state. Token fields stay `null`
   (text: `unreported`) when a group has no protocol-reported usage.
 
-Wharf packages the Linux x86_64 GNU executable for the release authority in
-`plumb.toml`. The `hanlin` CLI provides `hanlin skill` to manage hosted agent
-seats; `hanlin skill --help` owns those commands. Product Skill is delivered
-through Wharf Depot as the sole authority for each release generation.
+Wharf packages the Linux x86_64 GNU and Windows x86_64 MSVC executables for
+the release authority in `plumb.toml`. The `hanlin` CLI provides `hanlin skill`
+to manage hosted agent seats; `hanlin skill --help` owns those commands. Product
+Skill is delivered through Wharf Depot as the sole authority for each release
+generation.
 
 ## Core objects
 
