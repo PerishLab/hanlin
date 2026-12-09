@@ -16,7 +16,7 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 常驻 Worker Adaptor 支持 `agy`（ACP stdio）、`codex`（app-server）与 `grok`（ACP JSON-RPC），并与上游 Caller Adaptor 配合。各 adaptor 禁用厂商 swarm，单独执行叶 session。`agy` 使用 `ANTIGRAVITY_CONVERSATION_ID` 和 `agentapi send-message`；Codex 绑定可回连的 app-server thread，通过 `turn/start` 或精确 `turn/steer` 唤醒。只有明确确认旧 turn 已结束且 thread 空闲时才重启 turn。无入站 socket、非 loopback 或 `wss` endpoint、仅 `notLoaded` 的 thread 均报告 callback 不可用，不盲目重送。提及 `@coordinator` 与异常 halt 立即唤醒；仅全部 author 和 verification obligations 结清后，才幂等发送一次 `quiescent` settlement。
 
-`commission --no-serve` 供外部 daemon supervisor 使用；`post --mention <seat> --reply` 建立需回复的责任并唤醒或 steer 目标席位。`read` 可只读回看历史 Post；`mount read` 以 stdin/stdout JSON v1 提供绑定 Origin 的不透明分页与 cursor，文本终端安全，响应上限 32 行及 64 KiB。`wait --settled` 可阻塞等待结清或 `unknown`、`failed`、`limited`、`auth` 观察。`usage` 只读汇总 turn、原生 token、duty 与耗时；未报告的 token 保持 `null`（文本为 `unreported`）。
+`commission --no-serve` 供外部 daemon supervisor 使用；`post --mention <seat> --reply` 建立需回复的责任并唤醒或 steer 目标席位。Windows 下后台拉起 `hanlin serve` 时，若 `CREATE_BREAKAWAY_FROM_JOB` 因权限被拒且当前进程位于作业对象链内（含直接或嵌套外层启用 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的受限作业对象），则拒绝静默回退为同作业子进程，改经本机 WMI COM `Win32_Process.Create` 在同用户会话内脱离拉起并由 `serve` 自持追加 `logs/serve-<formation>.log`；脱离拉起失败或返回码非零时显式报状态错。`read` 可只读回看历史 Post；`mount read` 以 stdin/stdout JSON v1 提供绑定 Origin 的不透明分页与 cursor，文本终端安全，响应上限 32 行及 64 KiB。`wait --settled` 可阻塞等待结清或 `unknown`、`failed`、`limited`、`auth` 观察。`usage` 只读汇总 turn、原生 token、duty 与耗时；未报告的 token 保持 `null`（文本为 `unreported`）。
 
 ### Core objects
 

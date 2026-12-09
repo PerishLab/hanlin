@@ -124,6 +124,8 @@ pub enum Command {
         tier: Option<Level>,
         #[arg(long, default_value_t = 120)]
         idle: u64,
+        #[arg(long, hide = true)]
+        capture: bool,
     },
     #[command(after_long_help = crate::parse::TIERING)]
     Commission {
