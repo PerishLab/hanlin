@@ -1,7 +1,7 @@
 mod setup;
 use crate::command::Command;
 use crate::parse::{caller, codex, level, origin, pair, render, runtime};
-use crate::process::{Boot, binary, log, resolve, spawn, validcwd, verify};
+use crate::process::{Boot, attach, binary, log, resolve, spawn, validcwd, verify};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
@@ -40,6 +40,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             template,
             tier,
             idle,
+            capture,
         } => render(
             &host.launch(
                 Boot {
@@ -50,6 +51,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                     idle,
                 },
                 tier.map(level),
+                capture,
             )?,
             pretty,
         ),
@@ -104,7 +106,10 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
 }
 
 impl Host<'_> {
-    fn launch(&self, spec: Boot, explicit: Option<Tier>) -> Outcome<bool> {
+    fn launch(&self, spec: Boot, explicit: Option<Tier>, capture: bool) -> Outcome<bool> {
+        if capture {
+            attach(self.home, &spec.formation)?;
+        }
         let cwd = resolve(&spec.cwd)?;
         validcwd(&cwd)?;
         Store::query(self.home, |s| {
