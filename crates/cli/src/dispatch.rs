@@ -8,6 +8,7 @@ use crate::parse::{
     candidates, home, level, origin, pair, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
+use crate::process::{resolve, validcwd};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Draft;
 use hanlin::engine::Request;
@@ -196,9 +197,14 @@ impl Dispatcher {
                 entry,
                 confirmed,
                 session,
+                cwd,
                 distinct,
             } => {
                 standalone()?;
+                let cwd = cwd.as_deref().map(resolve).transpose()?;
+                if let Some(path) = &cwd {
+                    validcwd(path)?;
+                }
                 let req = Request {
                     formation,
                     seat,
@@ -210,7 +216,7 @@ impl Dispatcher {
                     entry,
                     confirmed,
                     session,
-                    cwd: None,
+                    cwd,
                     distinct,
                 };
                 let vendor = vendor.map(runtime);

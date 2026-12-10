@@ -159,6 +159,7 @@ impl Runner {
             .snapshot
             .cwd
             .clone()
+            .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| self.cfg.cwd.clone());
         let mut session = Session::connect(Boot {
             vendor: b.snapshot.vendor,

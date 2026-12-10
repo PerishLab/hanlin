@@ -7,10 +7,20 @@ use std::collections::BTreeSet;
 
 impl Store {
     pub fn bind(&mut self, req: Request) -> Outcome<Binding> {
-        self.enlist(req, None)
+        self.enroll(req, None)
     }
 
     pub fn enlist(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
+        let Some(cwd) = req.cwd.clone() else {
+            return self.enroll(req, vendor);
+        };
+        let (formation, seat) = (req.formation.clone(), req.seat.clone());
+        let binding = self.enroll(req, vendor)?;
+        self.slot(&formation, &seat)?.cwd = Some(cwd);
+        Ok(binding)
+    }
+
+    fn enroll(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
         let form = self.opened(&req.formation)?;
         let slot = form
             .seats
@@ -26,6 +36,12 @@ impl Store {
                 return Err(Fault::new(Class::Conflict, "seat already occupied"));
             }
             self.guard(&req.formation, &req.seat, &req.worker)?;
+            if req.cwd.is_some() && req.cwd != existing.snapshot.cwd {
+                return Err(Fault::new(
+                    Class::Conflict,
+                    "existing binding uses a different working directory",
+                ));
+            }
             let curtier = slot.tier.unwrap_or(existing.snapshot.tier);
             if let Some(want) = req.tier
                 && want != curtier

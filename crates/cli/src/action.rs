@@ -1,6 +1,7 @@
 use crate::parse::{Access, Kind, Level, Runtime};
 use clap::{ArgAction, Subcommand};
 use hanlin::model::Window;
+use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub enum Preset {
@@ -88,6 +89,8 @@ pub enum Roster {
         confirmed: Option<String>,
         #[arg(long)]
         session: Option<String>,
+        #[arg(long, help = "Override the seat's working directory")]
+        cwd: Option<PathBuf>,
         #[arg(long)]
         distinct: bool,
     },
