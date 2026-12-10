@@ -62,6 +62,10 @@ for raw in sys.stdin:
         assert isinstance(m["params"]["value"], str) and m["params"]["value"] == log["effort"]
         send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif meth == "session/prompt":
+        text = m["params"]["prompt"][0]["text"]
+        if text.startswith("{"):
+            send({"jsonrpc": "2.0", "id": rid, "error": json.loads(text)})
+            continue
         if first is None: first = rid
         else:
             send({"jsonrpc": "2.0", "id": first, "result": {"stopReason": "end_turn"}})
@@ -88,6 +92,19 @@ for raw in sys.stdin:
     assert!(sess.busy());
     assert_eq!(event(&mut sess), Event::Completed(None));
     assert!(!sess.busy());
+    sess.send(r#"{"code":-32000,"message":"action required"}"#)
+        .expect("send");
+    assert!(matches!(event(&mut sess), Event::Auth(_)));
+    sess.send(r#"{"code":-32603,"data":{"status":429}}"#)
+        .expect("send");
+    assert!(matches!(event(&mut sess), Event::Limited(_)));
+    sess.send(
+        r#"{"code":-32000,"message":"error 429","data":{"error":{"type":"moderation_blocked"}}}"#,
+    )
+    .expect("send");
+    assert!(
+        matches!(event(&mut sess), Event::Failed(detail) if detail.starts_with("policy refusal:"))
+    );
     sess.shutdown();
 
     let saved: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
