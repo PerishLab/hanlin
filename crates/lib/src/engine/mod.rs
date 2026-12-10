@@ -145,7 +145,9 @@ impl Store {
             .get_mut(formation)
             .ok_or_else(|| missing("formation", formation))?;
         item.status = Status::Closed;
-        Ok(item.clone())
+        let closed = item.clone();
+        self.sweep(formation);
+        Ok(closed)
     }
 
     pub fn ensure(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {

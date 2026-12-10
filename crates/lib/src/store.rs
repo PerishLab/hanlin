@@ -1,6 +1,6 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Caller, Formation, Held, Ledger};
-use radicula_lock::file::Gate;
+use crate::model::{Caller, Formation, Held, Ledger, Status};
+use radicula_lock::file::{Gate, Permit};
 use radicula_lock::{Policy, Wait};
 use std::fmt::Display;
 use std::fs::{self, OpenOptions};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
 pub struct Store {
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     pub(crate) ledger: Ledger,
 }
 
@@ -67,6 +67,65 @@ impl Store {
 
     pub fn exclusive(home: &Path, name: &str) -> Outcome<Gate> {
         named(home, name, Policy::EXCLUSIVE)
+    }
+
+    pub fn seize(home: &Path, formation: &str) -> Outcome<Option<(Gate, Permit)>> {
+        let lock = gate(home, Policy::EXCLUSIVE)?;
+        lock.with(Wait::forever(), || {
+            let serve = named(home, &format!("serve-{formation}.lock"), Policy::EXCLUSIVE)?;
+            Ok(serve
+                .acquire(Wait::immediate())
+                .ok()
+                .map(|held| (serve, held)))
+        })
+        .map_err(state)?
+    }
+
+    pub fn reclaim(home: &Path, formation: &str) {
+        let path = home.join("ledger.lock");
+        let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else {
+            return;
+        };
+        let Ok(lock) = Gate::new(file, Policy::EXCLUSIVE) else {
+            return;
+        };
+        let _ = lock.with(Wait::forever(), || {
+            if let Ok(store) = Self::read(home) {
+                store.sweep(formation);
+            }
+        });
+    }
+
+    pub fn vacant(home: &Path, formation: &str) -> bool {
+        let Ok(lock) = gate(home, Policy::EXCLUSIVE) else {
+            return false;
+        };
+        lock.with(Wait::forever(), || {
+            let path = home.join(format!("serve-{formation}.lock"));
+            !path.is_file() || claim(home, formation).is_some()
+        })
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn sweep(&self, formation: &str) {
+        let Some(home) = self.path.parent() else {
+            return;
+        };
+        let closed = self
+            .ledger
+            .formations
+            .get(formation)
+            .is_some_and(|item| item.status == Status::Closed);
+        if closed && let Some(pair) = claim(home, formation) {
+            let path = home.join(format!("serve-{formation}.lock"));
+            if cfg!(windows) {
+                drop(pair);
+                let _ = fs::remove_file(path);
+            } else {
+                let _ = fs::remove_file(&path);
+                drop(pair);
+            }
+        }
     }
 
     pub fn attach(
@@ -197,6 +256,17 @@ fn named(home: &Path, name: &str, policy: Policy) -> Outcome<Gate> {
         .open(home.join(name))
         .map_err(state)?;
     Gate::new(file, policy).map_err(state)
+}
+
+fn claim(home: &Path, formation: &str) -> Option<(Gate, Permit)> {
+    let path = home.join(format!("serve-{formation}.lock"));
+    if !path.is_file() {
+        return None;
+    }
+    let file = OpenOptions::new().read(true).write(true).open(&path).ok()?;
+    let gate = Gate::new(file, Policy::EXCLUSIVE).ok()?;
+    let held = gate.acquire(Wait::immediate()).ok()?;
+    Some((gate, held))
 }
 
 fn outstanding(caller: &Caller) -> Option<String> {

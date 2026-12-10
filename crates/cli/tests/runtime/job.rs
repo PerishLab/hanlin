@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::ptr::null;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
 const KILL: u32 = 0x2000;
@@ -244,7 +244,19 @@ impl Env {
         assert_eq!(reviews.len(), 1);
         assert_eq!(reviews[0]["state"], "submitted");
         assert!(self.home.join(format!("logs/serve-{form}.log")).exists());
+        self.rest(form);
         drop(iter);
+    }
+
+    fn rest(&self, form: &str) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(8) {
+            if hanlin::store::Store::vacant(&self.home, form) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        panic!("serve still running");
     }
 }
 
