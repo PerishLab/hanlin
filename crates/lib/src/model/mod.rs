@@ -248,6 +248,7 @@ pub enum Duty {
 #[serde(rename_all = "lowercase")]
 pub enum State {
     Pending,
+    Blocked,
     Submitted,
     Approved,
     Rejected,
@@ -268,6 +269,10 @@ pub struct Obligation {
     pub author: Option<u64>,
     pub worker: Option<String>,
     pub verdict: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
 }

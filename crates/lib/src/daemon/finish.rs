@@ -1,31 +1,38 @@
-use super::Runner;
 use super::prompt::reminder;
+use super::{Runner, Worker};
 use crate::error::Outcome;
-use crate::model::{Delivery, Obligation, Usage};
+use crate::model::{Delivery, Obligation, State, Usage};
 use crate::store::Store;
 use std::time::Instant;
 
 impl Runner {
     pub(super) fn finish(&mut self, seat: &str, binding: u64, usage: Option<Usage>) -> Outcome<()> {
-        let ids: Vec<u64> = self
-            .workers
-            .get(seat)
-            .map(|w| w.outstanding.iter().copied().collect())
-            .unwrap_or_default();
-        let pending = Store::query(&self.cfg.home, |s| {
-            Ok(s.earliest(&self.cfg.formation, seat, &ids))
+        let Some(w) = self.workers.get_mut(seat) else {
+            return Ok(());
+        };
+        let ids: Vec<u64> = w.outstanding.keys().copied().collect();
+        let busy = w.session.busy();
+        let (pending, reset) = Store::query(&self.cfg.home, |s| {
+            let reset: Vec<_> = ids.iter().copied().filter(|id| paused(s, w, *id)).collect();
+            let pending = s
+                .earliest(&self.cfg.formation, seat, &ids)
+                .filter(|ob| !resuming(w, ob))
+                .map(|ob| {
+                    let asked = appealed(s, w, &ob);
+                    (ob, asked)
+                });
+            Ok((pending, reset))
         })?;
-        let busy = self.workers.get(seat).is_some_and(|w| w.session.busy());
-        if !busy
-            && pending.is_none()
-            && let Some(w) = self.workers.get_mut(seat)
-        {
+        for id in reset {
+            w.reminded.remove(&id);
+            if !busy {
+                w.outstanding.remove(&id);
+            }
+        }
+        if !busy && pending.is_none() {
             w.outstanding.clear();
         }
-        let elapsed = self
-            .workers
-            .get_mut(seat)
-            .and_then(|w| w.clock.take().map(millis));
+        let elapsed = w.clock.take().map(millis);
         let mut item = self.note(
             seat,
             binding,
@@ -39,12 +46,13 @@ impl Runner {
             return Ok(());
         }
         match pending {
-            Some(ob) => self.remind(seat, binding, &ob),
+            Some((ob, asked)) => self.remind(seat, binding, (&ob, asked)),
             None => Ok(()),
         }
     }
 
-    fn remind(&mut self, seat: &str, binding: u64, ob: &Obligation) -> Outcome<()> {
+    fn remind(&mut self, seat: &str, binding: u64, work: (&Obligation, bool)) -> Outcome<()> {
+        let (ob, asked) = work;
         let first = self
             .workers
             .get_mut(seat)
@@ -62,7 +70,7 @@ impl Runner {
                 ),
             );
         }
-        let text = reminder(&self.ctx(seat, binding), ob);
+        let text = reminder(&self.ctx(seat, binding), ob, asked);
         let sent = self.workers.get_mut(seat).map(|w| w.session.send(&text));
         match sent {
             Some(Ok(delivery)) => {
@@ -78,6 +86,35 @@ impl Runner {
             None => Ok(()),
         }
     }
+}
+
+fn paused(store: &Store, worker: &Worker, id: u64) -> bool {
+    store
+        .ledger
+        .obligations
+        .get(&id)
+        .is_some_and(|ob| ob.state == State::Blocked || resuming(worker, ob))
+}
+
+fn resuming(worker: &Worker, ob: &Obligation) -> bool {
+    ob.resume
+        .is_some_and(|seq| seq > worker.outstanding.get(&ob.id).copied().unwrap_or(0))
+}
+
+fn appealed(store: &Store, worker: &Worker, ob: &Obligation) -> bool {
+    let start = worker
+        .outstanding
+        .get(&ob.id)
+        .copied()
+        .unwrap_or(worker.watermark);
+    store
+        .ledger
+        .posts
+        .iter()
+        .rev()
+        .filter(|post| post.formation == ob.formation && post.sequence > start && post.id > ob.id)
+        .filter(|post| post.binding == Some(worker.binding))
+        .any(|post| post.mentions.iter().any(|mention| mention == "coordinator"))
 }
 
 fn millis(start: Instant) -> u64 {

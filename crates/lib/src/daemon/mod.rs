@@ -8,9 +8,7 @@ mod work;
 
 use crate::adaptor::{Evidence, Session};
 use crate::error::{Fault, Outcome};
-use crate::model::{
-    Activity, Binding, Delivery, Duty, Obligation, Observation, State, Tier, Vendor,
-};
+use crate::model::{Activity, Binding, Delivery, Duty, Obligation, Observation, Tier, Vendor};
 use crate::store::Store;
 pub use provision::{preflight, provision};
 use radicula_lock::file::{Gate, Permit};
@@ -35,7 +33,7 @@ struct Worker {
     seat: String,
     binding: u64,
     session: Session,
-    outstanding: BTreeSet<u64>,
+    outstanding: BTreeMap<u64, u64>,
     reminded: BTreeSet<u64>,
     steered: BTreeSet<u64>,
     watermark: u64,
@@ -111,16 +109,16 @@ impl Runner {
                 return Ok(Stop::Missing);
             }
             let polled = self.poll()?;
-            let done = self.step()?;
+            let (done, held) = self.step()?;
             if self.notify() {
                 quiet = Instant::now();
                 continue;
             }
             let busy = self.workers.values().any(|w| w.session.busy());
-            if done && !busy {
+            if done && !busy && !held {
                 return Ok(Stop::Settled);
             }
-            if busy || polled {
+            if busy || polled || held {
                 quiet = Instant::now();
             } else if quiet.elapsed() >= limit {
                 if self.cfg.idle > 0 {
@@ -161,18 +159,20 @@ impl Runner {
         Ok(seen)
     }
 
-    fn step(&mut self) -> Outcome<bool> {
+    fn step(&mut self) -> Outcome<(bool, bool)> {
         let (fault, snap) = Store::mutate(&self.cfg.home, |s| {
             let fault = provision(s, &self.cfg)?;
             s.overdue(&self.cfg.formation, SystemTime::now())?;
             Ok((fault, snapshot(s, &self.cfg.formation)?))
         })?;
-        if let Some(err) = fault {
+        if let Some(err) = fault
+            && !snap.held
+        {
             self.notify();
             return Err(err);
         }
         if snap.closed {
-            return Ok(true);
+            return Ok((true, false));
         }
         let snap = if self.recover(&snap)? {
             Store::query(&self.cfg.home, |s| snapshot(s, &self.cfg.formation))?
@@ -190,7 +190,7 @@ impl Runner {
         }
         let stalled = !self.staled.is_empty() && snap.pending.is_empty() && self.workers.is_empty();
         let failed = !self.failures.settlements.is_empty() || !self.failures.mentions.is_empty();
-        Ok(self.blocked(&snap) || stalled || failed)
+        Ok((self.blocked(&snap) || stalled || failed, snap.held))
     }
 
     fn blocked(&self, snap: &Frame) -> bool {
@@ -247,7 +247,7 @@ impl Runner {
         let mut item = self.note(seat, binding, obligation, (delivery, detail));
         Store::mutate(&self.cfg.home, |s| {
             let _ = s.stale(&self.cfg.formation, seat, binding);
-            item.obligation = unsettled(s, item.obligation);
+            item.obligation = s.unsettled(item.obligation);
             s.observe(item)
         })?;
         Ok(())
@@ -302,14 +302,4 @@ impl Runner {
         }
         Ok(tripped)
     }
-}
-
-fn unsettled(store: &Store, obligation: Option<u64>) -> Option<u64> {
-    obligation.filter(|id| {
-        store
-            .ledger
-            .obligations
-            .get(id)
-            .is_some_and(|ob| ob.state == State::Pending)
-    })
 }

@@ -140,7 +140,11 @@ fn measure(form: &Formation, view: &View) -> Metrics {
             .filter(|obs| obs.delivery != Delivery::Unknown)
             .count()
     };
-    let awaiting = if closed { 0 } else { view.awaiting.len() };
+    let awaiting = if closed {
+        0
+    } else {
+        view.awaiting.len() + view.blocked.len()
+    };
     let verify = if closed { 0 } else { reviews(form, view) };
     let pending = if closed {
         0
@@ -193,8 +197,12 @@ fn unlinked(ob: &Obligation, view: &View) -> bool {
     if ob.state != State::Submitted || !matches!(ob.duty, Duty::Implement | Duty::Repair) {
         return false;
     }
-    let targeted = view.waiting.iter().any(|w| w.against == Some(ob.id))
-        || view.reviews.iter().any(|r| r.against == Some(ob.id));
+    let targeted = view
+        .waiting
+        .iter()
+        .chain(&view.blocked)
+        .chain(&view.reviews)
+        .any(|item| item.against == Some(ob.id));
     !targeted
 }
 

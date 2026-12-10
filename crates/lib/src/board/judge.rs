@@ -22,6 +22,9 @@ impl Store {
         let item = self.target(req.obligation)?;
         let form = self.opened(&item.form)?;
         let limit = form.repairs;
+        if item.state == State::Blocked {
+            return Err(Fault::new(Class::Conflict, "obligation is blocked"));
+        }
         if !matches!(item.state, State::Pending | State::Submitted) {
             return Err(Fault::new(Class::Conflict, "obligation already settled"));
         }

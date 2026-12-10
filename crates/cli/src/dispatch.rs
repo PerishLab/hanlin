@@ -1,13 +1,15 @@
-use crate::action::{Mount, Preset, Roster, Team, Work};
+mod work;
+
+use crate::action::{Mount, Preset, Roster, Team};
 use crate::command::{Cli, Command};
 use crate::launch::control;
 use crate::mount::read;
 use crate::parse::{
-    candidates, home, kind, level, origin, pair, policy, render, runtime, signal, split, target,
+    candidates, home, level, origin, pair, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
 use hanlin::adaptor::caller::standalone;
-use hanlin::board::{Draft, Review, Submit, Task};
+use hanlin::board::Draft;
 use hanlin::engine::Request;
 use hanlin::error::Outcome;
 use hanlin::model::Observation;
@@ -225,62 +227,6 @@ impl Dispatcher {
                 binding,
             } => self.mutate(|s| s.stale(&formation, &seat, binding)),
             Roster::Revoke { formation, seat } => self.mutate(|s| s.revoke(&formation, &seat)),
-        }
-    }
-
-    fn work(&self, action: Work) -> Outcome<String> {
-        match action {
-            Work::Assign {
-                formation,
-                seat,
-                duty,
-                window,
-                summary,
-                post,
-                artifact,
-                against,
-            } => self.mutate(|s| {
-                s.schedule(
-                    Task {
-                        formation,
-                        seat,
-                        duty: kind(duty),
-                        summary,
-                        post,
-                        artifact,
-                        against,
-                    },
-                    window,
-                )
-            }),
-            Work::Submit {
-                obligation,
-                binding,
-                artifact,
-                post,
-            } => self.mutate(|s| {
-                s.submit(Submit {
-                    obligation,
-                    binding,
-                    artifact,
-                    post,
-                })
-            }),
-            Work::Judge {
-                obligation,
-                binding,
-                approved,
-                detail,
-                repair,
-            } => self.mutate(|s| {
-                s.judge(Review {
-                    obligation,
-                    binding,
-                    approved,
-                    detail,
-                    repair,
-                })
-            }),
         }
     }
 

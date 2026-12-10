@@ -90,7 +90,7 @@ impl Runner {
         let Some(caller) = caller else {
             return false;
         };
-        if !settled(&view) {
+        if view.blocked.is_empty() && !settled(&view) {
             return false;
         }
         let digest = fingerprint(&view);
@@ -128,7 +128,7 @@ impl Runner {
             return Ok(true);
         }
         let view = store.inspect(&self.cfg.formation)?;
-        if !settled(&view) {
+        if view.blocked.is_empty() && !settled(&view) {
             return Ok(false);
         }
         let digest = fingerprint(&view);
@@ -187,6 +187,16 @@ fn fingerprint(view: &View) -> String {
     for u in &view.unknowns {
         let _ = write!(out, "u:{}:{:?};", u.id, u.delivery);
     }
+    if !view.blocked.is_empty() {
+        for ob in &view.blocked {
+            let _ = write!(
+                out,
+                "b:{}:{:?}:{:?}:{:?}:{:?};",
+                ob.id, ob.state, ob.resume, ob.post, ob.verdict
+            );
+        }
+        return out;
+    }
     for w in &view.waiting {
         let _ = write!(out, "w:{}:{:?};", w.id, w.state);
     }
@@ -198,7 +208,7 @@ fn fingerprint(view: &View) -> String {
 }
 
 fn summary(view: &View, home: &Path) -> (String, String) {
-    let tag = if view.unknowns.is_empty() {
+    let tag = if view.unknowns.is_empty() && view.blocked.is_empty() {
         "settled"
     } else {
         "attention"
@@ -223,6 +233,13 @@ fn summary(view: &View, home: &Path) -> (String, String) {
         lines.push(format!(
             "- Obligation #{} ({} / {:?}): {:?} {verdict}",
             r.id, r.seat, r.duty, r.state
+        ));
+    }
+    for ob in &view.blocked {
+        let reason = ob.verdict.as_deref().unwrap_or("");
+        lines.push(format!(
+            "- Obligation #{} is blocked on seat `{}`: {reason}. Mention `@{}` in a board post to resume it.",
+            ob.id, ob.seat, ob.seat
         ));
     }
     if !view.awaiting.is_empty() {

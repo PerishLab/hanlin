@@ -77,5 +77,5 @@ fn awaiting(ob: &Obligation, formation: &str, seat: &str) -> bool {
     if ob.formation != formation || ob.seat != seat {
         return false;
     }
-    ob.duty == Duty::Verify && ob.state == State::Pending
+    ob.duty == Duty::Verify && matches!(ob.state, State::Pending | State::Blocked)
 }

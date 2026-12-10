@@ -96,7 +96,7 @@ impl Builder {
     }
 
     fn waiting(&mut self, scope: &Scope<'_>, view: &View) {
-        if view.waiting.is_empty() {
+        if view.waiting.is_empty() && view.blocked.is_empty() {
             self.rows.push(Row {
                 id: "section:waiting".to_owned(),
                 text: "未清义务：无".to_owned(),
@@ -105,12 +105,13 @@ impl Builder {
             return;
         }
         let codec = scope.codec();
-        for ob in &view.waiting {
+        for ob in view.waiting.iter().chain(&view.blocked) {
             let mut parts = vec![format!(
-                "[未清义务] #{} · 责任席位：{} · 职责：{} · 状态：pending",
+                "[未清义务] #{} · 责任席位：{} · 职责：{} · 状态：{}",
                 ob.id,
                 Text(&ob.seat).inline(),
-                duty(ob.duty)
+                duty(ob.duty),
+                state(ob.state)
             )];
             if let Some(target) = ob.against {
                 parts.push(format!("针对：#{target}"));
@@ -121,6 +122,9 @@ impl Builder {
             let desc = Text(&ob.summary).preview(160);
             if !desc.is_empty() {
                 parts.push(desc);
+            }
+            if let Some(reason) = &ob.verdict {
+                parts.push(format!("挂起原因：{}", Text(reason).preview(160)));
             }
             self.rows.push(Row {
                 id: format!("obligation:{}", ob.id),
