@@ -8,7 +8,9 @@ use std::process::{Command, Output, Stdio};
 pub(super) fn commission(env: &Env, formation: &str, tpl: &str, extra: &str) -> Command {
     let mut cmd = env.comm(formation, "author", tpl, extra);
     cmd.env_remove("CODEX_THREAD_ID")
-        .env_remove("HANLIN_CODEX_NAMESPACE");
+        .env_remove("HANLIN_CODEX_NAMESPACE")
+        .env_remove("ANTIGRAVITY_CONVERSATION_ID")
+        .env_remove("HANLIN_AGY_NAMESPACE");
     cmd
 }
 
@@ -222,4 +224,44 @@ fn readonly() {
     refuse(&home, &cross, "policy:");
 
     assert_eq!(fs::read(&ledger).expect("ledger after"), before);
+}
+
+#[test]
+fn agy() {
+    let env = Env::new("", false);
+    env.run(
+        "template set --name dual --supply agy:gemini-4-argon-medium --supply codex:gpt-6.2-sol",
+    );
+    let mut cmd = commission(&env, "agy", "dual", "--caller none");
+    cmd.env("ANTIGRAVITY_CONVERSATION_ID", "conv-agy-1");
+    assert_eq!(
+        env.ok(&mut cmd)["origin"],
+        json!({"runtime":"agy","namespace":"antigravity","session":"conv-agy-1"})
+    );
+    env.run("wait --formation agy --settled --timeout 10");
+    env.run("post --formation agy --author coordinator --key agyone --body visible");
+    let home = env.p("state");
+    let body = json!({"version":1,"origin":{"runtime":"agy","namespace":"antigravity","session":"conv-agy-1"},"page":"root"});
+    let view = query(&home, &body);
+    assert!(
+        view["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .any(|row| row["id"] == "formation:agy")
+    );
+    let other = json!({"version":1,"origin":{"runtime":"agy","namespace":"antigravity","session":"other"},"page":"root"});
+    assert!(
+        query(&home, &other)["rows"]
+            .as_array()
+            .expect("rows")
+            .is_empty()
+    );
+    let named = json!({"version":1,"origin":{"runtime":"agy","namespace":"win-desk","session":"conv-agy-1"},"page":"root"});
+    assert!(
+        query(&home, &named)["rows"]
+            .as_array()
+            .expect("rows")
+            .is_empty()
+    );
 }

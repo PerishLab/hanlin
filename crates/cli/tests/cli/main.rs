@@ -57,6 +57,9 @@ impl Host {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
         cmd.env_remove("HANLIN_DEPTH")
             .env_remove("CODEX_THREAD_ID")
+            .env_remove("HANLIN_CODEX_NAMESPACE")
+            .env_remove("ANTIGRAVITY_CONVERSATION_ID")
+            .env_remove("HANLIN_AGY_NAMESPACE")
             .env_remove("HANLIN_CODEX_ENDPOINT")
             .env("CODEX_HOME", &self.home);
         cmd

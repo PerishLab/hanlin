@@ -81,6 +81,7 @@ impl Env {
         c.env_remove("HANLIN_DEPTH")
             .env_remove("CODEX_THREAD_ID")
             .env_remove("HANLIN_CODEX_ENDPOINT")
+            .env_remove("HANLIN_AGY_NAMESPACE")
             .env("CODEX_HOME", self.0.path())
             .env("ANTIGRAVITY_CONVERSATION_ID", &self.1)
             .args(["--home", self.p("state").to_str().expect("utf8"), "--json"])

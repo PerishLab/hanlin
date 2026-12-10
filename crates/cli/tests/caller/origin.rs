@@ -6,7 +6,9 @@ use std::process::Command;
 fn commission(env: &Env, formation: &str, extra: &str) -> Command {
     let mut cmd = env.comm(formation, "author", "solo", extra);
     cmd.env_remove("CODEX_THREAD_ID")
-        .env_remove("HANLIN_CODEX_NAMESPACE");
+        .env_remove("HANLIN_CODEX_NAMESPACE")
+        .env_remove("ANTIGRAVITY_CONVERSATION_ID")
+        .env_remove("HANLIN_AGY_NAMESPACE");
     cmd
 }
 
@@ -122,6 +124,38 @@ fn environment() {
         "conflict: origin",
     );
     assert_eq!(env.settled("local", 1)["caller"]["target"], "callback");
+}
+
+#[test]
+fn agy() {
+    let env = Env::new("", true);
+    let mut cmd = commission(&env, "agy", "--caller none");
+    cmd.env("ANTIGRAVITY_CONVERSATION_ID", "conv-agy-1");
+    let view = env.ok(&mut cmd);
+    assert_eq!(
+        view["origin"],
+        json!({"runtime":"agy","namespace":"antigravity","session":"conv-agy-1"})
+    );
+    let mut desk = commission(&env, "desk", "--caller none");
+    desk.env("ANTIGRAVITY_CONVERSATION_ID", " conv-agy-2 ")
+        .env("HANLIN_AGY_NAMESPACE", "win-desk");
+    assert_eq!(
+        env.ok(&mut desk)["origin"],
+        json!({"runtime":"agy","namespace":"win-desk","session":"conv-agy-2"})
+    );
+    let mut disabled = commission(&env, "disabledagy", "--caller none --no-origin");
+    disabled.env("ANTIGRAVITY_CONVERSATION_ID", "conv-agy-3");
+    assert!(env.ok(&mut disabled)["origin"].is_null());
+    let mut explicit = commission(
+        &env,
+        "explicitagy",
+        "--caller none --origin codex desk native",
+    );
+    explicit.env("ANTIGRAVITY_CONVERSATION_ID", "conv-agy-4");
+    assert_eq!(
+        env.ok(&mut explicit)["origin"],
+        json!({"runtime":"codex","namespace":"desk","session":"native"})
+    );
 }
 
 #[test]

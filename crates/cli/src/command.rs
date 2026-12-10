@@ -181,7 +181,7 @@ pub enum Command {
         #[arg(
             long = "no-origin",
             conflicts_with = "origin",
-            help = "Skip automatic Codex origin recording"
+            help = "Skip automatic session origin recording"
         )]
         skip: bool,
         #[arg(

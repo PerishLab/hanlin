@@ -175,6 +175,21 @@ pub fn codex() -> Option<Origin> {
     Origin::new("codex", &namespace, &session).ok()
 }
 
+pub fn agy() -> Option<Origin> {
+    let session = env::var("ANTIGRAVITY_CONVERSATION_ID").ok()?;
+    let session = session.trim();
+    if session.is_empty() {
+        return None;
+    }
+    let namespace = env::var("HANLIN_AGY_NAMESPACE").unwrap_or_default();
+    let namespace = if namespace.trim().is_empty() {
+        "antigravity"
+    } else {
+        namespace.trim()
+    };
+    Origin::new("agy", namespace, session).ok()
+}
+
 pub fn runtime(val: Runtime) -> Vendor {
     match val {
         Runtime::Agy => Vendor::Agy,
