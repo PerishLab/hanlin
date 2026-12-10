@@ -1,6 +1,6 @@
 use super::rpc::{self, Frame, Stderr, launch, reader, send, wait};
 use super::trace::{Evidence, Trace};
-use super::{Boot, Event, classify};
+use super::{Boot, Event, failure};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy, Vendor};
 use serde_json::{Value, json};
@@ -173,7 +173,7 @@ impl Grok {
         };
         if self.handoff.remove(&id) {
             if let Some(err) = msg.get("error") {
-                return Some(classify(err.to_string()));
+                return Some(failure(err, Vendor::Grok));
             }
             return Some(Event::Accepted("prompt handoff".to_owned()));
         }
@@ -182,7 +182,7 @@ impl Grok {
         }
         self.active = None;
         if let Some(err) = msg.get("error") {
-            return Some(classify(err.to_string()));
+            return Some(failure(err, Vendor::Grok));
         }
         self.trace.acp(&msg);
         Some(Event::Completed(super::meter::prompt(&msg)))

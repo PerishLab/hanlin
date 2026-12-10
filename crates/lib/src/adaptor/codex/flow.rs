@@ -1,5 +1,6 @@
 use super::Codex;
-use crate::adaptor::{Event, classify};
+use crate::adaptor::{Event, failure, prefixed, report};
+use crate::model::Vendor;
 use serde_json::Value;
 use std::mem;
 
@@ -53,22 +54,8 @@ impl Codex {
         let status = st.unwrap_or("completed");
         self.trace.stop(Some(status));
         if status != "completed" {
-            let err = msg
-                .pointer("/params/turn/error/message")
-                .and_then(Value::as_str);
-            let extra = msg
-                .pointer("/params/turn/error/additionalDetails")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty());
-            let detail = match (err, extra) {
-                (Some(e), Some(a)) if !e.contains(a) => format!("turn {status}: {e} ({a})"),
-                (Some(e), _) if e != status => format!("turn {status}: {e}"),
-                (Some(e), _) => e.to_owned(),
-                (None, Some(a)) => format!("turn {status}: {a}"),
-                (None, None) => format!("turn {status}"),
-            };
             self.clear();
-            return Some(classify(detail));
+            return Some(rejected(status, &msg["params"]["turn"]["error"]));
         }
         let done = self.finish(&msg);
         if self.pending.is_some() || !self.steers.is_empty() {
@@ -91,7 +78,7 @@ impl Codex {
             if let Some(err) = msg.get("error") {
                 self.buffered.clear();
                 self.release();
-                self.ready.push_back(classify(err.to_string()));
+                self.ready.push_back(failure(err, Vendor::Codex));
                 return self.ready.pop_front();
             }
             let prior = self.settled.is_some() && self.steers.is_empty();
@@ -107,7 +94,12 @@ impl Codex {
             return self.ready.pop_front();
         }
         let saved = self.steers.remove(&id)?;
-        if msg.get("error").is_some() {
+        if let Some(error) = msg.get("error") {
+            let event = failure(error, Vendor::Codex);
+            if !matches!(&event, Event::Failed(detail) if !prefixed(detail)) {
+                self.clear();
+                return Some(event);
+            }
             if self.pending.is_some() || !self.steers.is_empty() {
                 self.buffered.push(saved);
                 return None;
@@ -171,4 +163,22 @@ impl Codex {
             Ok(_) => {}
         }
     }
+}
+
+fn rejected(status: &str, error: &Value) -> Event {
+    let message = error["message"].as_str().or_else(|| error.as_str());
+    let extra = error["additionalDetails"]
+        .as_str()
+        .filter(|detail| !detail.trim().is_empty());
+    let detail = match (message, extra) {
+        (Some(e), Some(a)) if prefixed(e) && !e.contains(a) => format!("{e} ({a})"),
+        (Some(e), _) if prefixed(e) => e.to_owned(),
+        (Some(e), Some(a)) if !e.contains(a) => format!("turn {status}: {e} ({a})"),
+        (Some(e), _) if e == status => e.to_owned(),
+        (Some(e), _) => format!("turn {status}: {e}"),
+        (None, Some(a)) if prefixed(a) => a.to_owned(),
+        (None, Some(a)) => format!("turn {status}: {a}"),
+        (None, None) => format!("turn {status}"),
+    };
+    report(detail, error, Vendor::Codex)
 }
