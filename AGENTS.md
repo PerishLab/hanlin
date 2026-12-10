@@ -56,13 +56,13 @@ Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强�
 
 ## Authorities
 
-GitHub Project `Hanlin · Cold-start`（`PerishLab/15`）负责领域规划；`PerishLab/hanlin` Issues 与 pull requests 记录有界工作、决策、探测证据和验收。代码、Claims、Boundaries 归 Concord 管理的 Space。Hanlin 本地账本 `ledger.json`、`ledger.lock`、`serve-<formation>.lock` 位于 `--home` 或 `HANLIN_HOME` 指定目录；默认 `plumb::config::data("hanlin")`（Linux/macOS 为 `~/.hanlin`，Windows 为 `%LOCALAPPDATA%\hanlin`）。Harness transcript 留在各 vendor CLI 自有状态目录。
+GitHub Project `Hanlin · Steady-state & Leverage`（`PerishLab/24`）负责当前活跃领域规划，`Hanlin · Cold-start`（`PerishLab/15`）保留为冷启动一期基线归档；`PerishLab/hanlin` Issues 与 pull requests 记录有界工作、决策、探测证据和验收。代码、Claims、Boundaries 归 Concord 管理的 Space。Hanlin 本地账本 `ledger.json`、`ledger.lock`、`serve-<formation>.lock` 位于 `--home` 或 `HANLIN_HOME` 指定目录；默认 `plumb::config::data("hanlin")`（Linux/macOS 为 `~/.hanlin`，Windows 为 `%LOCALAPPDATA%\hanlin`）。Harness transcript 留在各 vendor CLI 自有状态目录。
 
 产品配置及发布目标以 `plumb.toml` 为准；主要实现位于 `crates/lib`、`crates/cli`。CLI 命令与参数以 `hanlin <command> --help` 为准，尤其 `hanlin skill --help` 管理 hosted agent seats。
 
 ### Gaps
 
-Claude 的 resident subprocess adaptor（`stream-json`）仍由 [PerishLab/hanlin#1](https://github.com/PerishLab/hanlin/issues/1) 跟踪。
+Claude 的 resident subprocess adaptor（`stream-json`）已独立拆出，由 [PerishLab/hanlin#149](https://github.com/PerishLab/hanlin/issues/149) 跟踪。
 
 ## Verification
 
