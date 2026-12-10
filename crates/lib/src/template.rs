@@ -34,6 +34,7 @@ impl Store {
                 policy: Policy::Autonomous,
                 charter: String::new(),
                 charters: BTreeMap::new(),
+                env: BTreeMap::new(),
             });
         let tier = spec.tier.unwrap_or_default();
         if spec.supply.is_empty() && item.pool(tier).is_empty() {
@@ -53,6 +54,46 @@ impl Store {
         }
         self.ledger.templates.insert(spec.name, item.clone());
         Ok(item)
+    }
+
+    pub fn environ(
+        &mut self,
+        name: &str,
+        vars: BTreeMap<String, String>,
+        clear: bool,
+    ) -> Outcome<Template> {
+        for key in vars.keys() {
+            if key.trim().is_empty() {
+                return Err(Fault::new(
+                    Class::Input,
+                    "environment variable key required",
+                ));
+            }
+            if key.contains('=') || key.contains('\0') {
+                return Err(Fault::new(
+                    Class::Input,
+                    format!("invalid environment variable key: {key}"),
+                ));
+            }
+            if key.eq_ignore_ascii_case("HANLIN_DEPTH") {
+                return Err(Fault::new(
+                    Class::Input,
+                    "reserved environment variable: HANLIN_DEPTH",
+                ));
+            }
+        }
+        let item = self
+            .ledger
+            .templates
+            .get_mut(name)
+            .ok_or_else(|| Fault::new(Class::Missing, format!("unknown template: {name}")))?;
+        if clear {
+            item.env.clear();
+        }
+        for (key, val) in vars {
+            item.env.insert(key, val);
+        }
+        Ok(item.clone())
     }
 
     pub fn undefine(&mut self, name: &str) -> Outcome<Template> {

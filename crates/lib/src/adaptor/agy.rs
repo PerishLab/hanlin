@@ -1,4 +1,4 @@
-use super::rpc::{self, Frame, Stderr, launch, reader, send, watch};
+use super::rpc::{self, Frame, Spawn, Stderr, launch, reader, send, watch};
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event, failure};
 use crate::error::{Class, Fault, Outcome};
@@ -24,12 +24,14 @@ pub struct Agy {
 
 impl Agy {
     pub fn connect(boot: Boot) -> Outcome<Self> {
-        let mut child = launch(
-            "HANLIN_MOCK_AGY",
-            "agy",
-            args(boot.policy),
-            (&boot.cwd, boot.policy, boot.effort.as_deref()),
-        )?;
+        let spec = Spawn {
+            cwd: &boot.cwd,
+            policy: boot.policy,
+            effort: boot.effort.as_deref(),
+            env: &boot.env,
+        };
+        let mut child = launch("HANLIN_MOCK_AGY", "agy", args(boot.policy), spec)
+            .map_err(|err| Fault::new(err.class, rpc::enrich(Vendor::Agy, err.detail)))?;
         let stdin = child
             .stdin
             .take()
@@ -61,7 +63,8 @@ impl Agy {
             }
             let ev = client.evidence();
             client.shutdown();
-            return Err(Fault::new(err.class, ev.attach(err.detail)));
+            let detail = rpc::enrich(Vendor::Agy, ev.attach(err.detail));
+            return Err(Fault::new(err.class, detail));
         }
         Ok(client)
     }
@@ -181,7 +184,10 @@ impl Agy {
     fn reply(&mut self, msg: Value) -> Option<Event> {
         match rpc::probe(&mut self.stdin, &msg, self.policy) {
             Ok(action) => {
-                let ev = action.event();
+                let ev = action.event().map(|ev| match ev {
+                    Event::Auth(text) => Event::Auth(rpc::enrich(Vendor::Agy, text)),
+                    other => other,
+                });
                 if ev.is_some() {
                     self.clear();
                 }

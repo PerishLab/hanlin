@@ -12,11 +12,12 @@ use crate::process::{resolve, validcwd};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Draft;
 use hanlin::engine::Request;
-use hanlin::error::Outcome;
+use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::Observation;
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 struct Dispatcher {
@@ -133,17 +134,24 @@ impl Dispatcher {
                 supply,
                 charter,
                 policy: mode,
+                env,
+                clear,
             } => {
                 let items = candidates(&supply)?;
+                let vars = environ(&env)?;
                 self.mutate(|s| {
-                    s.define(Spec {
-                        name,
+                    let tpl = s.define(Spec {
+                        name: name.clone(),
                         summary,
                         tier: tier.map(level),
                         charter,
                         supply: items,
                         policy: mode.map(policy),
-                    })
+                    })?;
+                    if clear || !vars.is_empty() {
+                        return s.environ(&name, vars, clear);
+                    }
+                    Ok(tpl)
                 })
             }
             Preset::Remove { name } => self.mutate(|s| s.undefine(&name)),
@@ -247,4 +255,36 @@ impl Dispatcher {
     fn emit<T: Serialize>(&self, value: &T) -> Outcome<String> {
         render(value, self.pretty)
     }
+}
+
+fn environ(raw: &[String]) -> Outcome<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for item in raw {
+        let Some((key, val)) = item.split_once('=') else {
+            return Err(Fault::new(
+                Class::Input,
+                format!("environment variable must be KEY=VALUE: {item}"),
+            ));
+        };
+        if key.trim().is_empty() {
+            return Err(Fault::new(
+                Class::Input,
+                "environment variable key required",
+            ));
+        }
+        if key.contains('\0') {
+            return Err(Fault::new(
+                Class::Input,
+                format!("invalid environment variable key: {key}"),
+            ));
+        }
+        if key.eq_ignore_ascii_case("HANLIN_DEPTH") {
+            return Err(Fault::new(
+                Class::Input,
+                "reserved environment variable: HANLIN_DEPTH",
+            ));
+        }
+        out.insert(key.to_owned(), val.to_owned());
+    }
+    Ok(out)
 }
