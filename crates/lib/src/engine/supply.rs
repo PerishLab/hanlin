@@ -215,6 +215,7 @@ fn snapshot(req: &Request, tpl: &Template, tier: Tier, cand: &Candidate) -> Snap
         cwd: req.cwd.clone(),
         policy: tpl.policy,
         charter: tpl.charter(tier),
+        env: tpl.env.clone(),
     }
 }
 

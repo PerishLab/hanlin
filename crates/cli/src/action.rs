@@ -18,6 +18,17 @@ pub enum Preset {
         charter: Option<String>,
         #[arg(long, value_enum)]
         policy: Option<Access>,
+        #[arg(
+            long = "env",
+            value_name = "KEY=VALUE",
+            help = "Non-secret environment variable passed to worker processes (do not store credentials; secrets belong in Runseal or vendor login state, toolchains in Plumb/Workshop)"
+        )]
+        env: Vec<String>,
+        #[arg(
+            long = "clear-env",
+            help = "Clear existing template environment variables before applying --env"
+        )]
+        clear: bool,
     },
     Remove {
         #[arg(long)]

@@ -174,6 +174,7 @@ impl Runner {
             ),
             resume: b.session.clone(),
             policy: b.snapshot.policy,
+            env: b.snapshot.env.clone(),
         })?;
         let (sid, conf) = session.identity();
         let info = Link {

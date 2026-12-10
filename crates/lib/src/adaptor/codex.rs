@@ -1,7 +1,7 @@
 mod flow;
 
 use super::meter::Meter;
-use super::rpc::{self, Frame, Stderr, launch, reader, send, wait};
+use super::rpc::{self, Frame, Spawn, Stderr, launch, reader, send, wait};
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event};
 use crate::error::{Class, Fault, Outcome};
@@ -48,7 +48,12 @@ impl Codex {
         if let Some(ref val) = opt {
             args.extend(["-c", val.as_str()]);
         }
-        let spec = (boot.cwd.as_path(), boot.policy, boot.effort.as_deref());
+        let spec = Spawn {
+            cwd: boot.cwd.as_path(),
+            policy: boot.policy,
+            effort: boot.effort.as_deref(),
+            env: &boot.env,
+        };
         let mut child = launch("HANLIN_MOCK_CODEX", "codex", &args, spec)?;
         let stdin = child
             .stdin

@@ -1,4 +1,4 @@
-use super::rpc::{self, Frame, Stderr, launch, reader, send, watch};
+use super::rpc::{self, Frame, Spawn, Stderr, launch, reader, send, watch};
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event, failure};
 use crate::error::{Class, Fault, Outcome};
@@ -24,12 +24,13 @@ pub struct Grok {
 
 impl Grok {
     pub fn connect(boot: Boot) -> Outcome<Self> {
-        let mut child = launch(
-            "HANLIN_MOCK_GROK",
-            "grok",
-            args(boot.policy),
-            (&boot.cwd, boot.policy, boot.effort.as_deref()),
-        )?;
+        let spec = Spawn {
+            cwd: &boot.cwd,
+            policy: boot.policy,
+            effort: boot.effort.as_deref(),
+            env: &boot.env,
+        };
+        let mut child = launch("HANLIN_MOCK_GROK", "grok", args(boot.policy), spec)?;
         let stdin = child
             .stdin
             .take()

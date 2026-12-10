@@ -38,6 +38,7 @@ fn boot(vendor: Vendor, model: &str, effort: Option<&str>, policy: Policy) -> Bo
         primer: "rules-primer".to_owned(),
         resume: None,
         policy,
+        env: Default::default(),
     }
 }
 

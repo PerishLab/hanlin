@@ -1,10 +1,16 @@
+mod launch;
+mod session;
+
+pub(crate) use launch::python;
+pub use launch::{Spawn, launch};
+pub(crate) use session::enrich;
+pub use session::{annotate, isolated};
+
 use crate::error::{Class, Fault, Outcome};
 use crate::model::Policy;
 use serde_json::{Value, json};
-use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -280,53 +286,4 @@ fn refuse(id: &Value, method: &str) -> Value {
     }
     let error = json!({"code": -32601, "message": "method not supported"});
     json!({"jsonrpc": "2.0", "id": id, "error": error})
-}
-
-pub(crate) fn python() -> &'static str {
-    if cfg!(windows) { "python" } else { "python3" }
-}
-
-pub fn launch(
-    mockvar: &str,
-    bin: &str,
-    args: &[&str],
-    spec: (&Path, Policy, Option<&str>),
-) -> Outcome<Child> {
-    let (cwd, policy, effort) = spec;
-    if !cwd.is_dir() {
-        return Err(Fault::new(
-            Class::State,
-            format!("working directory missing: {}", cwd.display()),
-        ));
-    }
-    let mut cmd = if let Ok(script) = env::var(mockvar)
-        && !script.trim().is_empty()
-    {
-        let tag = match policy {
-            Policy::Autonomous => "autonomous",
-            Policy::Inherit => "inherit",
-        };
-        let mut c = Command::new(python());
-        c.arg("-u")
-            .arg(script)
-            .env("PYTHONUTF8", "1")
-            .env("HANLIN_POLICY", tag);
-        if let Some(eff) = effort {
-            c.env("HANLIN_EFFORT", eff);
-        } else {
-            c.env_remove("HANLIN_EFFORT");
-        }
-        c
-    } else {
-        let mut c = Command::new(bin);
-        c.args(args);
-        c
-    };
-    cmd.current_dir(cwd)
-        .env("HANLIN_DEPTH", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| Fault::new(Class::State, format!("spawn {bin}: {e}")))
 }

@@ -34,6 +34,7 @@ fn boot(vendor: Vendor, policy: Policy) -> Boot {
         primer: "p".to_owned(),
         resume: None,
         policy,
+        env: Default::default(),
     }
 }
 

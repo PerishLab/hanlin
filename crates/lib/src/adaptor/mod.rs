@@ -12,7 +12,9 @@ use crate::model::{Delivery, Policy, Usage, Vendor};
 use agy::Agy;
 use codex::Codex;
 use grok::Grok;
+pub use rpc::{annotate, isolated};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 pub use trace::Evidence;
 
@@ -24,6 +26,7 @@ pub struct Boot {
     pub primer: String,
     pub resume: Option<String>,
     pub policy: Policy,
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -136,7 +139,13 @@ pub(crate) fn classify(detail: String) -> Event {
 }
 
 fn report(detail: String, error: &Value, vendor: Vendor) -> Event {
-    outcome(diagnose(error, vendor), detail)
+    let cause = diagnose(error, vendor);
+    let detail = if cause == Some(Cause::Auth) {
+        rpc::enrich(vendor, detail)
+    } else {
+        detail
+    };
+    outcome(cause, detail)
 }
 
 fn outcome(cause: Option<Cause>, detail: String) -> Event {
