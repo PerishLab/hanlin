@@ -1,6 +1,6 @@
 mod setup;
 use crate::command::Command;
-use crate::parse::{caller, codex, level, origin, pair, render, runtime};
+use crate::parse::{agy, caller, codex, level, origin, pair, render, runtime};
 use crate::process::{Boot, attach, binary, log, resolve, spawn, validcwd, verify};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Task;
@@ -137,7 +137,7 @@ impl Host<'_> {
         let source = if req.skip {
             None
         } else {
-            origin(&req.origin)?.or_else(codex)
+            origin(&req.origin)?.or_else(agy).or_else(codex)
         };
         req.boot.cwd = resolve(&req.boot.cwd)?;
         let exe = binary()?;
