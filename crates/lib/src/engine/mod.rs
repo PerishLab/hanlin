@@ -280,6 +280,6 @@ pub(crate) fn missing(kind: &str, name: &str) -> Fault {
 }
 
 fn blocks(ob: &Obligation) -> bool {
-    ob.state == State::Pending
+    matches!(ob.state, State::Pending | State::Blocked)
         || (ob.state == State::Submitted && matches!(ob.duty, Duty::Implement | Duty::Repair))
 }

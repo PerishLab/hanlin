@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 pub struct Frame {
     pub closed: bool,
+    pub held: bool,
     pub pending: Vec<Obligation>,
     pub posts: Vec<Post>,
     pub bindings: BTreeMap<String, Binding>,
@@ -127,6 +128,11 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         .filter(|o| o.formation == formation && o.state == State::Pending)
         .cloned()
         .collect();
+    let held = store
+        .ledger
+        .obligations
+        .values()
+        .any(|ob| ob.formation == formation && ob.state == State::Blocked);
     let posts: Vec<Post> = store
         .ledger
         .posts
@@ -149,6 +155,7 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
     }
     Ok(Frame {
         closed: false,
+        held,
         pending,
         posts,
         bindings,
@@ -165,6 +172,7 @@ fn active(item: &Binding, cur: u64) -> bool {
 fn empty() -> Frame {
     Frame {
         closed: true,
+        held: false,
         pending: Vec::new(),
         posts: Vec::new(),
         bindings: BTreeMap::new(),
@@ -196,6 +204,15 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
 }
 
 impl Store {
+    pub(super) fn unsettled(&self, obligation: Option<u64>) -> Option<u64> {
+        obligation.filter(|id| {
+            self.ledger
+                .obligations
+                .get(id)
+                .is_some_and(|ob| matches!(ob.state, State::Pending | State::Blocked))
+        })
+    }
+
     pub(super) fn earliest(&self, formation: &str, seat: &str, ids: &[u64]) -> Option<Obligation> {
         for id in ids {
             if let Some(ob) = self.ledger.obligations.get(id)

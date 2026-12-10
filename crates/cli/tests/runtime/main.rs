@@ -1,3 +1,4 @@
+mod block;
 #[cfg(windows)]
 mod job;
 

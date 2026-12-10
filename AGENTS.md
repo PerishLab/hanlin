@@ -39,9 +39,11 @@ Seat 名称 `verifier` 与 `verifier-*` 保留给验证席。默认 `author` 配
 
 每次变更或结清都核验当前 Binding；已替换 worker 的延迟请求不得更改席位。验证必须绑定具体 artifact、author worker 与 Binding，角色切换也不得自审。Provisioning 失败须记录 stale Binding、failed observation 并唤醒协调者。拒绝验证时自动 `Repair` 受 Formation 的 `--repairs` 限制（默认 `1`，`0` 表示首次拒绝即升级）；达到上限后发 `@coordinator` escalation，不自动再建 Repair，人工 `obligation assign --duty repair` 仍可用。Verify prompt 以任务、验收、声明边界和仓库门禁为审查范围，不因范围外建议阻止批准。
 
-发布 Post 只推进板 sequence（以 `#<sequence>` 表示），不推进其他读者 Cursor，也不唤醒空闲 worker。Cursor 仅由读者明确确认推进。历史 `read --formation <ID> --sequence <REF>`、`usage` 与 `mount read` 必须只读，不改变账本、revision、cursor 或 seat activity；未知 Formation 的 `usage --formation` 报缺失。`mount read` 只匹配 Origin 三项均相同的 Formation，禁止泄露无 Origin 的旧记录或其他 Origin，并将分页与 cursor token 绑定请求 Origin。
+发布 Post 推进板 sequence（以 `#<sequence>` 表示）。空闲 worker 仅由义务分派或恢复唤醒。Cursor 仅由读者明确确认推进。历史 `read --formation <ID> --sequence <REF>`、`usage` 与 `mount read` 必须只读，不改变账本、revision、cursor 或 seat activity；未知 Formation 的 `usage --formation` 报缺失。`mount read` 只匹配 Origin 三项均相同的 Formation，禁止泄露无 Origin 的旧记录或其他 Origin，并将分页与 cursor token 绑定请求 Origin。
 
 活动 Obligation 唤醒空闲席位；对忙碌 worker 的新鲜 `@seat` 提及使用 `busy_append`。`post --mention <seat> --reply` 原子建立 `Decide` obligation，不触发 verifier 晋升；无论目标忙闲均分派，空闲时唤醒、运行中 steer。提交 Decide 时，若未显式给出 Post，则关联该 Binding 已发布的回复，或在同一事务中发布答案并结清责任。
+
+席位需停手等待裁决时，先发帖提及 `@coordinator`，再在本轮执行 `hanlin obligation block --obligation <ID> --binding <BINDING> --reason "<摘要>" [--post <SEQ>]`。只有当前活跃 Binding 可将 `Pending` 义务置为 `Blocked`。当前轮次结束后，守护进程保留热会话，Caller 收到 `attention`，`status` 展示挂起义务及原因。无其他在途工作时，`wait --settled` 返回待裁决状态。其他作者发帖提及该席位会恢复原义务，并将回帖交给同一热会话。席位仅发请示帖便结束轮次时，首轮提醒会给出显式挂起和结清命令。
 
 记录 Post 与 Obligation 只证明协作意图；pipe 写入、输入回显或 backend `queued` 均不证明模型已消费。活动 turn 的 obligation 持久标记为 `inflight`；serve 重启或断连导致消费结果未确认时，将 Binding 标为 `stale`、观察记为 `unknown`，停止盲目重试，并让 `wait --settled` 可见地解除阻塞。关闭的 Formation 拒绝 `publish`、`assign`、`bind`、`submit`、`judge`；Obligation 的 `against` 不得跨 Formation。
 

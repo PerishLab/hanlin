@@ -135,6 +135,19 @@ pub enum Work {
         #[arg(long)]
         against: Option<u64>,
     },
+    #[command(
+        about = "Pause a pending obligation while awaiting a board reply, keeping the worker session hot"
+    )]
+    Block {
+        #[arg(long)]
+        obligation: u64,
+        #[arg(long)]
+        binding: u64,
+        #[arg(long)]
+        reason: String,
+        #[arg(long)]
+        post: Option<u64>,
+    },
     Submit {
         #[arg(long)]
         obligation: u64,

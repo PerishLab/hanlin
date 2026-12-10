@@ -1,5 +1,6 @@
 use super::git;
 use crate::model::{Duty, Obligation, Post};
+use crate::template::GUIDANCE;
 use std::path::Path;
 
 pub struct Envelope<'a> {
@@ -20,7 +21,8 @@ pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Optio
     let mut text = format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
          Never invoke vendor-native swarm or subagent tools. Route further delegation through @coordinator.\n\
-         Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).",
+         Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).\n\
+         {GUIDANCE}",
         exe.display(),
         home.display(),
     );
@@ -70,13 +72,15 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
             ob.id, ctx.binding
         ),
     };
+    let pause = pause(&cli, ob.id, ctx.binding);
     match ob.duty {
         Duty::Decide => format!(
             "{header}\n\n\
              Steps:\n\
              1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
-             2. Submit your answer before ending your turn. This records the board reply and settles the obligation:\n\
-                `{action}`",
+             2. Submit your answer when ready. This records the board reply and settles the obligation:\n\
+                `{action}`\n\
+             {pause}",
             ctx.formation, ctx.seat, ctx.formation,
         ),
         Duty::Verify => format!(
@@ -87,9 +91,10 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
              3. Anchor judgment strictly to the stated task, acceptance criteria, claimed boundary, and repository gates: reject (`--approved false --repair {owner}`) only for concrete defects, regressions, out-of-claim edits, or unmet requirements/gate failures.\n\
              4. Do not block approval on out-of-scope enhancements, speculative refactors, or optional follow-up ideas; record non-blocking suggestions for `@coordinator` in the board post while settling `--approved true`.\n\
              5. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-             6. REQUIRED before ending your turn — settle the obligation:\n\
+             6. When review is complete, settle the obligation before ending your turn:\n\
                 `{action}`\n\
-             (When approving as verifier, omit `--repair {owner}`.)",
+             (When approving as verifier, omit `--repair {owner}`.)\n\
+             {pause}",
             ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
         ),
         Duty::Implement | Duty::Repair => format!(
@@ -99,25 +104,43 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
              2. Complete the work directly in the workspace.\n\
              3. When the task asks to leave changes uncommitted in a Git worktree for coordinator landing/proof, stage all intended modifications and new files (`git add`) before running final repository verification checks, and leave them staged and uncommitted when settling the obligation.\n\
              4. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-             5. REQUIRED before ending your turn — settle the obligation:\n\
-                `{action}`",
+             5. When work is complete, settle the obligation before ending your turn:\n\
+                `{action}`\n\
+             {pause}",
             ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
         ),
     }
 }
 
-pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation) -> String {
+pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation, asked: bool) -> String {
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
-    match ob.duty {
+    let action = match ob.duty {
         Duty::Verify => format!(
-            "Obligation #{} is still pending. Run `{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"...\"` now to settle your review.",
-            ob.id, ob.id, ctx.binding
+            "{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"...\"",
+            ob.id, ctx.binding
         ),
         _ => format!(
-            "Obligation #{} is still pending. Run `{cli} obligation submit --obligation {} --binding {} --artifact \"...\"` now to record your deliverable.",
-            ob.id, ob.id, ctx.binding
+            "{cli} obligation submit --obligation {} --binding {} --artifact \"...\"",
+            ob.id, ctx.binding
         ),
+    };
+    if asked {
+        return format!(
+            "Obligation #{} is still pending after your @coordinator post. {} If your work is complete, run `{action}` now to settle it.",
+            ob.id,
+            pause(&cli, ob.id, ctx.binding)
+        );
     }
+    format!(
+        "Obligation #{} is still pending. Run `{action}` now to settle it.",
+        ob.id
+    )
+}
+
+fn pause(cli: &str, id: u64, binding: u64) -> String {
+    format!(
+        "If you need to wait for a coordinator decision, make sure you have posted to @coordinator and run `{cli} obligation block --obligation {id} --binding {binding} --reason \"<summary>\"` now to keep this session available."
+    )
 }
 
 pub fn nudge(ctx: &Envelope<'_>, post: &Post, obligation: Option<u64>) -> String {

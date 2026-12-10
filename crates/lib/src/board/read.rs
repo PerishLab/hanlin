@@ -87,5 +87,7 @@ impl Store {
 }
 
 fn due(ob: &Obligation, formation: &str, reader: &str) -> bool {
-    ob.formation == formation && ob.seat == reader && ob.state == State::Pending
+    ob.formation == formation
+        && ob.seat == reader
+        && matches!(ob.state, State::Pending | State::Blocked)
 }

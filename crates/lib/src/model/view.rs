@@ -22,6 +22,8 @@ pub struct View {
     pub origin: Option<Origin>,
     pub seats: Vec<Slot>,
     pub waiting: Vec<Obligation>,
+    #[serde(default)]
+    pub blocked: Vec<Obligation>,
     pub reviews: Vec<Obligation>,
     pub awaiting: Vec<u64>,
     pub closable: bool,

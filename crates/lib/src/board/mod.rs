@@ -1,3 +1,4 @@
+mod block;
 mod judge;
 mod read;
 mod reply;
@@ -8,6 +9,7 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Duty, Lifecycle, Obligation, Post, State, Timing, Window};
 use crate::store::Store;
 
+pub use block::Block;
 pub use read::sequence;
 pub use reply::targets;
 
@@ -85,6 +87,7 @@ impl Store {
             reply: draft.reply,
         };
         self.ledger.posts.push(post.clone());
+        self.resume(&post);
         if post.reply {
             self.route(&post)?;
         } else {
@@ -135,6 +138,8 @@ impl Store {
             author: None,
             worker: None,
             verdict: None,
+            prior: None,
+            resume: None,
             timing: window.or(inherited).map(Timing::new),
         };
         self.ledger.obligations.insert(id, item.clone());

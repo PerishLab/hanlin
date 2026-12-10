@@ -103,6 +103,7 @@ pub(super) fn duty(val: Duty) -> &'static str {
 pub(super) fn state(val: State) -> &'static str {
     match val {
         State::Pending => "pending",
+        State::Blocked => "blocked",
         State::Submitted => "submitted",
         State::Approved => "approved",
         State::Rejected => "rejected",

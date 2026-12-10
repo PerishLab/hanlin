@@ -6,7 +6,7 @@ use crate::engine::Link;
 use crate::error::Outcome;
 use crate::model::{Binding, Delivery, Duty, Obligation, Observation, Post};
 use crate::store::Store;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Instant, SystemTime};
 
 impl Runner {
@@ -43,7 +43,7 @@ impl Runner {
         let ob = self
             .workers
             .get(seat)
-            .and_then(|w| w.outstanding.iter().next().copied());
+            .and_then(|w| w.outstanding.keys().next().copied());
         let item = self.note(seat, binding, ob, pair);
         self.ackdispatch(seat, None, item)
     }
@@ -52,7 +52,7 @@ impl Runner {
         let Some((binding, ids)) = self
             .workers
             .get(seat)
-            .map(|w| (w.binding, w.outstanding.iter().copied().collect::<Vec<_>>()))
+            .map(|w| (w.binding, w.outstanding.keys().copied().collect::<Vec<_>>()))
         else {
             return Ok(());
         };
@@ -81,7 +81,7 @@ impl Runner {
         let idle = self
             .workers
             .get(seat)
-            .is_none_or(|w| !w.session.busy() && !w.outstanding.contains(&ob.id));
+            .is_none_or(|w| !w.session.busy() && !w.outstanding.contains_key(&ob.id));
         if !idle {
             return Ok(());
         }
@@ -105,7 +105,14 @@ impl Runner {
             seat: s,
             cwd: c.as_deref(),
         });
-        let text = brief(&self.ctx(seat, b.id), ob, pass);
+        let ctx = self.ctx(seat, b.id);
+        let mut text = brief(&ctx, ob, pass);
+        if let Some(post) = snap.posts.iter().find(|p| ob.resume == Some(p.sequence)) {
+            text.push_str(&format!(
+                "\n\nResume this obligation following board post #{} from `{}`:\n{}",
+                post.sequence, post.author, post.body
+            ));
+        }
         Store::mutate(&self.cfg.home, |s| {
             s.flight(&self.cfg.formation, seat, (b.id, ob.id))
         })
@@ -115,13 +122,12 @@ impl Runner {
         };
         match w.session.send(&text) {
             Ok(delivery) => {
-                w.outstanding.insert(ob.id);
+                w.outstanding.insert(ob.id, snap.latest);
                 w.watermark = w.watermark.max(snap.latest);
-                if let Some(seq) = ob.post {
-                    w.steered.insert(seq);
-                }
+                let reference = ob.resume.or(ob.post);
+                w.steered.extend(reference);
                 let item = self.note(seat, b.id, Some(ob.id), (delivery, "dispatched".to_owned()));
-                self.ackdispatch(seat, ob.post, item)
+                self.ackdispatch(seat, reference, item)
             }
             Err(err) => self.abort(seat, b.id, (Some(ob.id), err)),
         }
@@ -187,7 +193,7 @@ impl Runner {
                 seat: seat.to_owned(),
                 binding: b.id,
                 session,
-                outstanding: BTreeSet::new(),
+                outstanding: BTreeMap::new(),
                 reminded: BTreeSet::new(),
                 steered,
                 watermark: snap.latest,
@@ -198,6 +204,12 @@ impl Runner {
     }
 
     pub(super) fn push(&mut self, seat: &str, post: &Post, pending: &[Obligation]) -> Outcome<()> {
+        if pending
+            .iter()
+            .any(|ob| ob.seat == seat && ob.resume == Some(post.sequence))
+        {
+            return Ok(());
+        }
         let Some((bid, busy)) = self
             .workers
             .get(seat)
@@ -242,12 +254,12 @@ impl Runner {
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
-        let fallback = decide.or_else(|| w.outstanding.iter().next().copied());
+        let fallback = decide.or_else(|| w.outstanding.keys().next().copied());
         match w.session.send(&text) {
             Ok(delivery) => {
                 w.steered.insert(post.sequence);
                 if let Some(oid) = decide {
-                    w.outstanding.insert(oid);
+                    w.outstanding.insert(oid, post.sequence);
                 }
                 let item = self.note(seat, bid, decide, (delivery, "busy_append".to_owned()));
                 self.ackdispatch(seat, Some(post.sequence), item)

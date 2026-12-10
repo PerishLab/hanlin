@@ -224,7 +224,7 @@ fn pending(ob: &Obligation, formation: &str, seat: &str) -> Option<u64> {
     if ob.formation != formation || ob.seat != seat {
         return None;
     }
-    if ob.duty == Duty::Verify && ob.state == State::Pending {
+    if ob.duty == Duty::Verify && matches!(ob.state, State::Pending | State::Blocked) {
         return ob.against;
     }
     None

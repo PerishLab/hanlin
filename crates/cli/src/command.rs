@@ -110,7 +110,10 @@ pub enum Command {
         since: u64,
         #[arg(long, default_value_t = 60)]
         timeout: u64,
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Wait for settlement or a state requiring coordinator attention"
+        )]
         settled: bool,
     },
     Serve {

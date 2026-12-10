@@ -117,7 +117,16 @@ impl Store {
             .ledger
             .obligations
             .values()
-            .filter(|o| o.formation == formation && o.state != State::Pending)
+            .filter(|o| {
+                o.formation == formation && !matches!(o.state, State::Pending | State::Blocked)
+            })
+            .cloned()
+            .collect();
+        let blocked: Vec<Obligation> = self
+            .ledger
+            .obligations
+            .values()
+            .filter(|o| o.formation == formation && o.state == State::Blocked)
             .cloned()
             .collect();
         let awaiting = reviews
@@ -125,7 +134,7 @@ impl Store {
             .filter(|o| submitted(o) && engine::paired(form, &o.seat).is_none())
             .map(|o| o.id)
             .collect();
-        let closable = waiting.is_empty() && !reviews.iter().any(submitted);
+        let closable = waiting.is_empty() && blocked.is_empty() && !reviews.iter().any(submitted);
         let unknowns = self
             .ledger
             .observations
@@ -144,6 +153,7 @@ impl Store {
             origin: form.origin.clone(),
             seats,
             waiting,
+            blocked,
             reviews,
             awaiting,
             closable,
@@ -168,7 +178,7 @@ impl Store {
                 .ledger
                 .obligations
                 .get(&id)
-                .is_some_and(|ob| ob.state == State::Pending),
+                .is_some_and(|ob| matches!(ob.state, State::Pending | State::Blocked)),
         }
     }
 }
@@ -188,17 +198,25 @@ pub fn settled(view: &View) -> bool {
     if !view.unknowns.is_empty() {
         return true;
     }
-    if !view.waiting.is_empty() || view.reviews.is_empty() {
+    if !view.waiting.is_empty() || (view.reviews.is_empty() && view.blocked.is_empty()) {
         return false;
     }
     if view.seats.iter().any(|s| {
-        s.active
-            .as_ref()
-            .is_some_and(|b| b.activity == Activity::Running)
+        s.active.as_ref().is_some_and(|b| {
+            b.lifecycle == Lifecycle::Active
+                && (b.activity == Activity::Running || !b.outstanding.is_empty())
+        })
     }) {
         return false;
     }
-    !view.reviews.iter().any(|o| submitted(o) && paired(view, o))
+    !view.reviews.iter().any(|o| {
+        submitted(o)
+            && paired(view, o)
+            && !view
+                .blocked
+                .iter()
+                .any(|review| review.duty == Duty::Verify && review.against == Some(o.id))
+    })
 }
 
 fn paired(view: &View, ob: &Obligation) -> bool {
