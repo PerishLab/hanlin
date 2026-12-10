@@ -13,9 +13,9 @@ use crate::model::{
 };
 use crate::store::Store;
 pub use provision::{preflight, provision};
-use radicula_lock::Wait;
+use radicula_lock::file::{Gate, Permit};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 use step::{Frame, failure, snapshot};
@@ -56,9 +56,14 @@ struct Failures {
     settlements: BTreeSet<(Vendor, String, String)>,
 }
 
+enum Stop {
+    Settled,
+    Idle,
+    Missing,
+}
+
 pub fn serve(cfg: Config) -> Outcome<bool> {
-    let gate = Store::exclusive(&cfg.home, &format!("serve-{}.lock", cfg.formation))?;
-    let Ok(mut held) = gate.acquire(Wait::immediate()) else {
+    let Some((mut gate, mut held)) = Store::seize(&cfg.home, &cfg.formation)? else {
         return Ok(false);
     };
     let mut runner = Runner {
@@ -70,30 +75,41 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
     };
     loop {
         let res = runner.drive();
-        drop(held);
-        if res.is_err() || !runner.pending() {
-            shutdown(&mut runner.workers);
-            return res.map(|()| true);
+        release(&mut runner.workers, (gate, held));
+        if matches!(res, Ok(Stop::Settled)) && runner.pending() {
+            let Some(pair) = Store::seize(&runner.cfg.home, &runner.cfg.formation)? else {
+                return Ok(true);
+            };
+            (gate, held) = pair;
+            continue;
         }
-        let Ok(next) = gate.acquire(Wait::immediate()) else {
-            shutdown(&mut runner.workers);
-            return Ok(true);
-        };
-        held = next;
+        return cease(&runner.cfg.home, &runner.cfg.formation, res);
     }
 }
 
-fn shutdown(workers: &mut BTreeMap<String, Worker>) {
+fn release(workers: &mut BTreeMap<String, Worker>, pair: (Gate, Permit)) {
     for w in workers.values_mut() {
         w.session.shutdown();
     }
+    workers.clear();
+    drop(pair);
+}
+
+fn cease(home: &Path, form: &str, stop: Outcome<Stop>) -> Outcome<bool> {
+    if !matches!(stop, Ok(Stop::Missing)) {
+        Store::reclaim(home, form);
+    }
+    stop.map(|_| true)
 }
 
 impl Runner {
-    fn drive(&mut self) -> Outcome<()> {
+    fn drive(&mut self) -> Outcome<Stop> {
         let mut quiet = Instant::now();
         let limit = Duration::from_secs(self.cfg.idle);
         loop {
+            if !self.cfg.home.exists() {
+                return Ok(Stop::Missing);
+            }
             let polled = self.poll()?;
             let done = self.step()?;
             if self.notify() {
@@ -102,12 +118,17 @@ impl Runner {
             }
             let busy = self.workers.values().any(|w| w.session.busy());
             if done && !busy {
-                return Ok(());
+                return Ok(Stop::Settled);
             }
             if busy || polled {
                 quiet = Instant::now();
             } else if quiet.elapsed() >= limit {
-                return Ok(());
+                if self.cfg.idle > 0 {
+                    return Ok(Stop::Idle);
+                }
+                if !self.pending() {
+                    return Ok(Stop::Settled);
+                }
             }
             thread::sleep(Duration::from_millis(80));
         }

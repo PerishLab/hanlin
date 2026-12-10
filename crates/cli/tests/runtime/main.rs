@@ -25,6 +25,7 @@ for raw in sys.stdin:
         if mode == "crash": sys.exit(1)
         if mode == "perm": send({"jsonrpc": "2.0", "id": 99, "method": "session/request_permission", "params": {}}); continue
         if mode == "promptfail": send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32001, "message": "prompt boom"}}); continue
+        if mode == "quiet": send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
         text = m["params"]["prompt"][0]["text"]
         if pending is not None:
             old_id, cmd = pending
@@ -138,6 +139,18 @@ impl Env {
     fn wait(&self, form: &str, timeout: &str) -> Value {
         let line = format!("wait|--formation|{form}|--settled|--timeout|{timeout}");
         self.run(&line)
+    }
+
+    #[rustfmt::skip]
+    fn linger(&self, form: &str) {
+        let start = Instant::now();
+        let mut child = self.cmd(&format!("serve|--formation|{form}|--cwd|CWD|--template|solo|--idle|1")).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().expect("spawn");
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("wait") { break status; }
+            assert!(start.elapsed() < Duration::from_secs(8));
+            thread::sleep(Duration::from_millis(50));
+        };
+        assert!(status.success());
     }
 }
 
@@ -300,4 +313,28 @@ fn inheritauth() {
         stalled(&view, "auth", "inherit policy");
         assert_eq!(view["seats"][0]["active"]["snapshot"]["policy"], "inherit");
     }
+}
+
+#[test]
+#[rustfmt::skip]
+fn idle() {
+    let env = Env::new("quiet");
+    env.template("solo", &["agy:gemini-4-argon-medium"]);
+    env.run("formation|create|--id|f-quiet|--goal|g|--seat|author:author");
+    env.run("obligation|assign|--formation|f-quiet|--seat|author|--duty|implement|--summary|w");
+    env.linger("f-quiet");
+    let book = ledger(&env.home);
+    assert!(book["obligations"].as_object().expect("o").values().any(|o| o["state"] == "pending"));
+}
+
+#[test]
+fn reclaim() {
+    let env = Env::new("solo");
+    env.template("solo", &["agy:gemini-4-argon-medium"]);
+    env.run("formation|create|--id|f-lock|--goal|g|--seat|author:author");
+    env.linger("f-lock");
+    let lock = env.home.join("serve-f-lock.lock");
+    assert!(lock.exists());
+    env.run("formation|close|--id|f-lock");
+    assert!(!lock.exists());
 }
