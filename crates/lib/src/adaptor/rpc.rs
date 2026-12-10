@@ -1,6 +1,6 @@
 use crate::error::{Class, Fault, Outcome};
 use crate::model::Policy;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -138,6 +138,148 @@ fn check(frame: Frame, id: u64, label: &str) -> Outcome<Option<Value>> {
         }
         Frame::Closed => Err(Fault::new(Class::State, format!("{label}: stream closed"))),
     }
+}
+
+pub enum Action {
+    Pass,
+    Auth(String),
+    Deny(String),
+}
+
+impl Action {
+    pub fn event(self) -> Option<super::Event> {
+        match self {
+            Self::Pass => None,
+            Self::Auth(text) => Some(super::Event::Auth(text)),
+            Self::Deny(text) => Some(super::Event::Unknown(text)),
+        }
+    }
+}
+
+pub fn asked(msg: &Value) -> bool {
+    msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null())
+}
+
+pub fn probe(stdin: &mut ChildStdin, msg: &Value, policy: Policy) -> Outcome<Action> {
+    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+    let id = msg.get("id").cloned().unwrap_or(Value::Null);
+    if method == "session/request_permission" && policy == Policy::Autonomous {
+        send(stdin, &grant(&id, msg.get("params")))?;
+        return Ok(Action::Pass);
+    }
+    let _ = send(stdin, &refuse(&id, method));
+    let tag = match policy {
+        Policy::Autonomous => "autonomous",
+        Policy::Inherit => "inherit",
+    };
+    if method == "session/request_permission" {
+        return Ok(Action::Auth(format!(
+            "server request {method} rejected under {tag} policy"
+        )));
+    }
+    Ok(Action::Deny(format!(
+        "unsupported server request {method} under {tag} policy"
+    )))
+}
+
+pub fn watch(
+    rx: &Receiver<Frame>,
+    stdin: &mut ChildStdin,
+    id: u64,
+    spec: (&str, Policy),
+) -> Outcome<Value> {
+    loop {
+        let frame = rx
+            .recv_timeout(Duration::from_secs(30))
+            .map_err(|_| Fault::new(Class::Timeout, format!("{} timeout", spec.0)))?;
+        if let Some(msg) = scan(frame, stdin, id, spec)? {
+            return Ok(msg);
+        }
+    }
+}
+
+fn scan(
+    frame: Frame,
+    stdin: &mut ChildStdin,
+    id: u64,
+    spec: (&str, Policy),
+) -> Outcome<Option<Value>> {
+    match frame {
+        Frame::Line(msg) => line(stdin, msg, id, spec),
+        Frame::Closed => Err(Fault::new(
+            Class::State,
+            format!("{}: stream closed", spec.0),
+        )),
+    }
+}
+
+fn line(
+    stdin: &mut ChildStdin,
+    msg: Value,
+    id: u64,
+    spec: (&str, Policy),
+) -> Outcome<Option<Value>> {
+    let (label, policy) = spec;
+    if asked(&msg) {
+        return fail(probe(stdin, &msg, policy)?, label);
+    }
+    if msg.get("id").and_then(Value::as_u64) != Some(id) {
+        return Ok(None);
+    }
+    if let Some(err) = msg.get("error") {
+        return Err(Fault::new(Class::State, format!("{label}: {err}")));
+    }
+    Ok(Some(msg))
+}
+
+fn fail(action: Action, label: &str) -> Outcome<Option<Value>> {
+    match action {
+        Action::Pass => Ok(None),
+        Action::Auth(text) => Err(Fault::new(
+            Class::Policy,
+            format!("{label}: auth approval requested: {text}"),
+        )),
+        Action::Deny(text) => Err(Fault::new(Class::Policy, format!("{label}: {text}"))),
+    }
+}
+
+fn grant(id: &Value, params: Option<&Value>) -> Value {
+    let picked = pick(params);
+    let chosen = picked.as_deref().unwrap_or("allow_once");
+    let outcome = json!({"outcome": "selected", "optionId": chosen});
+    let mut result = json!({"outcome": outcome});
+    if picked.is_none() {
+        result["approved"] = Value::Bool(true);
+    }
+    json!({"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+fn pick(params: Option<&Value>) -> Option<String> {
+    let list = params?.get("options")?.as_array()?;
+    let mut spare = None;
+    for item in list {
+        let Some(ident) = item.get("optionId").and_then(Value::as_str) else {
+            continue;
+        };
+        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+        if kind == "allow_once" || kind == "allow_always" {
+            return Some(ident.to_owned());
+        }
+        if spare.is_none() && ident.contains("allow") {
+            spare = Some(ident.to_owned());
+        }
+    }
+    spare
+}
+
+fn refuse(id: &Value, method: &str) -> Value {
+    if method == "session/request_permission" {
+        let outcome = json!({"outcome": "cancelled"});
+        let result = json!({"outcome": outcome});
+        return json!({"jsonrpc": "2.0", "id": id, "result": result});
+    }
+    let error = json!({"code": -32601, "message": "method not supported"});
+    json!({"jsonrpc": "2.0", "id": id, "error": error})
 }
 
 pub(crate) fn python() -> &'static str {
