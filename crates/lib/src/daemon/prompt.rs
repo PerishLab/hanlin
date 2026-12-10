@@ -1,3 +1,4 @@
+use super::git;
 use crate::model::{Duty, Obligation, Post};
 use std::path::Path;
 
@@ -33,9 +34,19 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
     let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
     let target = ob.artifact.as_deref().unwrap_or("(none)");
     let owner = origin.as_ref().map_or("author", |o| o.seat);
-    let cwdline = match (ob.duty, origin.and_then(|o| o.cwd)) {
+    let cwd = origin.and_then(|o| o.cwd);
+    let cwdline = match (ob.duty, cwd) {
         (Duty::Verify, Some(path)) => format!("\n- Target cwd: {}", path.display()),
         _ => String::new(),
+    };
+    let snap = if ob.duty == Duty::Verify {
+        cwd.and_then(git::snapshot)
+    } else {
+        None
+    };
+    let gitline = match snap {
+        Some(item) => format!("\n- Git snapshot: {}", item.summary()),
+        None => String::new(),
     };
     let reference = match ob.post {
         Some(seq) => format!("\n- Triggering post: #{seq}"),
@@ -44,7 +55,7 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
     let header = format!(
         "Hanlin Obligation #{} assigned to seat `{}` (binding `{}`):\n\
          - Duty: {:?}\n\
-         - Target artifact: {target}{cwdline}{reference}\n\
+         - Target artifact: {target}{cwdline}{gitline}{reference}\n\
          - Task: {}",
         ob.id, ctx.seat, ctx.binding, ob.duty, ob.summary,
     );

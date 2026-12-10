@@ -39,6 +39,7 @@ pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
         })
         .collect();
     for (vseat, sub) in ready {
+        let post = evidence(&store.ledger.posts, formation, &sub);
         let err = store.assign(Task {
             formation: formation.to_owned(),
             seat: vseat.clone(),
@@ -47,7 +48,7 @@ pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
                 "Independently verify obligation #{} ({})",
                 sub.id, sub.summary
             ),
-            post: sub.post,
+            post,
             artifact: sub.artifact,
             against: Some(sub.id),
         });
@@ -56,6 +57,15 @@ pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
         }
     }
     Ok(())
+}
+
+fn evidence(posts: &[Post], formation: &str, sub: &Obligation) -> Option<u64> {
+    posts
+        .iter()
+        .filter(|p| p.formation == formation && p.author == sub.seat && p.id >= sub.id)
+        .map(|p| p.sequence)
+        .max()
+        .or(sub.post)
 }
 
 pub(super) fn readyvseats(store: &Store, formation: &str) -> Vec<String> {
