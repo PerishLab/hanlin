@@ -4,6 +4,7 @@ mod repair;
 mod slot;
 mod supply;
 mod usage;
+mod verify;
 mod window;
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::engine::Request;

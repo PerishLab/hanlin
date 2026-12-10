@@ -1,4 +1,5 @@
 mod finish;
+mod git;
 mod notify;
 pub mod prompt;
 mod provision;
