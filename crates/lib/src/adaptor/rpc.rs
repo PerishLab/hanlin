@@ -293,6 +293,12 @@ pub fn launch(
     spec: (&Path, Policy, Option<&str>),
 ) -> Outcome<Child> {
     let (cwd, policy, effort) = spec;
+    if !cwd.is_dir() {
+        return Err(Fault::new(
+            Class::State,
+            format!("working directory missing: {}", cwd.display()),
+        ));
+    }
     let mut cmd = if let Ok(script) = env::var(mockvar)
         && !script.trim().is_empty()
     {

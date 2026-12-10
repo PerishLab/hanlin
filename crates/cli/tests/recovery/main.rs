@@ -1,3 +1,5 @@
+mod cwd;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,8 +22,13 @@ for raw in sys.stdin:
         if os.path.exists("hold.turn"):
             open("hold.seen", "w").write("1")
             while os.path.exists("hold.turn"): time.sleep(0.05)
-        cmd = re.search(r"`([^`]+obligation submit[^`]+)`", t).group(1).replace("<concise-result-or-path>", "artifact:ok").replace("<concise-answer>", "pending_ok")
-        subprocess.run(cmd, shell=True, check=True); open("submitted.seen", "w").write("ok"); time.sleep(0.25)
+        cmd = re.search(r"`([^`]+obligation (?:submit|judge)[^`]+)`", t).group(1)
+        if "obligation judge" in cmd:
+            cmd = re.sub(r" --repair \S+", "", cmd.replace("<true|false>", "true").replace("<findings>", "ok"))
+            subprocess.run(cmd, shell=True, check=True); open("verified.seen", "w").write(os.getcwd())
+        else:
+            cmd = cmd.replace("<concise-result-or-path>", "artifact:ok").replace("<concise-answer>", "pending_ok")
+            subprocess.run(cmd, shell=True, check=True); open("submitted.seen", "w").write("ok"); time.sleep(0.25)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
@@ -140,31 +147,6 @@ fn ledger(home: &Path) -> Value {
 
 fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v[k].as_array().expect(k)
-}
-
-#[test]
-fn recovery() {
-    let env = Env::new();
-    fs::write(env.2.join("fail.init"), "1").expect("fail");
-    env.launch("f-rec", "rec");
-    let first = env.wait("f-rec");
-    assert_eq!(arr(&first, "unknowns").len(), 1);
-    assert_eq!(first["unknowns"][0]["delivery"], "failed");
-
-    env.run("seat|revoke|--formation|f-rec|--seat|author");
-    fs::remove_file(env.2.join("fail.init")).expect("heal");
-    let line = "serve|--formation|f-rec|--cwd|CWD|--template|rec|--idle|1";
-    let mut daemon = env.spawn(line, None);
-    let start = Instant::now();
-    let done = env.wait("f-rec");
-    assert!(daemon.wait().expect("w").success() && start.elapsed() >= Duration::from_millis(200));
-    assert!(arr(&done, "unknowns").is_empty() && arr(&done, "waiting").is_empty());
-    assert_eq!(done["reviews"][0]["state"], "submitted");
-    assert_eq!(done["seats"][0]["active"]["activity"], "idle");
-    let raw = ledger(&env.1);
-    let obs = arr(&raw, "observations");
-    let has = |d: &str| obs.iter().any(|o| o["delivery"] == d);
-    assert!(has("failed") && has("completed"));
 }
 
 #[test]

@@ -25,10 +25,11 @@ pub(super) fn required(
         .or(slot.tier)
         .or(cfg.tier)
         .unwrap_or_default();
-    let cwd = snap
-        .and_then(|s| s.cwd.clone())
+    let cwd = slot
+        .cwd
+        .clone()
+        .or_else(|| snap.and_then(|s| s.cwd.clone()))
         .or_else(|| src.and_then(|s| s.cwd.clone()))
-        .or_else(|| slot.cwd.clone())
         .unwrap_or_else(|| cfg.cwd.to_path_buf());
     (template, tier, cwd)
 }
