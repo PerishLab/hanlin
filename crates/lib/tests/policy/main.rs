@@ -1,4 +1,3 @@
-#[path = "policy/execution.rs"]
 mod execution;
 
 use hanlin::board::{Draft, Review, Submit, Task};

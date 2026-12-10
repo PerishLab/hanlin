@@ -1,4 +1,4 @@
-use super::rpc::{self, Frame, Stderr, launch, reader, send, wait};
+use super::rpc::{self, Frame, Stderr, launch, reader, send, watch};
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event, failure};
 use crate::error::{Class, Fault, Outcome};
@@ -19,6 +19,7 @@ pub struct Agy {
     active: Option<u64>,
     handoff: BTreeSet<u64>,
     trace: Trace,
+    policy: Policy,
 }
 
 impl Agy {
@@ -52,6 +53,7 @@ impl Agy {
             active: None,
             handoff: BTreeSet::new(),
             trace: Trace::default(),
+            policy: boot.policy,
         };
         if let Err(err) = client.handshake(boot) {
             if err.detail.contains("stream closed") {
@@ -152,12 +154,8 @@ impl Agy {
     }
 
     fn handle(&mut self, msg: Value) -> Option<Event> {
-        if msg.get("method").is_some() && msg.get("id").is_some_and(|v| !v.is_null()) {
-            self.active = None;
-            self.handoff.clear();
-            return Some(Event::Auth(
-                "permission approval requested under inherit policy".to_owned(),
-            ));
+        if rpc::asked(&msg) {
+            return self.reply(msg);
         }
         let Some(id) = msg.get("id").and_then(Value::as_u64) else {
             self.trace.acp(&msg);
@@ -180,11 +178,32 @@ impl Agy {
         Some(Event::Completed(super::meter::prompt(&msg)))
     }
 
+    fn reply(&mut self, msg: Value) -> Option<Event> {
+        match rpc::probe(&mut self.stdin, &msg, self.policy) {
+            Ok(action) => {
+                let ev = action.event();
+                if ev.is_some() {
+                    self.clear();
+                }
+                ev
+            }
+            Err(err) => {
+                self.clear();
+                Some(Event::Failed(err.detail))
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.active = None;
+        self.handoff.clear();
+    }
+
     fn request(&mut self, method: &str, params: Value) -> Outcome<Value> {
         let id = self.next();
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         send(&mut self.stdin, &req)?;
-        wait(&self.rx, id, method)
+        watch(&self.rx, &mut self.stdin, id, (method, self.policy))
     }
 
     fn next(&mut self) -> u64 {
