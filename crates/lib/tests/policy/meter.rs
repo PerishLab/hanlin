@@ -1,7 +1,14 @@
+use super::santi::{connect, drain, until};
+use super::server::{Mode, Script, Server};
+use super::sub;
+use hanlin::adaptor::Event;
 use hanlin::adaptor::meter::{Meter, parse};
 use hanlin::adaptor::santi::meter::usage;
+use hanlin::model::{Delivery, Lifecycle, State, Usage};
+use hanlin::store::Store;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use tempfile::tempdir;
 
 #[test]
 fn aliases() {
@@ -72,4 +79,131 @@ fn santirounds() {
     let empty =
         serde_json::from_str(r#"{"thinking":[{"turn":"t-1","round":{"code":0}}]}"#).unwrap();
     assert!(usage(&empty, &ids).is_none());
+}
+
+#[test]
+fn continuation() {
+    let srv = Server::start(Mode::Chain(Script::handoff()));
+    let dir = tempdir().expect("dir");
+    let home = dir.path();
+    let (id, daemon) = srv.serve(home, "continuation");
+    until(|| srv.continued());
+    let store = Store::read(home).expect("ledger");
+    let ledger = store.ledger();
+    let seat = &ledger.formations["continuation"].seats["author"];
+    let binding = seat.current.expect("active binding");
+    assert_eq!(seat.history.last().unwrap().lifecycle, Lifecycle::Active);
+    assert_eq!(ledger.obligations[&id].state, State::Pending);
+    assert!(ledger.observations.iter().all(|item| {
+        item.detail != "reminder"
+            && !matches!(
+                item.delivery,
+                Delivery::Completed | Delivery::Failed | Delivery::Unknown
+            )
+    }));
+    Store::mutate(home, |s| s.submit(sub(id, binding, "done"))).expect("submit work");
+    srv.release();
+    let expected = Usage {
+        input: Some(60),
+        cached: Some(6),
+        written: Some(9),
+        output: Some(12),
+        reasoning: Some(6),
+        total: Some(72),
+    };
+    until(|| {
+        Store::read(home)
+            .expect("ledger")
+            .ledger()
+            .observations
+            .iter()
+            .any(|item| {
+                item.delivery == Delivery::Completed && item.usage.as_ref() == Some(&expected)
+            })
+    });
+    let calls = srv.calls();
+    assert_eq!(
+        calls.iter().filter(|c| c.path.ends_with("/send")).count(),
+        1
+    );
+    Store::mutate(home, |s| s.close("continuation")).expect("close");
+    assert!(daemon.join().expect("serve thread").expect("serve"));
+}
+
+#[test]
+fn shutdown() {
+    let srv = Server::start(Mode::Chain(Script::handoff()));
+    let dir = tempdir().expect("dir");
+    let mut sess = connect(&srv, &dir);
+    sess.send("work").expect("send");
+    until(|| matches!(sess.poll(), Some(Event::Started(_))));
+    until(|| srv.continued());
+    assert!(sess.poll().is_none());
+    assert!(sess.busy());
+    sess.shutdown();
+    let calls = srv.calls();
+    assert!(calls.iter().any(|c| c.path.ends_with("/activity")));
+    assert!(calls.iter().any(|c| c.path == "/api/v1/turns/turn-2/stop"));
+    assert!(!srv.stopped(), "{calls:?}");
+}
+
+#[test]
+fn projection() {
+    let (_, events) = dispatch(Script::projection());
+    assert!(
+        matches!(events.last(), Some(Event::Completed(Some(usage))) if usage.input == Some(60)),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn overflow() {
+    let (srv, events) = dispatch(Script::overflow());
+    assert!(
+        matches!(events.last(), Some(Event::Failed(detail)) if detail.contains("exceeded 8 continuation hops") && detail.contains("turn-9")),
+        "{events:?}"
+    );
+    let calls = srv.calls();
+    assert!(calls.iter().any(|c| c.path == "/api/v1/turns/turn-10/stop"));
+    assert!(!srv.stopped());
+}
+
+#[test]
+fn stranded() {
+    let (srv, events) = dispatch(Script::stranded());
+    assert!(
+        matches!(events.last(), Some(Event::Failed(detail)) if detail.contains("spawned no continuation")),
+        "{events:?}"
+    );
+    assert_eq!(
+        srv.calls()
+            .iter()
+            .filter(|c| c.path.ends_with("/activity"))
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn diagnosis() {
+    let (_, events) = dispatch(Script::failure(json!("provider HTTP 429")));
+    assert!(
+        matches!(events.last(), Some(Event::Limited(detail)) if detail.contains("provider HTTP 429")),
+        "{events:?}"
+    );
+    let (_, events) = dispatch(Script::failure(json!("backend did not return an answer")));
+    assert!(
+        matches!(events.last(), Some(Event::Failed(detail)) if detail.contains("backend did not return an answer")),
+        "{events:?}"
+    );
+}
+
+fn dispatch(script: Script) -> (Server, Vec<Event>) {
+    let srv = Server::start(Mode::Chain(script));
+    let dir = tempdir().expect("dir");
+    let mut session = connect(&srv, &dir);
+    session.send("work").expect("send");
+    let events = drain(&mut session);
+    session.shutdown();
+    (srv, events)
 }

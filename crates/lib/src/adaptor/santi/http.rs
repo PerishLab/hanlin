@@ -152,7 +152,7 @@ impl Client {
         Some(turn)
     }
 
-    fn activity(&self, strand: &str) -> Option<String> {
+    pub(super) fn activity(&self, strand: &str) -> Option<String> {
         let url = format!("{}/api/v1/strands/{strand}/activity", self.cfg.base);
         let reply = self.fetch(&url, Some(BRIEF)).ok()?;
         if !(200..300).contains(&reply.status) {

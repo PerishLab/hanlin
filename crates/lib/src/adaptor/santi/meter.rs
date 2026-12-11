@@ -30,6 +30,18 @@ struct Report {
 }
 
 impl Report {
+    fn turns(&mut self, snap: &Value, ids: &BTreeSet<String>) {
+        for turn in list(snap.get("turns")) {
+            if turn
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| ids.contains(id))
+            {
+                self.detail(turn.get("error"));
+            }
+        }
+    }
+
     fn thinking(&mut self, snap: &Value, ids: &BTreeSet<String>) {
         let Some(spans) = snap.get("thinking").and_then(Value::as_array) else {
             return;
@@ -141,20 +153,7 @@ impl Report {
 }
 
 pub fn turns(receipt: &Value, fallback: Option<&str>) -> BTreeSet<String> {
-    let mut ids = BTreeSet::new();
-    let list = receipt
-        .get("transitions")
-        .or_else(|| receipt.pointer("/receipt/transitions"))
-        .and_then(Value::as_array);
-    if let Some(items) = list {
-        for item in items {
-            if let Some(turn) = item.get("turn").and_then(Value::as_str)
-                && !turn.trim().is_empty()
-            {
-                ids.insert(turn.to_owned());
-            }
-        }
-    }
+    let mut ids: BTreeSet<_> = transitions(receipt).map(str::to_owned).collect();
     if ids.is_empty()
         && let Some(turn) = fallback
         && !turn.trim().is_empty()
@@ -162,6 +161,20 @@ pub fn turns(receipt: &Value, fallback: Option<&str>) -> BTreeSet<String> {
         ids.insert(turn.to_owned());
     }
     ids
+}
+
+pub(super) fn transitions(receipt: &Value) -> impl DoubleEndedIterator<Item = &str> {
+    list(
+        receipt
+            .get("transitions")
+            .or_else(|| receipt.pointer("/receipt/transitions")),
+    )
+    .filter_map(|item| item.get("turn").and_then(Value::as_str))
+    .filter(|turn| !turn.trim().is_empty())
+}
+
+fn list(value: Option<&Value>) -> impl DoubleEndedIterator<Item = &Value> {
+    value.and_then(Value::as_array).into_iter().flatten()
 }
 
 pub fn usage(runtime: &Value, ids: &BTreeSet<String>) -> Option<Usage> {
@@ -208,6 +221,7 @@ pub fn diagnose(runtime: Option<&Value>, receipt: &Value, ids: &BTreeSet<String>
     if let Some(snap) = runtime {
         report.thinking(snap, ids);
         report.errors(snap, ids);
+        report.turns(snap, ids);
     }
     report.receipt(receipt);
     report.finish()

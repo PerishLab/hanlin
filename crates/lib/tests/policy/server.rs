@@ -1,20 +1,15 @@
+mod chain;
+mod daemon;
 mod socket;
-use super::santi::until;
-use super::{cand, form2, spec, sub, task};
-use hanlin::daemon::{Config, serve};
-use hanlin::model::{Duty, Policy, Tier, Vendor};
-use hanlin::store::Store;
+pub use chain::Script;
 use serde_json::{Value, json};
 use socket::accept;
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tempfile::tempdir;
 
 #[derive(Clone, Debug)]
 pub struct Call {
@@ -26,6 +21,7 @@ pub struct Call {
 
 #[derive(Clone)]
 pub enum Mode {
+    Chain(Script),
     Complete { runtime: Value, transitions: Value },
     Failed { runtime: Value, receipt: Value },
     Status(u16, String),
@@ -55,6 +51,7 @@ struct State {
     ready: AtomicBool,
     dropped: AtomicBool,
     checks: AtomicUsize,
+    probes: AtomicUsize,
 }
 
 struct Request {
@@ -73,12 +70,13 @@ impl Server {
         let addr = listener.local_addr().expect("addr");
         let stop = Arc::new(AtomicBool::new(false));
         let state = Arc::new(State {
-            ready: AtomicBool::new(!matches!(mode, Mode::Delayed)),
+            ready: AtomicBool::new(!matches!(mode, Mode::Delayed | Mode::Chain(_))),
             mode,
             calls: Mutex::default(),
             sent: AtomicBool::default(),
             dropped: AtomicBool::default(),
             checks: AtomicUsize::default(),
+            probes: AtomicUsize::default(),
         });
         let flag = Arc::clone(&stop);
         let shared = Arc::clone(&state);
@@ -103,6 +101,10 @@ impl Server {
 
     pub fn release(&self) {
         self.state.ready.store(true, Ordering::Release);
+    }
+
+    pub fn continued(&self) -> bool {
+        self.state.probes.load(Ordering::Acquire) >= 3
     }
 }
 
@@ -135,7 +137,10 @@ impl Conn {
     }
 
     fn activity(&mut self, state: &State) {
-        let turn = state.sent.load(Ordering::Acquire).then_some("turn-1");
+        let turn = match &state.mode {
+            Mode::Chain(script) => script.activity(state.probes.load(Ordering::Acquire)),
+            _ => state.sent.load(Ordering::Acquire).then_some("turn-1"),
+        };
         self.respond(200, &json!({"current": {"turn": turn}}).to_string());
     }
 
@@ -168,9 +173,12 @@ impl Conn {
             Mode::Complete { .. } => self.frame("completed"),
             Mode::Failed { .. } => self.frame("failed"),
             Mode::Drop => state.dropped.store(true, Ordering::Release),
-            Mode::Heartbeat | Mode::Driving | Mode::Turnless | Mode::Stalled | Mode::Delayed => {
-                self.stream(":keepalive\n", stop)
-            }
+            Mode::Chain(_)
+            | Mode::Heartbeat
+            | Mode::Driving
+            | Mode::Turnless
+            | Mode::Stalled
+            | Mode::Delayed => self.stream(":keepalive\n", stop),
             Mode::Noisy => self.stream("event: delta\ndata: {\"chunk\":\"x\"}\n\n", stop),
             Mode::Flaky => self.flaky(state, stop),
             Mode::Status(_, _) | Mode::Denied(_, _) | Mode::Truncated(_) => {}
@@ -208,7 +216,7 @@ impl Conn {
     }
 
     fn send(&mut self, path: &str, state: &State, stop: &AtomicBool) {
-        while !state.ready.load(Ordering::Acquire) {
+        while matches!(state.mode, Mode::Delayed) && !state.ready.load(Ordering::Acquire) {
             if stop.load(Ordering::Acquire) {
                 return;
             }
@@ -242,6 +250,7 @@ impl Conn {
         let seen = state.checks.fetch_add(1, Ordering::AcqRel);
         match &state.mode {
             Mode::Complete { transitions, .. } => self.done(transitions),
+            Mode::Chain(_) => self.done(&json!([{"state": "completed", "turn": "turn-1"}])),
             Mode::Heartbeat | Mode::Noisy => self.done(&json!([])),
             Mode::Driving | Mode::Turnless | Mode::Stalled | Mode::Delayed => {
                 self.respond(200, r#"{"state":"driving"}"#)
@@ -265,6 +274,11 @@ impl Conn {
 
     fn runtime(&mut self, state: &State) {
         match &state.mode {
+            Mode::Chain(script) => {
+                let probe = state.probes.fetch_add(1, Ordering::AcqRel);
+                let snapshot = script.snapshot(probe, state.ready.load(Ordering::Acquire));
+                self.respond(200, &snapshot.to_string());
+            }
             Mode::Complete { runtime, .. } | Mode::Failed { runtime, .. } => {
                 self.respond(200, &runtime.to_string());
             }
@@ -289,54 +303,5 @@ impl Conn {
         );
         let _ = self.0.write_all(head.as_bytes());
         let _ = self.0.write_all(body.as_bytes());
-    }
-}
-
-#[test]
-fn retire() {
-    for revoke in [true, false] {
-        let srv = Server::start(Mode::Driving);
-        let dir = tempdir().expect("dir");
-        let home = dir.path();
-        let id = Store::mutate(home, |s| {
-            let pool = vec![cand(Vendor::Santi, "teamo/mimo/execution", true)];
-            s.define(spec("solo", "santi", pool, Policy::Autonomous))?;
-            let env = BTreeMap::from([("SANTI_BASE_URL".to_owned(), srv.url.clone())]);
-            s.environ("solo", env, false)?;
-            form2(s, "retire", "stop the active turn");
-            Ok(s.assign(task("retire", "author", Duty::Decide, None))?.id)
-        })
-        .expect("prepare formation");
-        let cfg = Config {
-            home: home.to_path_buf(),
-            formation: "retire".to_owned(),
-            cwd: home.to_path_buf(),
-            template: "solo".to_owned(),
-            tier: Tier::Standard,
-            exe: PathBuf::from("hanlin"),
-            idle: 30,
-        };
-        let daemon = thread::spawn(move || serve(cfg));
-        until(|| {
-            srv.calls()
-                .iter()
-                .any(|c| c.path.starts_with("/api/v1/receipts/"))
-        });
-        Store::mutate(home, |s| {
-            let seat = &s.ledger().formations["retire"].seats["author"];
-            let binding = seat.current.expect("author binding");
-            s.submit(sub(id, binding, "done"))?;
-            if revoke {
-                return s.revoke("retire", "author").map(|_| ());
-            }
-            s.close("retire").map(|_| ())
-        })
-        .expect("retire binding");
-        until(|| srv.stopped());
-        assert!(!srv.calls().iter().any(|c| c.method == "DELETE"));
-        if revoke {
-            Store::mutate(home, |s| s.close("retire")).expect("close");
-        }
-        assert!(daemon.join().expect("serve thread").expect("serve"));
     }
 }
