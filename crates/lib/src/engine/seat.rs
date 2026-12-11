@@ -1,6 +1,6 @@
 use super::{Link, Request, Supply, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Binding, Lifecycle, Seat, Tier, Vendor};
+use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Tier, Vendor};
 use crate::store::Store;
 use crate::template::{advance, exhausted};
 use std::collections::BTreeSet;
@@ -18,6 +18,23 @@ impl Store {
         let binding = self.enroll(req, vendor)?;
         self.slot(&formation, &seat)?.cwd = Some(cwd);
         Ok(binding)
+    }
+
+    pub(crate) fn reroute(&mut self, req: Request, failed: &Binding) -> Outcome<Binding> {
+        self.holder(&req.formation, &req.seat, failed.id)?;
+        let form = self.opened(&req.formation)?;
+        let slot = &form.seats[&req.seat];
+        let tier = req.tier.or(slot.tier).unwrap_or_default();
+        let avoid = self.contrast(&req.formation, &req.seat, form.distinct);
+        self.guard(&req.formation, &req.seat, &req.worker)?;
+        let offer = self.select(
+            &req,
+            slot.supply(),
+            (&avoid, Some(&failed.snapshot.lineage())),
+            (tier, form.distinct),
+        )?;
+        self.revoke(&req.formation, &req.seat)?;
+        self.install(req, tier, offer)
     }
 
     fn enroll(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
@@ -72,14 +89,24 @@ impl Store {
         }
         let tier = req.tier.or(slot.tier).unwrap_or(Tier::Standard);
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let (snapshot, next) = self.select(&req, supply, &avoid, (tier, strict))?;
+        let offer = self.select(&req, supply, (&avoid, None), (tier, strict))?;
+        self.setdistinct(&req.formation, req.distinct)?;
+        self.install(req, tier, offer)
+    }
+
+    fn install(
+        &mut self,
+        req: Request,
+        tier: Tier,
+        offer: (Snapshot, Option<usize>),
+    ) -> Outcome<Binding> {
+        let (snapshot, next) = offer;
         if let Some(next) = next
             && let Some(tpl) = self.ledger.templates.get_mut(&req.template)
         {
             advance(tpl, tier, next);
         }
         let id = self.allocate();
-        self.setdistinct(&req.formation, req.distinct)?;
         let slot = self.slot(&req.formation, &req.seat)?;
         let role = req.role.unwrap_or_else(|| slot.role.clone());
         let binding = Binding {

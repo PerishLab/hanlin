@@ -3,11 +3,12 @@ mod git;
 mod notify;
 pub mod prompt;
 mod provision;
+mod reroute;
 mod step;
 mod work;
 
 use crate::adaptor::{Evidence, Session};
-use crate::error::{Fault, Outcome};
+use crate::error::Outcome;
 use crate::model::{Activity, Binding, Delivery, Duty, Obligation, Observation, Tier, Vendor};
 use crate::store::Store;
 pub use provision::{preflight, provision};
@@ -15,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
-use step::{Frame, failure, snapshot};
+use step::{Frame, snapshot};
 pub use step::{fresh, lift, promote};
 
 pub struct Config {
@@ -226,50 +227,6 @@ impl Runner {
         })
     }
 
-    fn refuse(&mut self, ob: &Obligation, binding: u64, err: Fault) -> Outcome<()> {
-        self.freeze(
-            &ob.seat,
-            binding,
-            (Some(ob.id), (Delivery::Failed, err.to_string())),
-        )?;
-        self.notify();
-        Err(err)
-    }
-
-    fn abort(&mut self, seat: &str, binding: u64, info: (Option<u64>, Fault)) -> Outcome<()> {
-        let (obligation, err) = info;
-        self.freeze(seat, binding, (obligation, failure(&err)))
-    }
-
-    fn freeze(
-        &mut self,
-        seat: &str,
-        binding: u64,
-        info: (Option<u64>, (Delivery, String)),
-    ) -> Outcome<()> {
-        let (obligation, (delivery, mut detail)) = info;
-        if let Some(w) = self.workers.get_mut(seat) {
-            detail = w.session.evidence().attach(detail);
-        }
-        let mut item = self.note(seat, binding, obligation, (delivery, detail));
-        if !self.update(|s, form| {
-            let _ = s.stale(form, seat, binding);
-            item.obligation = s.unsettled(item.obligation);
-            s.observe(item)?;
-            Ok(())
-        })? {
-            return Ok(());
-        }
-        if let Some(mut w) = self.workers.remove(seat) {
-            w.session.shutdown();
-        }
-        if let Some(oid) = obligation {
-            self.halted.insert((oid, binding));
-        }
-        self.staled.insert(binding);
-        Ok(())
-    }
-
     fn note(
         &self,
         seat: &str,
@@ -314,7 +271,7 @@ impl Runner {
                         ev.attach("daemon restarted while turn in flight".to_owned()),
                     ),
                 );
-                self.freeze(seat, b.id, info)?;
+                self.freeze(seat, b.id, info, false)?;
                 tripped = true;
             }
         }

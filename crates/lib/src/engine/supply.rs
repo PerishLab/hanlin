@@ -139,10 +139,11 @@ impl Store {
         &self,
         req: &Request,
         supply: Supply<'_>,
-        avoid: &[String],
+        lineages: (&[String], Option<&str>),
         opt: (Tier, bool),
     ) -> Outcome<(Snapshot, Option<usize>)> {
         let (tier, strict) = opt;
+        let (avoid, excluded) = lineages;
         let tpl = self.pool(&req.template, tier)?;
         let pool = tpl.pool(tier);
         if let Supply::Pin((vendor, model, _)) = supply {
@@ -150,7 +151,8 @@ impl Store {
                 .iter()
                 .find(|cand| supply.allows(cand))
                 .ok_or_else(|| supply.unavailable(&req.template))?;
-            if strict && avoid.contains(&lineage(*vendor, model)) {
+            let key = lineage(*vendor, model);
+            if excluded == Some(key.as_str()) || (strict && avoid.contains(&key)) {
                 return Err(exhausted(&req.template));
             }
             let snap = snapshot(req, tpl, tier, cand);
@@ -167,7 +169,11 @@ impl Store {
             for offset in 0..total {
                 let idx = (start + offset) % total;
                 let cand = &pool[idx];
-                if !supply.allows(cand) || blocked.contains(&cand.lineage()) {
+                if !supply.allows(cand) {
+                    continue;
+                }
+                let key = cand.lineage();
+                if excluded == Some(key.as_str()) || blocked.contains(&key) {
                     continue;
                 }
                 let snap = snapshot(req, tpl, tier, cand);
