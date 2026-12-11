@@ -1,4 +1,4 @@
-use super::Env;
+use super::{Env, mount};
 use serde_json::{Value, json};
 use std::fs;
 use std::process::Command;
@@ -185,6 +185,79 @@ fn legacy() {
     );
     assert_eq!(list(&env, ""), ["legacy"]);
     assert!(list(&env, "--origin codex desk later-thread").is_empty());
+}
+
+#[test]
+fn extensions() {
+    let env = Env::new("", true);
+    let filter = "--origin codex desk thread";
+    let receipt = env.ok(&mut commission(
+        &env,
+        "tagged",
+        &format!("--no-serve --no-observer --caller none {filter}"),
+    ));
+    env.ok(&mut commission(
+        &env,
+        "legacy",
+        "--no-serve --no-observer --caller none --no-origin",
+    ));
+    env.run("post --formation tagged --author coordinator --key first --body before");
+
+    let path = env.p("state/ledger.json");
+    let mut raw: Value = serde_json::from_slice(&fs::read(&path).expect("ledger")).expect("json");
+    let origin = raw["formations"]["tagged"]["origin"].clone();
+    raw["formations"]["legacy"]["future_origin"] = origin.clone();
+    let id = receipt["waiting"][0]["id"].as_u64().expect("obligation id");
+    let obligation = format!("/obligations/{id}");
+    let locations = [
+        "",
+        "/formations/tagged",
+        "/formations/tagged/origin",
+        "/formations/tagged/seats/author",
+        "/posts/0",
+        &obligation,
+    ];
+    for location in locations {
+        raw.pointer_mut(location).expect(location)["extension"] = json!([location, {"flag": true}]);
+    }
+    fs::write(&path, serde_json::to_vec(&raw).expect("json")).expect("write ledger");
+    let post = env.run("post --formation tagged --author coordinator --key next --body after");
+    assert_eq!(post["sequence"], 2);
+
+    let saved = fs::read(&path).expect("ledger");
+    let result: Value = serde_json::from_slice(&saved).expect("json");
+    for location in locations {
+        assert_eq!(
+            result.pointer(location).expect(location)["extension"],
+            raw.pointer(location).expect(location)["extension"]
+        );
+    }
+    assert!(result["formations"]["legacy"].get("origin").is_none());
+    assert_eq!(result["formations"]["legacy"]["future_origin"], origin);
+    assert_eq!(list(&env, filter), ["tagged"]);
+    let page = mount::query(
+        &env.p("state"),
+        &json!({"version": 1, "origin": origin, "page": "root"}),
+    );
+    let rows = page["rows"].as_array().expect("rows");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "formation:tagged");
+    assert_eq!(fs::read(&path).expect("after mount"), saved);
+}
+
+#[test]
+fn versions() {
+    let env = Env::new("", true);
+    let path = env.p("state/ledger.json");
+    let mut raw: Value = serde_json::from_slice(&fs::read(&path).expect("ledger")).expect("json");
+    raw["version"] = json!(2);
+    let saved = serde_json::to_vec_pretty(&raw).expect("json");
+    fs::write(&path, &saved).expect("write future ledger");
+    deny(
+        &mut env.command("post --formation unknown --author coordinator --key p --body no"),
+        "state: unsupported ledger version 2",
+    );
+    assert_eq!(fs::read(&path).expect("after post"), saved);
 }
 
 #[test]

@@ -7,6 +7,8 @@ use hanlin::model::{
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use hanlin::view::wait;
+use serde_json::{Value, json};
+use std::fs;
 use std::thread;
 use std::time::Duration;
 use tempfile::tempdir;
@@ -49,6 +51,54 @@ fn req(form: &str, seat: &str, worker: &str, tpl: &str) -> Request {
 }
 
 #[test]
+fn versions() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("ledger.json");
+    for version in [0, 2, u64::from(u32::MAX) + 1] {
+        let raw = format!("{{\n  \"version\": {version},\n  \"formations\": []\n}}\n");
+        fs::write(&path, &raw).expect("write ledger");
+        let read = Store::read(dir.path()).err().expect("reject read");
+        assert_eq!(read.class, Class::State);
+        assert!(read.detail.starts_with("unsupported ledger version"));
+        let write = Store::mutate(dir.path(), |s| Ok(s.allocate())).expect_err("reject mutation");
+        assert_eq!(write, read);
+        assert_eq!(fs::read(&path).expect("ledger"), raw.as_bytes());
+        assert!(!path.with_extension("tmp").exists());
+    }
+}
+
+fn extensions(home: &std::path::Path) {
+    let path = home.join("ledger.json");
+    let mut raw: Value = serde_json::from_slice(&fs::read(&path).expect("ledger")).expect("json");
+    let id = raw["obligations"]
+        .as_object()
+        .and_then(|items| items.keys().next())
+        .expect("reply obligation");
+    let obligation = format!("/obligations/{id}");
+    let locations = [
+        "",
+        "/formations/f1",
+        "/formations/f1/seats/author",
+        "/posts/0",
+        &obligation,
+    ];
+    let extension = json!({"values": [2, null, true]});
+    for location in locations {
+        raw.pointer_mut(location).expect(location)["extension"] = extension.clone();
+    }
+    fs::write(&path, serde_json::to_vec(&raw).expect("json")).expect("write ledger");
+    Store::mutate(home, |s| Ok(s.allocate())).expect("mutate");
+    let result: Value = serde_json::from_slice(&fs::read(&path).expect("ledger")).expect("json");
+    assert_ne!(result["revision"], raw["revision"]);
+    for location in locations {
+        assert_eq!(
+            result.pointer(location).expect(location)["extension"],
+            extension
+        );
+    }
+}
+
+#[test]
 fn cursors() {
     let dir = tempdir().expect("tempdir");
     Store::mutate(dir.path(), |s| {
@@ -75,8 +125,8 @@ fn cursors() {
             binding: Some(b1.id),
             key: "k1".to_owned(),
             body: "slice ready".to_owned(),
-            mentions: vec!["verifier".to_owned()],
-            reply: false,
+            mentions: vec!["author".to_owned()],
+            reply: true,
         })?;
         let dup = s.publish(Draft {
             formation: "f1".to_owned(),
@@ -99,6 +149,7 @@ fn cursors() {
         Ok(())
     })
     .expect("mutate");
+    extensions(dir.path());
 }
 
 #[test]

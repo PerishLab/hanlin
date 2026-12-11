@@ -1,4 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
+use crate::model::wire::{VERSION, decode, encode};
 use crate::model::{Caller, Formation, Held, Ledger, Status};
 use radicula_lock::file::{Gate, Permit};
 use radicula_lock::{Policy, Wait};
@@ -19,16 +20,20 @@ impl Store {
     }
 
     pub fn read(home: &Path) -> Outcome<Self> {
+        Self::load(home).map(|(store, _)| store)
+    }
+
+    fn load(home: &Path) -> Outcome<(Self, Option<String>)> {
         let path = home.join("ledger.json");
-        let mut ledger = match fs::read_to_string(&path) {
-            Ok(raw) => serde_json::from_str(&raw)
-                .map_err(|err| Fault::new(Class::State, format!("decode ledger: {err}")))?,
-            Err(err) if err.kind() == ErrorKind::NotFound => Ledger {
-                version: 1,
-                revision: 0,
-                counter: 0,
-                ..Ledger::default()
-            },
+        let (mut ledger, raw) = match fs::read_to_string(&path) {
+            Ok(raw) => (decode(&raw)?, Some(raw)),
+            Err(err) if err.kind() == ErrorKind::NotFound => (
+                Ledger {
+                    version: VERSION,
+                    ..Ledger::default()
+                },
+                None,
+            ),
             Err(err) => return Err(Fault::new(Class::State, format!("read ledger: {err}"))),
         };
         for post in &mut ledger.posts {
@@ -36,7 +41,7 @@ impl Store {
                 post.reference = format!("#{}", post.sequence);
             }
         }
-        Ok(Self { path, ledger })
+        Ok((Self { path, ledger }, raw))
     }
 
     pub fn query<T>(home: &Path, action: impl FnOnce(&Self) -> Outcome<T>) -> Outcome<T> {
@@ -48,12 +53,12 @@ impl Store {
     pub fn mutate<T>(home: &Path, action: impl FnOnce(&mut Self) -> Outcome<T>) -> Outcome<T> {
         let lock = gate(home, Policy::EXCLUSIVE)?;
         lock.with(Wait::forever(), || {
-            let mut store = Self::read(home)?;
+            let (mut store, raw) = Self::load(home)?;
             let before = store.ledger.clone();
             let value = action(&mut store)?;
             if store.ledger != before {
                 store.ledger.revision = store.ledger.revision.saturating_add(1);
-                store.save()?;
+                store.save(raw.as_deref(), &before)?;
             }
             Ok(value)
         })
@@ -230,8 +235,8 @@ impl Store {
         Ok(())
     }
 
-    fn save(&self) -> Outcome<()> {
-        let body = serde_json::to_vec_pretty(&self.ledger)
+    fn save(&self, raw: Option<&str>, before: &Ledger) -> Outcome<()> {
+        let body = encode(raw, before, &self.ledger)
             .map_err(|err| Fault::new(Class::State, format!("encode ledger: {err}")))?;
         let temp = self.path.with_extension("tmp");
         fs::write(&temp, body)
