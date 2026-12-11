@@ -1,4 +1,5 @@
 mod cwd;
+mod empty;
 
 use serde_json::Value;
 use std::fs;
@@ -75,13 +76,17 @@ impl Env {
     }
 
     fn exec(&self, line: &str) -> std::process::Output {
+        self.command(line).output().expect("run")
+    }
+
+    fn command(&self, line: &str) -> Command {
         let line = line.replace("CWD", s(&self.2));
         let mut c = Command::new(env!("CARGO_BIN_EXE_hanlin"));
         c.env_remove("HANLIN_DEPTH")
             .env("HANLIN_MOCK_AGY", &self.3)
             .args(["--home", s(&self.1), "--json"])
             .args(line.split('|'));
-        c.output().expect("run")
+        c
     }
 
     fn spawn(&self, line: &str, paused: Option<&Path>) -> Child {

@@ -1,10 +1,16 @@
 use super::provision::assignment;
 use super::step::failure;
-use super::{Config, Runner};
+use super::{Config, Runner, git};
 use crate::engine::{Profile, verifier};
 use crate::error::{Fault, Outcome};
 use crate::model::{Delivery, Duty, Obligation, Observation, Seat, State};
 use crate::store::Store;
+
+enum Recovery {
+    Local,
+    Runtime,
+    Pristine,
+}
 
 impl Runner {
     pub(super) fn refuse(&mut self, ob: &Obligation, binding: u64, err: Fault) -> Outcome<()> {
@@ -36,9 +42,21 @@ impl Runner {
         runtime: bool,
     ) -> Outcome<()> {
         let (obligation, (delivery, mut detail)) = info;
-        if let Some(w) = self.workers.get_mut(seat) {
-            detail = w.session.evidence().attach(detail);
+        let mut pristine = false;
+        if let Some(w) = self.workers.get_mut(seat).filter(|w| w.binding == binding) {
+            let base = obligation
+                .and_then(|oid| w.baseline.get(&oid))
+                .and_then(Option::as_ref);
+            let now = git::snapshot(&w.cwd);
+            let diagnosis = git::diagnose(base, now.as_ref());
+            detail = format!("{} {diagnosis}", w.session.evidence().attach(detail));
+            pristine = matches!((base, now.as_ref()), (Some(b), Some(n)) if b == n && b.clean() && n.clean());
         }
+        let recovery = match (runtime, pristine) {
+            (false, _) => Recovery::Local,
+            (true, false) => Recovery::Runtime,
+            (true, true) => Recovery::Pristine,
+        };
         let item = self.note(seat, binding, obligation, (delivery, detail));
         let mut switched = false;
         let cfg = &self.cfg;
@@ -46,7 +64,7 @@ impl Runner {
             if s.closed(&cfg.formation) {
                 return Ok(false);
             }
-            switched = retire(s, cfg, item, runtime)?;
+            switched = retire(s, cfg, item, recovery)?;
             Ok(true)
         })?;
         if !open {
@@ -64,14 +82,19 @@ impl Runner {
     }
 }
 
-fn retire(store: &mut Store, cfg: &Config, mut item: Observation, runtime: bool) -> Outcome<bool> {
+fn retire(
+    store: &mut Store,
+    cfg: &Config,
+    mut item: Observation,
+    recovery: Recovery,
+) -> Outcome<bool> {
     let _ = store.stale(&item.formation, &item.seat, item.binding);
     item.obligation = store.unsettled(item.obligation);
     let item = store.observe(item)?;
-    if !runtime || !recoverable(item.delivery) {
+    if matches!(recovery, Recovery::Local) || !recoverable(item.delivery) {
         return Ok(false);
     }
-    let Some(slot) = eligible(store, &item).cloned() else {
+    let Some(slot) = eligible(store, &item, recovery).cloned() else {
         return Ok(false);
     };
     let Some(failed) = slot.history.iter().find(|entry| entry.id == item.binding) else {
@@ -88,21 +111,16 @@ fn retire(store: &mut Store, cfg: &Config, mut item: Observation, runtime: bool)
     Ok(store.reroute(req, failed).is_ok())
 }
 
-fn eligible<'a>(store: &'a Store, item: &Observation) -> Option<&'a Seat> {
+fn eligible<'a>(store: &'a Store, item: &Observation, recovery: Recovery) -> Option<&'a Seat> {
     let oid = item.obligation?;
     let ob = store.ledger.obligations.get(&oid)?;
-    let slot = store
-        .ledger
-        .formations
-        .get(&item.formation)?
-        .seats
-        .get(&item.seat)?;
-    if ob.duty != Duty::Verify || ob.state != State::Pending || ob.verdict.is_some() {
+    let form = store.ledger.formations.get(&item.formation)?;
+    let slot = form.seats.get(&item.seat)?;
+    if ob.state != State::Pending || ob.verdict.is_some() {
         return None;
     }
     if (ob.formation.as_str(), ob.seat.as_str()) != (item.formation.as_str(), item.seat.as_str())
         || slot.current != Some(item.binding)
-        || !verifier(slot)
     {
         return None;
     }
@@ -111,7 +129,20 @@ fn eligible<'a>(store: &'a Store, item: &Observation) -> Option<&'a Seat> {
         .observations
         .iter()
         .any(|o| o.id != item.id && o.obligation == Some(oid) && recoverable(o.delivery));
-    (!previous).then_some(slot)
+    let allowed = match (ob.duty, ob.artifact.as_ref(), recovery) {
+        (Duty::Verify, _, _) => verifier(slot),
+        (Duty::Implement, None, Recovery::Pristine) if slot.role == "author" => {
+            slot.history.iter().all(|b| b.id == item.binding)
+                && form.sequence == 0
+                && !store
+                    .ledger
+                    .posts
+                    .iter()
+                    .any(|p| p.formation == item.formation)
+        }
+        _ => false,
+    };
+    (!previous && allowed).then_some(slot)
 }
 
 fn recoverable(delivery: Delivery) -> bool {

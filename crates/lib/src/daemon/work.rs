@@ -1,6 +1,6 @@
 use super::prompt::{Envelope, Origin, brief, nudge, primer};
 use super::step::{Frame, fresh};
-use super::{Runner, Worker};
+use super::{Runner, Worker, git};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
@@ -124,6 +124,9 @@ impl Runner {
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
+        w.baseline
+            .entry(ob.id)
+            .or_insert_with(|| git::snapshot(&w.cwd));
         match w.session.send(&text) {
             Ok(delivery) => {
                 w.outstanding.insert(ob.id, snap.latest);
@@ -205,7 +208,7 @@ impl Runner {
             vendor: b.snapshot.vendor,
             model: b.snapshot.model.clone(),
             effort: b.snapshot.effort.clone(),
-            cwd,
+            cwd: cwd.clone(),
             primer: guide,
             resume: b.session.clone(),
             policy: b.snapshot.policy,
@@ -234,7 +237,9 @@ impl Runner {
                 seat: seat.to_owned(),
                 binding: b.id,
                 session,
+                cwd,
                 outstanding: BTreeMap::new(),
+                baseline: BTreeMap::new(),
                 reminded: BTreeSet::new(),
                 steered,
                 watermark: snap.map_or(0, |s| s.latest),
