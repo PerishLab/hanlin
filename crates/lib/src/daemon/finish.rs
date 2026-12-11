@@ -13,7 +13,11 @@ impl Runner {
         let ids: Vec<u64> = w.outstanding.keys().copied().collect();
         let busy = w.session.busy();
         let (pending, reset) = Store::query(&self.cfg.home, |s| {
-            let reset: Vec<_> = ids.iter().copied().filter(|id| paused(s, w, *id)).collect();
+            let reset: Vec<_> = ids
+                .iter()
+                .copied()
+                .filter(|id| released(s, w, *id))
+                .collect();
             let pending = s
                 .earliest(&self.cfg.formation, seat, &ids)
                 .filter(|ob| !resuming(w, ob))
@@ -27,10 +31,12 @@ impl Runner {
             w.reminded.remove(&id);
             if !busy {
                 w.outstanding.remove(&id);
+                w.baseline.remove(&id);
             }
         }
         if !busy && pending.is_none() {
             w.outstanding.clear();
+            w.baseline.clear();
         }
         let elapsed = w.clock.take().map(millis);
         let mut item = self.note(
@@ -68,10 +74,10 @@ impl Runner {
                     Some(ob.id),
                     (
                         Delivery::Failed,
-                        "turn ended without settling obligation".to_owned(),
+                        "reminder turn ended without settling obligation".to_owned(),
                     ),
                 ),
-                false,
+                true,
             );
         }
         let text = reminder(&self.ctx(seat, binding), ob, asked);
@@ -92,12 +98,12 @@ impl Runner {
     }
 }
 
-fn paused(store: &Store, worker: &Worker, id: u64) -> bool {
+fn released(store: &Store, worker: &Worker, id: u64) -> bool {
     store
         .ledger
         .obligations
         .get(&id)
-        .is_some_and(|ob| ob.state == State::Blocked || resuming(worker, ob))
+        .is_none_or(|ob| ob.state != State::Pending || resuming(worker, ob))
 }
 
 fn resuming(worker: &Worker, ob: &Obligation) -> bool {

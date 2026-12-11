@@ -47,7 +47,7 @@ Seat 名称 `verifier` 与 `verifier-*` 保留给验证席。默认 `author` 配
 
 席位需停手等待裁决时，先发帖提及 `@coordinator`，再在本轮执行 `hanlin obligation block --obligation <ID> --binding <BINDING> --reason "<摘要>" [--post <SEQ>]`。只有当前活跃 Binding 可将 `Pending` 义务置为 `Blocked`。当前轮次结束后，守护进程保留热会话，Caller 收到 `attention`，`status` 展示挂起义务及原因。无其他在途工作时，`wait --settled` 返回待裁决状态。其他作者发帖提及该席位会恢复原义务，并将回帖交给同一热会话。席位仅发请示帖便结束轮次时，首轮提醒会给出显式挂起和结清命令。
 
-记录 Post 与 Obligation 只证明协作意图；pipe 写入、输入回显或 backend `queued` 均不证明模型已消费。活动 turn 的 obligation 持久标记为 `inflight`；serve 重启或断连导致消费结果未确认时，将 Binding 标为 `stale`、观察记为 `unknown`，停止盲目重试，并让 `wait --settled` 可见地解除阻塞。关闭的 Formation 拒绝 `publish`、`assign`、`bind`、`submit`、`judge`；Obligation 的 `against` 不得跨 Formation。
+记录 Post 与 Obligation 只证明协作意图；pipe 写入、输入回显或 backend `queued` 均不证明模型已消费。活动 turn 的 obligation 持久标记为 `inflight`；serve 重启或断连导致消费结果未确认时，将 Binding 标为 `stale`、观察记为 `unknown`，停止盲目重试，并让 `wait --settled` 可见地解除阻塞。初始 author Binding 遇到确定性运行失败时，仅在 Implement 仍待结且无 artifact 或 verdict、Formation 尚无 Post、派发前后 Git 工作树均干净且分支与 HEAD 一致时，允许换到健康的不同血统候选一次。关闭的 Formation 拒绝 `publish`、`assign`、`bind`、`submit`、`judge`；Obligation 的 `against` 不得跨 Formation。
 
 Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强制单叶 session。Concord 独占 Git worktree、Claims、Boundaries 与 Issue 执行；Plumb 和 Ectropy 独占仓库与构建门禁；Runseal 独占外部凭据。Hanlin 只传递不透明 scope path，不建影子 clone、第二份 Issue ledger 或环境凭据库。
 

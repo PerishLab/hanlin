@@ -11,11 +11,41 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    pub(super) fn clean(&self) -> bool {
+        self.staged == 0 && self.unstaged == 0 && self.untracked == 0
+    }
+
     pub(super) fn summary(&self) -> String {
         format!(
             "branch `{}`, HEAD `{}`, staged {}, unstaged {}, untracked {}",
-            self.branch, self.head, self.staged, self.unstaged, self.untracked
+            self.branch,
+            shorten(&self.head),
+            self.staged,
+            self.unstaged,
+            self.untracked
         )
+    }
+}
+
+pub(super) fn diagnose(base: Option<&Snapshot>, now: Option<&Snapshot>) -> String {
+    let Some(now) = now else {
+        return "git=none".to_owned();
+    };
+    let counts = format!(
+        "staged={},unstaged={},untracked={}",
+        now.staged, now.unstaged, now.untracked
+    );
+    match base {
+        Some(b) if b.head != now.head || b.branch != now.branch => {
+            format!(
+                "git=moved({}..{},{counts})",
+                shorten(&b.head),
+                shorten(&now.head)
+            )
+        }
+        Some(b) if now.clean() && !b.clean() => format!("git=changed({counts})"),
+        _ if now.clean() => format!("git=clean@{}", shorten(&now.head)),
+        _ => format!("git=dirty({counts})"),
     }
 }
 
@@ -31,7 +61,14 @@ pub(super) fn snapshot(cwd: &Path) -> Option<Snapshot> {
         .arg("-C")
         .arg(cwd)
         .arg("--no-optional-locks")
-        .args(["status", "--porcelain=v2", "--branch", "-z"])
+        .args([
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+            "-z",
+        ])
         .output()
         .ok()?;
     if !output.status.success() {
@@ -51,19 +88,18 @@ fn parse(stdout: &[u8]) -> Option<Snapshot> {
         if raw.is_empty() {
             continue;
         }
-        let line = String::from_utf8_lossy(raw);
-        if let Some(rest) = line.strip_prefix("# branch.head ") {
-            branch = Some(rest.to_owned());
-        } else if let Some(rest) = line.strip_prefix("# branch.oid ") {
-            head = Some(shorten(rest));
-        } else if line.starts_with("1 ") || line.starts_with("2 ") || line.starts_with("u ") {
-            let (s, u) = xy(&line);
+        if let Some(rest) = raw.strip_prefix(b"# branch.head ") {
+            branch = Some(std::str::from_utf8(rest).ok()?.to_owned());
+        } else if let Some(rest) = raw.strip_prefix(b"# branch.oid ") {
+            head = Some(std::str::from_utf8(rest).ok()?.to_owned());
+        } else if raw.starts_with(b"1 ") || raw.starts_with(b"2 ") || raw.starts_with(b"u ") {
+            let (s, u) = xy(raw);
             staged += s;
             unstaged += u;
-            if line.starts_with("2 ") {
+            if raw.starts_with(b"2 ") {
                 let _ = entries.next();
             }
-        } else if line.starts_with("? ") {
+        } else if raw.starts_with(b"? ") {
             untracked += 1;
         }
     }
@@ -76,8 +112,7 @@ fn parse(stdout: &[u8]) -> Option<Snapshot> {
     })
 }
 
-fn xy(line: &str) -> (usize, usize) {
-    let bytes = line.as_bytes();
+fn xy(bytes: &[u8]) -> (usize, usize) {
     if bytes.len() < 4 {
         return (0, 0);
     }
