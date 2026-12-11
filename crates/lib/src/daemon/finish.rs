@@ -71,6 +71,7 @@ impl Runner {
                         "turn ended without settling obligation".to_owned(),
                     ),
                 ),
+                false,
             );
         }
         let text = reminder(&self.ctx(seat, binding), ob, asked);

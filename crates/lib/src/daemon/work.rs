@@ -62,7 +62,7 @@ impl Runner {
         .ok()
         .flatten()
         .or_else(|| ids.first().copied());
-        self.freeze(seat, binding, (ob, pair))
+        self.freeze(seat, binding, (ob, pair), true)
     }
 
     pub(super) fn dispatch(&mut self, snap: &Frame, ob: &Obligation) -> Outcome<()> {

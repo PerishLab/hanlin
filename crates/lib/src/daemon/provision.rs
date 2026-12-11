@@ -83,7 +83,7 @@ fn jobs(store: &Store, formation: &str) -> Vec<(String, u64)> {
         .collect()
 }
 
-fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> Request {
+pub(super) fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot: &Seat) -> Request {
     let tag = store.allocate();
     let (template, tier, cwd) = required(store, cfg, seat, slot);
     Request {
