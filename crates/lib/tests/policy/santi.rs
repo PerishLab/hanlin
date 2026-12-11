@@ -57,6 +57,17 @@ fn fixture() -> Value {
     json!({"thinking": [first, second, other]})
 }
 
+fn expected() -> Event {
+    Event::Completed(Some(Usage {
+        input: Some(150),
+        cached: Some(20),
+        output: Some(45),
+        reasoning: Some(15),
+        written: None,
+        total: Some(195),
+    }))
+}
+
 #[test]
 fn fresh() {
     let transitions = json!([{"state": "driving", "turn": "t-1"}]);
@@ -76,17 +87,7 @@ fn fresh() {
     let events = drain(&mut sess);
     assert!(!sess.busy());
     assert!(matches!(events.first(), Some(Event::Started(s)) if s.contains("str-fresh")));
-    assert_eq!(
-        events.last(),
-        Some(&Event::Completed(Some(Usage {
-            input: Some(150),
-            cached: Some(20),
-            output: Some(45),
-            reasoning: Some(15),
-            written: None,
-            total: Some(195),
-        })))
-    );
+    assert_eq!(events.last(), Some(&expected()));
     let ev = sess.evidence();
     assert!(!format!("{ev:?}").contains("secret-tok-99"));
     sess.shutdown();
@@ -291,6 +292,25 @@ fn discovery() {
         .find(|c| c.method == "POST" && c.path == "/api/v1/strands")
         .expect("create");
     assert_eq!(create.auth.as_deref(), Some("Bearer repo-tok-7"));
+}
+
+#[test]
+fn oversized() {
+    let mut runtime = fixture();
+    runtime["messages"] = json!(["x".repeat(40_000)]);
+    let transitions = json!([{"state": "driving", "turn": "t-1"}]);
+    let mode = Mode::Complete {
+        runtime,
+        transitions,
+    };
+    let srv = Server::start(mode);
+    let dir = tempdir().expect("dir");
+    let mut sess =
+        Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect");
+    assert_eq!(sess.send("go").expect("send"), Delivery::Queued);
+    let events = drain(&mut sess);
+    assert_eq!(events.last(), Some(&expected()), "{events:?}");
+    sess.shutdown();
 }
 
 #[test]
