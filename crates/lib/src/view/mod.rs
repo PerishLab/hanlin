@@ -17,8 +17,8 @@ use crate::model::{
 use crate::store::Store;
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
-pub use usage::Report;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+pub use usage::{Billing, Card, Probe, Report, instant};
 
 pub struct Waiter<'a> {
     pub home: &'a Path,
@@ -81,6 +81,12 @@ impl Store {
             }
         }
         item.id = id;
+        if item.at.is_none() {
+            item.at = observed
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .and_then(|d| u64::try_from(d.as_millis()).ok());
+        }
         self.ledger.observations.push(item.clone());
         Ok(item)
     }

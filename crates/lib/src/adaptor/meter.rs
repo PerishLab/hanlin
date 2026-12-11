@@ -2,7 +2,20 @@ use crate::model::Usage;
 use serde_json::Value;
 
 const INPUT: &[&str] = &["inputTokens", "input_tokens", "promptTokens"];
-const CACHED: &[&str] = &["cachedReadTokens", "cachedInputTokens", "cached_tokens"];
+const CACHED: &[&str] = &[
+    "cachedReadTokens",
+    "cachedInputTokens",
+    "cached_tokens",
+    "cache_read_input_tokens",
+    "cacheReadInputTokens",
+];
+const WRITE: &[&str] = &[
+    "cacheWriteTokens",
+    "cache_write_tokens",
+    "cacheCreationInputTokens",
+    "cache_creation_input_tokens",
+    "cachedWriteTokens",
+];
 const OUTPUT: &[&str] = &["outputTokens", "output_tokens", "completionTokens"];
 const REASONING: &[&str] = &["thoughtTokens", "reasoningOutputTokens", "reasoning_tokens"];
 const TOTAL: &[&str] = &["totalTokens", "total_tokens"];
@@ -56,6 +69,7 @@ pub fn parse(raw: &Value) -> Option<Usage> {
     Usage {
         input: number(raw, INPUT),
         cached: number(raw, CACHED),
+        written: number(raw, WRITE),
         output: number(raw, OUTPUT),
         reasoning: number(raw, REASONING),
         total: number(raw, TOTAL),

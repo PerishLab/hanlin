@@ -226,6 +226,7 @@ fn verification() {
             detail: "pipe closed before turn ack".to_owned(),
             usage: None,
             elapsed: None,
+            at: None,
         })?;
         assert_eq!(s.inspect("f3")?.unknowns.len(), 1);
 

@@ -90,6 +90,7 @@ fn unknowns() {
             detail: "handshake boom".to_owned(),
             usage: None,
             elapsed: None,
+            at: None,
         })?;
         s.observe(Observation {
             id: 0,
@@ -101,6 +102,7 @@ fn unknowns() {
             detail: "pipe closed".to_owned(),
             usage: None,
             elapsed: None,
+            at: None,
         })?;
         assert_eq!(s.inspect("f1")?.unknowns.len(), 2);
 
@@ -222,6 +224,7 @@ fn quiesce() {
             detail: "dispatched".to_owned(),
             usage: None,
             elapsed: None,
+            at: None,
         })?;
         s.submit(Submit {
             obligation: ob.id,
@@ -247,6 +250,7 @@ fn quiesce() {
                 detail: "turn completed".to_owned(),
                 usage: None,
                 elapsed: None,
+                at: None,
             })
         })
         .expect("complete");

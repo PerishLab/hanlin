@@ -104,11 +104,12 @@ impl Dispatcher {
                     detail,
                     usage: None,
                     elapsed: None,
+                    at: None,
                 };
                 self.mutate(|s| s.observe(obs))
             }
             Command::Status { formation } => self.query(|s| s.inspect(&formation)),
-            Command::Usage { formation } => crate::usage::show(&self.dir, formation, self.pretty),
+            cmd @ Command::Usage { .. } => crate::usage::run(&self.dir, self.pretty, cmd),
             other => control(&self.dir, other, self.pretty),
         }
     }

@@ -21,6 +21,7 @@ fn observation(binding: u64, obligation: u64, delivery: Delivery) -> Observation
         detail: "dispatch".into(),
         usage: None,
         elapsed: None,
+        at: None,
     }
 }
 

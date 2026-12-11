@@ -5,8 +5,15 @@ use std::collections::BTreeSet;
 
 const INPUT: &[&str] = &["input", "input_tokens", "inputTokens"];
 const CACHED: &[&str] = &["cached", "cached_tokens", "cachedInputTokens"];
+const WRITE: &[&str] = &[
+    "cache_write",
+    "cache_write_tokens",
+    "cacheWriteTokens",
+    "cache_creation_input_tokens",
+];
 const OUTPUT: &[&str] = &["output", "output_tokens", "outputTokens"];
 const REASONING: &[&str] = &["reasoning", "reasoning_tokens", "reasoningOutputTokens"];
+const TOTAL: &[&str] = &["total", "total_tokens", "totalTokens"];
 const AUTH: &[&str] = &["auth", "unauthor", "credential", "forbidden"];
 const LIMIT: &[&str] = &["rate", "quota", "limit"];
 
@@ -161,8 +168,10 @@ pub fn usage(runtime: &Value, ids: &BTreeSet<String>) -> Option<Usage> {
     let spans = runtime.get("thinking").and_then(Value::as_array)?;
     let mut input = None;
     let mut cached = None;
+    let mut written = None;
     let mut output = None;
     let mut reasoning = None;
+    let mut total = None;
     for span in spans {
         if !relevant(span, ids, false) {
             continue;
@@ -173,17 +182,20 @@ pub fn usage(runtime: &Value, ids: &BTreeSet<String>) -> Option<Usage> {
             };
             input = sum(input, number(raw, INPUT));
             cached = sum(cached, number(raw, CACHED));
+            written = sum(written, number(raw, WRITE));
             output = sum(output, number(raw, OUTPUT));
             reasoning = sum(reasoning, number(raw, REASONING));
+            total = sum(total, number(raw, TOTAL));
         }
     }
-    let total = match (input, output) {
+    let total = total.or(match (input, output) {
         (Some(i), Some(o)) => Some(i.saturating_add(o)),
         _ => None,
-    };
+    });
     Usage {
         input,
         cached,
+        written,
         output,
         reasoning,
         total,

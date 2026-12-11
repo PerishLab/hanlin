@@ -1,4 +1,6 @@
-use super::{Report, Stats};
+use super::quality::Quality;
+use super::rates::Billing;
+use super::{Report, Slice, Stats};
 use crate::model::Usage;
 
 impl Report {
@@ -9,6 +11,19 @@ impl Report {
             None => out.push("usage".to_owned()),
         }
         out.push(block(&self.stats, 2));
+        out.push(crop(&self.quality, 2));
+        out.push(format!(
+            "  priced_turns={} subscription_turns={} unpriced_turns={}",
+            self.priced, self.subscribed, self.open
+        ));
+        if !self.costs.is_empty() {
+            let parts: Vec<String> = self
+                .costs
+                .iter()
+                .map(|(k, v)| format!("{k}={}", showf(*v)))
+                .collect();
+            out.push(format!("  costs {}", parts.join(" ")));
+        }
         group(
             &mut out,
             "by_vendor",
@@ -18,6 +33,7 @@ impl Report {
             out.push("by_tier".to_owned());
             for row in &self.tiers {
                 out.push(format!("  {} {} {}", row.vendor, row.model, row.tier));
+                out.push(band(row));
                 out.push(block(&row.stats, 4));
             }
         }
@@ -66,8 +82,10 @@ fn block(stats: &Stats, pad: usize) -> String {
         None => "unreported".to_owned(),
     };
     let d = &stats.duties;
+    let cover = stats.coverage.map(showf).unwrap_or_else(|| "-".to_owned());
     format!(
         "{indent}completed={} reported={} unreported={} limited={} failed={} unknown={}\n\
+         {indent}coverage={cover}\n\
          {indent}duties implement={} verify={} repair={} decide={}\n\
          {indent}elapsed_ms={}\n\
          {indent}tokens {tokens}",
@@ -85,17 +103,57 @@ fn block(stats: &Stats, pad: usize) -> String {
     )
 }
 
+fn crop(quality: &Quality, pad: usize) -> String {
+    let indent = " ".repeat(pad);
+    format!(
+        "{indent}deliveries settled={} approved={} rejected={} first_pass={} repairs={} first_pass_rate={} avg_repairs={}",
+        quality.settled,
+        quality.approved,
+        quality.rejected,
+        quality.clean,
+        quality.repairs,
+        quality.rate.map(showf).unwrap_or_else(|| "-".to_owned()),
+        quality.mean.map(showf).unwrap_or_else(|| "-".to_owned())
+    )
+}
+
+fn band(row: &Slice) -> String {
+    let mut parts = vec![format!("    billing={}", label(row.billing))];
+    if let Some(cur) = &row.currency {
+        parts.push(format!("currency={cur}"));
+    }
+    if let Some(cost) = row.cost {
+        parts.push(format!("cost={}", showf(cost)));
+    }
+    parts.join(" ")
+}
+
 fn fields(usage: &Usage) -> String {
     format!(
-        "input={} cached={} output={} reasoning={} total={}",
+        "input={} cached={} cache_write={} output={} reasoning={} total={}",
         show(usage.input),
         show(usage.cached),
+        show(usage.written),
         show(usage.output),
         show(usage.reasoning),
         show(usage.total)
     )
 }
 
+fn label(billing: Billing) -> &'static str {
+    match billing {
+        Billing::Priced => "priced",
+        Billing::Subscription => "subscription",
+        Billing::Unpriced => "unpriced",
+    }
+}
+
 fn show(val: Option<u64>) -> String {
     val.map(|n| n.to_string()).unwrap_or_else(|| "-".to_owned())
+}
+
+fn showf(val: f64) -> String {
+    let text = format!("{val:.8}");
+    let text = text.trim_end_matches('0');
+    text.trim_end_matches('.').to_owned()
 }

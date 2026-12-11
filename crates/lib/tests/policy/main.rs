@@ -1,6 +1,7 @@
 mod distinct;
 mod execution;
 mod guards;
+mod meter;
 mod santi;
 mod server;
 

@@ -10,6 +10,7 @@ fn full() -> Usage {
         cached: Some(1),
         output: Some(2),
         reasoning: Some(3),
+        written: None,
         total: Some(40),
     }
 }
@@ -20,6 +21,7 @@ fn later() -> Usage {
         cached: Some(0),
         output: Some(0),
         reasoning: Some(0),
+        written: None,
         total: Some(15),
     }
 }
@@ -30,6 +32,7 @@ fn prompt() -> Usage {
         cached: Some(1),
         output: Some(4),
         reasoning: Some(2),
+        written: None,
         total: Some(10),
     }
 }
@@ -40,6 +43,7 @@ fn meta() -> Usage {
         cached: Some(1),
         output: Some(6),
         reasoning: Some(2),
+        written: None,
         total: Some(14),
     }
 }
@@ -145,6 +149,7 @@ for raw in sys.stdin:
             cached: None,
             output: Some(1),
             reasoning: None,
+            written: None,
             total: Some(8)
         }))
     );
@@ -183,6 +188,7 @@ for raw in sys.stdin:
             cached: None,
             output: None,
             reasoning: None,
+            written: None,
             total: Some(12)
         }))
     );
@@ -196,6 +202,7 @@ for raw in sys.stdin:
             cached: None,
             output: None,
             reasoning: None,
+            written: None,
             total: Some(3)
         }))
     );
@@ -207,6 +214,7 @@ for raw in sys.stdin:
             cached: None,
             output: None,
             reasoning: None,
+            written: None,
             total: Some(5)
         }))
     );
@@ -244,6 +252,7 @@ for raw in sys.stdin:
             cached: None,
             output: None,
             reasoning: None,
+            written: None,
             total: Some(12)
         }))
     );
@@ -255,6 +264,7 @@ for raw in sys.stdin:
             cached: None,
             output: None,
             reasoning: None,
+            written: None,
             total: Some(8)
         }))
     );

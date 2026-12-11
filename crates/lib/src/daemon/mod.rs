@@ -270,6 +270,7 @@ impl Runner {
             detail: pair.1,
             usage: None,
             elapsed: None,
+            at: None,
         }
     }
 

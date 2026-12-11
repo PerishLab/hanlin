@@ -66,7 +66,10 @@ impl Codex {
     }
 
     fn finish(&mut self, msg: &Value) -> Event {
-        if let Some(raw) = msg.pointer("/params/turn/usage") {
+        let raw = msg
+            .pointer("/params/turn/usage")
+            .or_else(|| msg.pointer("/params/usage"));
+        if let Some(raw) = raw {
             self.meter.fallback(raw);
         }
         Event::Completed(self.meter.settle())
