@@ -54,7 +54,7 @@ fn environment() -> Vec<Vec<u16>> {
         .collect()
 }
 
-fn build(exe: &Path, args: &[OsString]) -> Vec<u16> {
+pub(super) fn build(exe: &Path, args: &[OsString]) -> Vec<u16> {
     const SPACE: u16 = b' ' as u16;
     const QUOTE: u16 = b'"' as u16;
     let mut line = Vec::new();

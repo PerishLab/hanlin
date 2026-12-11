@@ -108,6 +108,7 @@ impl Drop for Job {
 }
 
 const AGY: &str = r#"import json, os, re, subprocess, sys, time
+from pathlib import Path
 gate = os.environ["HANLIN_TEST_GATE"]
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
@@ -119,6 +120,7 @@ for raw in sys.stdin:
     elif meth == "session/set_model":
         send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif meth == "session/prompt":
+        Path(gate + ".ready").touch()
         deadline = time.time() + 15.0
         while not os.path.exists(gate) and time.time() < deadline:
             time.sleep(0.05)
@@ -131,8 +133,26 @@ for raw in sys.stdin:
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
-const RUNNER: &str =
-    "import subprocess, sys; sys.stdin.readline(); raise SystemExit(subprocess.call(sys.argv[1:]))";
+const RUNNER: &str = r#"import os, subprocess, sys, threading, time
+sys.stdin.readline()
+# Keep the pipe outside the foreground command's standard streams.
+reader, writer = os.pipe()
+os.set_inheritable(writer, True)
+subprocess.check_call(sys.argv[1:], close_fds=False)
+
+ready = os.environ["HANLIN_TEST_GATE"] + ".ready"
+deadline = time.monotonic() + 8
+while not os.path.exists(ready) and time.monotonic() < deadline:
+    time.sleep(0.01)
+assert os.path.exists(ready), "serve did not reach the prompt"
+os.close(writer)
+
+result = []
+reading = threading.Thread(target=lambda: result.append(os.read(reader, 1)), daemon=True)
+reading.start()
+reading.join(1.5)
+print("pipe EOF" if result == [b''] else "pipe still open")
+"#;
 
 struct Env {
     dir: TempDir,
@@ -210,7 +230,10 @@ impl Env {
                 "--summary",
                 "detached serve test",
                 "--idle",
-                "5",
+                "30",
+                "--caller",
+                "none",
+                "--no-origin",
             ])
             .env_remove("HANLIN_DEPTH")
             .env("HANLIN_MOCK_AGY", &self.agy)
@@ -233,9 +256,12 @@ impl Env {
             "commission failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        let occupied = !hanlin::store::Store::vacant(&self.home, form);
         let mut iter = jobs.into_iter();
-        iter.next().expect("outer job").close();
-        thread::sleep(Duration::from_millis(250));
+        if let Some(outer) = iter.next() {
+            outer.close();
+            thread::sleep(Duration::from_millis(250));
+        }
         fs::write(&self.gate, "go").expect("release gate");
         let view = self.run(&["wait", "--formation", form, "--settled", "--timeout", "15"]);
         assert!(view["waiting"].as_array().expect("w").is_empty());
@@ -244,8 +270,23 @@ impl Env {
         assert_eq!(reviews.len(), 1);
         assert_eq!(reviews[0]["state"], "submitted");
         assert!(self.home.join(format!("logs/serve-{form}.log")).exists());
+        let id = view["awaiting"][0].as_u64().expect("awaiting approval");
+        self.run(&[
+            "obligation",
+            "judge",
+            "--obligation",
+            &id.to_string(),
+            "--approved",
+            "true",
+            "--detail",
+            "detachment checked",
+        ]);
+        self.run(&["formation", "close", "--id", form]);
         self.rest(form);
         drop(iter);
+        assert!(occupied, "serve exited before the pipe check completed");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.lines().last(), Some("pipe EOF"));
     }
 
     fn rest(&self, form: &str) {
@@ -258,6 +299,11 @@ impl Env {
         }
         panic!("serve still running");
     }
+}
+
+#[test]
+fn eof() {
+    Env::new().probe("f-pipe", vec![]);
 }
 
 #[test]
