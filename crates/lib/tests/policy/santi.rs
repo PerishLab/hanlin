@@ -1,9 +1,8 @@
 use super::server::{Mode, Server};
 use hanlin::adaptor::{Boot, Event, Session};
-use hanlin::model::{Candidate, Delivery, Policy, Usage, Vendor};
+use hanlin::model::{Delivery, Policy, Usage, Vendor};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -254,47 +253,6 @@ fn disconnect() {
 }
 
 #[test]
-fn discovery() {
-    let srv = Server::start(Mode::Complete {
-        runtime: json!({"thinking": []}),
-        transitions: json!([]),
-    });
-    let dir = tempdir().expect("dir");
-    let repo = dir.path();
-    fs::write(repo.join("plumb.toml"), "").expect("plumb");
-    let secrets = repo.join(".local").join("secrets");
-    fs::create_dir_all(&secrets).expect("mkdir");
-    fs::write(
-        secrets.join("santi.toml"),
-        format!(
-            "[local]\nbase_url = \"{}\"\ntoken = \"repo-tok-7\"\n",
-            srv.url
-        ),
-    )
-    .expect("toml");
-    let nested = repo.join("crates").join("sub");
-    fs::create_dir_all(&nested).expect("nested");
-    let mut sess = Session::connect(Boot {
-        vendor: Vendor::Santi,
-        model: "teamo/mimo/execution".to_owned(),
-        effort: None,
-        cwd: nested,
-        primer: String::new(),
-        resume: None,
-        policy: Policy::Autonomous,
-        env: BTreeMap::new(),
-    })
-    .expect("connect");
-    sess.shutdown();
-    let create = srv
-        .calls()
-        .into_iter()
-        .find(|c| c.method == "POST" && c.path == "/api/v1/strands")
-        .expect("create");
-    assert_eq!(create.auth.as_deref(), Some("Bearer repo-tok-7"));
-}
-
-#[test]
 fn oversized() {
     let mut runtime = fixture();
     runtime["messages"] = json!(["x".repeat(40_000)]);
@@ -311,22 +269,4 @@ fn oversized() {
     let events = drain(&mut sess);
     assert_eq!(events.last(), Some(&expected()), "{events:?}");
     sess.shutdown();
-}
-
-#[test]
-fn legacy() {
-    let cand = Candidate {
-        vendor: Vendor::Santi,
-        model: "teamo/mimo/execution".to_owned(),
-        effort: Some("medium".to_owned()),
-        healthy: true,
-    };
-    let text = serde_json::to_string(&cand).expect("ser");
-    assert!(text.contains(r#""vendor":"santi""#));
-    let back: Candidate = serde_json::from_str(&text).expect("de");
-    assert_eq!(back, cand);
-    let old: Candidate =
-        serde_json::from_str(r#"{"vendor":"codex","model":"gpt-6.2-sol","healthy":true}"#)
-            .expect("legacy");
-    assert_eq!(old.vendor, Vendor::Codex);
 }

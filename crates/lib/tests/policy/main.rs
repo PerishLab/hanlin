@@ -1,3 +1,4 @@
+mod config;
 mod distinct;
 mod execution;
 mod guards;
