@@ -7,7 +7,8 @@ use std::process::{Command, Output, Stdio};
 
 pub(super) fn commission(env: &Env, formation: &str, tpl: &str, extra: &str) -> Command {
     let mut cmd = env.comm(formation, "author", tpl, extra);
-    cmd.env_remove("CODEX_THREAD_ID")
+    cmd.arg("--no-observer")
+        .env_remove("CODEX_THREAD_ID")
         .env_remove("HANLIN_CODEX_NAMESPACE")
         .env_remove("ANTIGRAVITY_CONVERSATION_ID")
         .env_remove("HANLIN_AGY_NAMESPACE");

@@ -1,10 +1,12 @@
 pub(crate) mod distinct;
 mod guard;
+pub(crate) mod observer;
 mod seat;
 mod supply;
 
 pub use distinct::{designation, paired, reserved, verifier};
 
+pub use observer::observer;
 pub use supply::Supply;
 
 use crate::error::{Class, Fault, Outcome};
@@ -76,6 +78,7 @@ impl Store {
         }
         let mut seats = BTreeMap::new();
         for (name, role) in specs {
+            observer::ordinary(&name, Some(&role))?;
             if name.trim().is_empty() || role.trim().is_empty() {
                 return Err(Fault::new(Class::Input, "seat name and role required"));
             }
@@ -106,6 +109,7 @@ impl Store {
             origin,
             distinct: false,
             repairs: allowance(),
+            observer: Default::default(),
         };
         self.ledger
             .formations
@@ -151,6 +155,11 @@ impl Store {
     }
 
     pub fn ensure(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {
+        observer::ordinary(name, Some(role))?;
+        self.insert(formation, name, role)
+    }
+
+    fn insert(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {
         if name.trim().is_empty() || role.trim().is_empty() {
             return Err(Fault::new(Class::Input, "seat name and role required"));
         }

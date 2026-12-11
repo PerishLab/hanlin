@@ -1,7 +1,9 @@
-use super::http::{Client, brief, nonempty};
+mod receipt;
+use super::http::{Client, brief};
 use super::meter::{diagnose, turns, usage};
 use super::sse::{Frame, Stream, terminal};
 use crate::adaptor::Event;
+use receipt::receipt;
 use serde_json::Value;
 use std::io::Read;
 use std::sync::Arc;
@@ -98,30 +100,6 @@ impl Worker {
         };
         watch.observe(&mut sse)
     }
-}
-
-fn receipt(strand: &str, body: &str) -> Result<(String, Option<String>), Event> {
-    let parsed: Value = serde_json::from_str(body).map_err(|err| {
-        Event::Unknown(format!(
-            "santi send malformed receipt json for strand {strand}: {err}"
-        ))
-    })?;
-    let inbox = nonempty(parsed.pointer("/receipt/inbox")).ok_or_else(|| {
-        Event::Unknown(format!(
-            "santi send missing receipt inbox for strand {strand}"
-        ))
-    })?;
-    if nonempty(parsed.pointer("/receipt/strand")).as_deref() != Some(strand) {
-        return Err(Event::Unknown(format!(
-            "santi send receipt strand mismatch for strand {strand} receipt {inbox}"
-        )));
-    }
-    let turn = nonempty(
-        parsed
-            .pointer("/turn/id")
-            .or_else(|| parsed.pointer("/receipt/turn")),
-    );
-    Ok((inbox, turn))
 }
 
 impl Watch<'_> {

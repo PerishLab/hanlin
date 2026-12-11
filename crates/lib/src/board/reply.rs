@@ -29,6 +29,7 @@ impl Store {
         }
         let form = self.opened(&draft.formation)?;
         for seat in &list {
+            self.business(&draft.formation, seat)?;
             let slot = form
                 .seats
                 .get(seat)

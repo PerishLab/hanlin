@@ -1,5 +1,5 @@
 use crate::parse::{Access, Kind, Level, Runtime};
-use clap::{ArgAction, Subcommand};
+use clap::{ArgAction, Args, Subcommand};
 use hanlin::model::Window;
 use std::path::PathBuf;
 
@@ -49,6 +49,15 @@ pub enum Preset {
     List,
 }
 
+#[derive(Args)]
+pub struct Observer {
+    #[arg(long = "no-observer", help = "Disable the resident observer")]
+    pub disabled: bool,
+    #[arg(long = "observer-after", value_name = "SECS", value_parser = clap::value_parser!(u64).range(1..),
+        help = "Unsettled seconds before waking the observer (default 720)")]
+    pub after: Option<u64>,
+}
+
 #[derive(Subcommand)]
 pub enum Team {
     Create {
@@ -62,6 +71,8 @@ pub enum Team {
         caller: Option<String>,
         #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,
+        #[command(flatten)]
+        observer: Observer,
     },
     Close {
         #[arg(long)]

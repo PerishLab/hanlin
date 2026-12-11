@@ -1,3 +1,4 @@
+mod observer;
 mod origin;
 mod supply;
 mod usage;
@@ -7,6 +8,8 @@ mod window;
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
+pub use observer::{OBSERVER, Observer, SCOPE};
+pub(crate) use observer::{Watermark, epoch};
 pub use origin::Origin;
 pub use view::{Inbox, Slot, View};
 
@@ -160,6 +163,8 @@ pub struct Formation {
     pub distinct: bool,
     #[serde(default = "allowance")]
     pub repairs: usize,
+    #[serde(default)]
+    pub observer: Observer,
 }
 
 pub fn allowance() -> usize {
@@ -217,11 +222,17 @@ pub struct Obligation {
     pub worker: Option<String>,
     pub verdict: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) rejection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) blocks: BTreeMap<u64, String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

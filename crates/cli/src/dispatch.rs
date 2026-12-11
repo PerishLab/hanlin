@@ -1,4 +1,6 @@
+mod observer;
 mod work;
+pub use observer::guard;
 
 use crate::action::{Mount, Preset, Roster, Team};
 use crate::command::{Cli, Command};
@@ -175,11 +177,13 @@ impl Dispatcher {
                 seat,
                 caller: spec,
                 repairs,
+                observer,
             } => {
                 let specs: Outcome<Vec<(String, String)>> = seat.iter().map(|r| split(r)).collect();
                 let caller = target(spec.as_deref())?;
                 self.mutate(|s| {
                     s.create(&id, &goal, specs?)?;
+                    s.watch(&id, observer.disabled, observer.after)?;
                     repairs.map_or(Ok(()), |limit| s.limit(&id, limit))?;
                     s.attach(&id, caller, true)
                 })
@@ -279,10 +283,10 @@ fn environ(raw: &[String]) -> Outcome<BTreeMap<String, String>> {
                 format!("invalid environment variable key: {key}"),
             ));
         }
-        if key.eq_ignore_ascii_case("HANLIN_DEPTH") {
+        if hanlin::template::reserved(key) {
             return Err(Fault::new(
                 Class::Input,
-                "reserved environment variable: HANLIN_DEPTH",
+                format!("reserved environment variable: {key}"),
             ));
         }
         out.insert(key.to_owned(), val.to_owned());

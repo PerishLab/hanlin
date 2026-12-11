@@ -4,7 +4,7 @@ use super::{Runner, Worker};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Binding, Delivery, Duty, Obligation, Observation, Post};
+use crate::model::{Binding, Delivery, Duty, OBSERVER, Obligation, Observation, Post, SCOPE};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Instant, SystemTime};
@@ -24,6 +24,9 @@ impl Runner {
         let Some(binding) = self.workers.get(seat).map(|w| w.binding) else {
             return Ok(());
         };
+        if seat == OBSERVER {
+            return self.event(binding, event);
+        }
         match event {
             Event::Accepted(d) => self.accept(seat, binding, (Delivery::Accepted, d)),
             Event::Started(d) => self.accept(seat, binding, (Delivery::Started, d)),
@@ -88,7 +91,7 @@ impl Runner {
         self.authorize(ob, b)
             .or_else(|err| self.refuse(ob, b.id, err))?;
         if !self.workers.contains_key(seat)
-            && let Err(err) = self.connect(snap, b, seat)
+            && let Err(err) = self.connect(Some(snap), b, seat)
         {
             return self.abort(seat, b.id, (Some(ob.id), err));
         }
@@ -156,27 +159,34 @@ impl Runner {
         Ok(())
     }
 
-    fn connect(&mut self, snap: &Frame, b: &Binding, seat: &str) -> Outcome<()> {
+    pub(super) fn connect(&mut self, snap: Option<&Frame>, b: &Binding, seat: &str) -> Outcome<()> {
         let cwd = b
             .snapshot
             .cwd
             .clone()
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| self.cfg.cwd.clone());
+        let mut env = b.snapshot.env.clone();
+        let guide = if seat == OBSERVER {
+            env.insert(SCOPE.to_owned(), b.id.to_string());
+            super::observer::charter().to_owned()
+        } else {
+            primer(
+                (&self.cfg.exe, &self.cfg.home),
+                &self.cfg.formation,
+                seat,
+                b.snapshot.charter.as_deref(),
+            )
+        };
         let mut session = Session::connect(Boot {
             vendor: b.snapshot.vendor,
             model: b.snapshot.model.clone(),
             effort: b.snapshot.effort.clone(),
             cwd,
-            primer: primer(
-                (&self.cfg.exe, &self.cfg.home),
-                &self.cfg.formation,
-                seat,
-                b.snapshot.charter.as_deref(),
-            ),
+            primer: guide,
             resume: b.session.clone(),
             policy: b.snapshot.policy,
-            env: b.snapshot.env.clone(),
+            env,
         })?;
         let (sid, conf) = session.identity();
         let info = Link {
@@ -191,7 +201,10 @@ impl Runner {
             session.shutdown();
             return linked.map(|_| ());
         }
-        let steered = snap.delivered.get(seat).cloned().unwrap_or_default();
+        let steered = snap
+            .and_then(|s| s.delivered.get(seat))
+            .cloned()
+            .unwrap_or_default();
         self.workers.insert(
             seat.to_owned(),
             Worker {
@@ -201,7 +214,7 @@ impl Runner {
                 outstanding: BTreeMap::new(),
                 reminded: BTreeSet::new(),
                 steered,
-                watermark: snap.latest,
+                watermark: snap.map_or(0, |s| s.latest),
                 clock: None,
             },
         );

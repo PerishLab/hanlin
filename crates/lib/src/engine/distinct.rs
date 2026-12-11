@@ -21,7 +21,7 @@ pub fn reserved(seat: &str) -> bool {
 }
 
 pub fn paired<'a>(form: &'a Formation, seat: &str) -> Option<&'a str> {
-    if reserved(seat) {
+    if reserved(seat) || seat == crate::model::OBSERVER {
         return None;
     }
     if seat != "author" {
@@ -45,7 +45,8 @@ impl Store {
         let Some(slot) = form.seats.get(&req.seat) else {
             return Err(missing("seat", &req.seat));
         };
-        if verifier(slot) || !(req.distinct || form.distinct) {
+        let strict = req.distinct || form.distinct;
+        if !strict || verifier(slot) || super::observer(slot) {
             return Ok(());
         }
         self.reconsider(&req.formation, &req.seat, snap)

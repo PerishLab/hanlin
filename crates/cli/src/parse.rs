@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 use clap::ValueEnum;
 pub use hanlin::adaptor::caller::bind as caller;
 use hanlin::engine::Pin;
@@ -270,81 +272,5 @@ pub fn level(val: Level) -> Tier {
         Level::Standard => Tier::Standard,
         Level::Heavy => Tier::Heavy,
         Level::Leader => Tier::Leader,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Level, home, level};
-    use crate::command::{Cli, Command};
-    use clap::Parser;
-    use hanlin::model::Tier;
-    use std::path::PathBuf;
-
-    #[test]
-    fn verifier() {
-        let args = [
-            "hanlin",
-            "commission",
-            "--formation",
-            "f",
-            "--goal",
-            "g",
-            "--cwd",
-            ".",
-            "--template",
-            "craft",
-            "--summary",
-            "s",
-            "--tier",
-            "leader",
-        ];
-        for (flags, expected) in [
-            (vec!["--verify"], None),
-            (
-                vec!["--verify", "--verifier-tier", "light"],
-                Some(Tier::Light),
-            ),
-        ] {
-            let cli = Cli::try_parse_from(args.into_iter().chain(flags)).expect("parse");
-            let Some(Command::Commission {
-                tier: Level::Leader,
-                review,
-                ..
-            }) = cli.command
-            else {
-                panic!("expected commission with leader tier");
-            };
-            assert_eq!(review.map(level), expected);
-        }
-        let err = Cli::try_parse_from(args.into_iter().chain(["--verifier-tier", "light"]));
-        assert!(matches!(err, Err(e) if e.to_string().contains("--verify")));
-    }
-
-    #[test]
-    fn explicit() {
-        let dir = PathBuf::from("custom");
-        assert_eq!(home(Some(dir.clone())).expect("explicit"), dir);
-    }
-
-    #[test]
-    fn defaults() {
-        let dir = plumb::config::data("hanlin").expect("data");
-        let leaf = if cfg!(windows) { "hanlin" } else { ".hanlin" };
-        assert_eq!(dir.file_name().and_then(|s| s.to_str()), Some(leaf));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn plain() {
-        use crate::process::normalize;
-        assert_eq!(
-            normalize(PathBuf::from(r"\\?\C:\work\hanlin")),
-            PathBuf::from(r"C:\work\hanlin")
-        );
-        assert_eq!(
-            normalize(PathBuf::from(r"\\?\UNC\srv\share\hanlin")),
-            PathBuf::from(r"\\srv\share\hanlin")
-        );
     }
 }

@@ -7,10 +7,12 @@ use std::collections::BTreeSet;
 
 impl Store {
     pub fn bind(&mut self, req: Request) -> Outcome<Binding> {
+        super::observer::ordinary(&req.seat, req.role.as_deref())?;
         self.enroll(req, None)
     }
 
     pub fn enlist(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
+        super::observer::ordinary(&req.seat, req.role.as_deref())?;
         let Some(cwd) = req.cwd.clone() else {
             return self.enroll(req, vendor);
         };
@@ -37,14 +39,14 @@ impl Store {
         self.install(req, tier, offer)
     }
 
-    fn enroll(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
+    pub(super) fn enroll(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
         let form = self.opened(&req.formation)?;
         let slot = form
             .seats
             .get(&req.seat)
             .ok_or_else(|| missing("seat", &req.seat))?;
         let supply = Supply::prefer(vendor, req.pin.as_ref()).fallback(slot.supply());
-        let strict = req.distinct || form.distinct;
+        let strict = !super::observer(slot) && (req.distinct || form.distinct);
         let avoid = self.contrast(&req.formation, &req.seat, strict);
         if let Some(cur) = slot.current
             && let Some(existing) = slot.history.iter().find(|b| b.id == cur)
@@ -101,7 +103,8 @@ impl Store {
         offer: (Snapshot, Option<usize>),
     ) -> Outcome<Binding> {
         let (snapshot, next) = offer;
-        if let Some(next) = next
+        if req.seat != crate::model::OBSERVER
+            && let Some(next) = next
             && let Some(tpl) = self.ledger.templates.get_mut(&req.template)
         {
             advance(tpl, tier, next);
@@ -134,6 +137,7 @@ impl Store {
     }
 
     pub fn flight(&mut self, formation: &str, seat: &str, pair: (u64, u64)) -> Outcome<()> {
+        self.business(formation, seat)?;
         let slot = self.holder(formation, seat, pair.0)?;
         let item = entry(slot, pair.0)?;
         let worker = item.worker.clone();
@@ -146,6 +150,7 @@ impl Store {
     }
 
     pub fn release(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {
+        super::observer::ordinary(seat, None)?;
         let slot = self.holder(formation, seat, binding)?;
         slot.current = None;
         let item = entry(slot, binding)?;

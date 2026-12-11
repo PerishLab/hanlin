@@ -3,7 +3,9 @@ use super::text::{Frame, Text, paginate};
 use super::token::{Target, key, stableid};
 use crate::engine::paired;
 use crate::error::Outcome;
-use crate::model::{Activity, Delivery, Duty, Formation, Obligation, Origin, State, Status, View};
+use crate::model::{
+    Activity, Delivery, Duty, Formation, OBSERVER, Obligation, Origin, State, Status, View,
+};
 use crate::store::Store;
 
 pub(super) struct Metrics {
@@ -124,6 +126,7 @@ fn measure(form: &Formation, view: &View) -> Metrics {
     let unknown = view
         .seats
         .iter()
+        .filter(|slot| slot.seat != OBSERVER)
         .filter(|slot| {
             slot.active
                 .as_ref()
@@ -159,6 +162,7 @@ fn measure(form: &Formation, view: &View) -> Metrics {
     } else {
         view.seats
             .iter()
+            .filter(|slot| slot.seat != OBSERVER)
             .filter(|slot| {
                 slot.active
                     .as_ref()

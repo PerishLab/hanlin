@@ -20,6 +20,10 @@ fn main() {
         exit(1);
     }
     let cli = Cli::parse();
+    if let Err(error) = dispatch::guard(cli.command.as_ref()) {
+        eprintln!("{error}");
+        exit(1);
+    }
     if let Cli {
         home,
         command: Some(Command::Skill { action }),
