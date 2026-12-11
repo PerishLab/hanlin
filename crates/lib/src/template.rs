@@ -81,6 +81,12 @@ impl Store {
                     "reserved environment variable: HANLIN_DEPTH",
                 ));
             }
+            if secret(key) {
+                return Err(Fault::new(
+                    Class::Input,
+                    format!("credential environment variable forbidden in template: {key}"),
+                ));
+            }
         }
         let item = self
             .ledger
@@ -128,6 +134,20 @@ impl Store {
         }
         Ok(item.clone())
     }
+}
+
+pub(crate) fn secret(key: &str) -> bool {
+    matches!(
+        key.to_ascii_uppercase().as_str(),
+        "SANTI_API_KEY" | "SANTI_API_KEY_FILE" | "SANTI_OPERATOR_TOKEN_FILE"
+    )
+}
+
+pub(crate) fn sanitize(env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    env.iter()
+        .filter(|(k, _)| !secret(k) && !k.eq_ignore_ascii_case("HANLIN_DEPTH"))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 pub(crate) fn exhausted(template: &str) -> Fault {
@@ -184,7 +204,7 @@ pub(crate) fn cursor(tpl: &Template, tier: Tier) -> usize {
     0
 }
 
-pub(crate) fn rules(avoid: &[Vendor], distinct: bool) -> Vec<&[Vendor]> {
+pub(crate) fn rules(avoid: &[String], distinct: bool) -> Vec<&[String]> {
     if distinct && !avoid.is_empty() {
         return vec![avoid];
     }

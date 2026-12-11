@@ -1,6 +1,6 @@
 use super::{Request, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Tier, Vendor};
+use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Tier};
 use crate::store::Store;
 use crate::template::exhausted;
 
@@ -64,14 +64,14 @@ impl Store {
             .templates
             .get(&snap.template)
             .ok_or_else(|| missing("template", &snap.template))?;
-        let mut avoid = vec![snap.vendor];
+        let mut avoid = vec![snap.lineage()];
         self.authors(formation, &vseat, &mut avoid);
         self.roles(form, &vseat, false, &mut avoid);
         let tier = slot.review.unwrap_or(snap.tier);
         if !tpl
             .pool(tier)
             .iter()
-            .any(|c| slot.supply().allows(c) && !avoid.contains(&c.vendor))
+            .any(|c| slot.supply().allows(c) && !avoid.contains(&c.lineage()))
         {
             return Err(exhausted(&tpl.name));
         }
@@ -84,13 +84,14 @@ impl Store {
         Ok(())
     }
 
-    fn compatible(&self, target: (&str, &str), snap: &Snapshot, avoid: &[Vendor]) -> Outcome<()> {
+    fn compatible(&self, target: (&str, &str), snap: &Snapshot, avoid: &[String]) -> Outcome<()> {
         self.membership(snap)?;
         let blocked = self.contrast(target.0, target.1, true);
-        if avoid.contains(&snap.vendor) || blocked.contains(&snap.vendor) {
+        let key = snap.lineage();
+        if avoid.contains(&key) || blocked.contains(&key) {
             return Err(Fault::new(
                 Class::Policy,
-                "existing verifier vendor matches author under distinct policy",
+                "existing verifier lineage matches author under distinct policy",
             ));
         }
         Ok(())

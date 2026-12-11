@@ -52,6 +52,7 @@ impl<'a> Spec<'a> {
             "codex" => Vendor::Codex,
             "claude" => Vendor::Claude,
             "grok" => Vendor::Grok,
+            "santi" => Vendor::Santi,
             _ => return Err(Fault::new(Class::Input, format!("unknown vendor: {left}"))),
         };
         if right.trim().is_empty() {

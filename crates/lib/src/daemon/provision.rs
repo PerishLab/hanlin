@@ -9,6 +9,7 @@ use crate::model::{
     Vendor,
 };
 use crate::store::Store;
+use crate::template::sanitize;
 use profile::required;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -207,7 +208,7 @@ impl Store {
             cwd: req.cwd,
             policy: tpl.map_or_else(Default::default, |t| t.policy),
             charter: tpl.and_then(|t| t.charter(tier)),
-            env: tpl.map_or_else(Default::default, |t| t.env.clone()),
+            env: tpl.map_or_else(Default::default, |t| sanitize(&t.env)),
         };
         let slot = self.slot(&req.formation, &req.seat)?;
         slot.current = Some(id);

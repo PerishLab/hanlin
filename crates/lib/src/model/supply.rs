@@ -12,6 +12,7 @@ pub enum Vendor {
     Codex,
     Claude,
     Grok,
+    Santi,
 }
 
 impl Vendor {
@@ -21,6 +22,44 @@ impl Vendor {
             Self::Codex => "codex",
             Self::Claude => "claude",
             Self::Grok => "grok",
+            Self::Santi => "santi",
+        }
+    }
+}
+
+pub fn lineage(vendor: Vendor, model: &str) -> String {
+    match vendor {
+        Vendor::Codex => "gpt".to_owned(),
+        Vendor::Claude => "claude".to_owned(),
+        Vendor::Grok => "grok".to_owned(),
+        Vendor::Agy => {
+            let lower = model.to_ascii_lowercase();
+            if lower.contains("claude") {
+                "claude".to_owned()
+            } else if lower.contains("gpt") {
+                "gpt".to_owned()
+            } else if lower.contains("gemini") {
+                "gemini".to_owned()
+            } else {
+                "agy".to_owned()
+            }
+        }
+        Vendor::Santi => {
+            let family = model
+                .split('/')
+                .nth(1)
+                .map(str::to_ascii_lowercase)
+                .filter(|s| !s.is_empty());
+            match family.as_deref() {
+                Some("gpt" | "openai" | "o1" | "o3" | "o4") => "gpt".to_owned(),
+                Some("gemini" | "google") => "gemini".to_owned(),
+                Some("claude" | "anthropic") => "claude".to_owned(),
+                Some("grok" | "xai") => "grok".to_owned(),
+                Some("kimi" | "moonshot") => "kimi".to_owned(),
+                Some("glm" | "zhipu") => "glm".to_owned(),
+                Some(other) => other.to_owned(),
+                None => "santi".to_owned(),
+            }
         }
     }
 }
@@ -86,4 +125,10 @@ pub struct Snapshot {
     pub charter: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+}
+
+impl Snapshot {
+    pub fn lineage(&self) -> String {
+        lineage(self.vendor, &self.model)
+    }
 }

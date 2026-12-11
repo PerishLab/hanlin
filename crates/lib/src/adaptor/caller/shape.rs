@@ -26,6 +26,7 @@ pub(super) fn label(vendor: Vendor) -> &'static str {
         Vendor::Codex => "codex",
         Vendor::Claude => "claude",
         Vendor::Grok => "grok",
+        Vendor::Santi => "santi",
     }
 }
 

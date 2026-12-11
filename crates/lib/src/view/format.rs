@@ -130,5 +130,6 @@ pub(super) fn vendor(val: Vendor) -> &'static str {
         Vendor::Codex => "codex",
         Vendor::Claude => "claude",
         Vendor::Grok => "grok",
+        Vendor::Santi => "santi",
     }
 }

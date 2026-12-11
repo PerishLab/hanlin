@@ -62,7 +62,7 @@ impl Store {
                     ),
                 ));
             }
-            if strict && avoid.contains(&existing.snapshot.vendor) {
+            if strict && avoid.contains(&existing.snapshot.lineage()) {
                 return Err(exhausted(&req.template));
             }
             self.reserve(&req, &existing.snapshot)?;

@@ -5,6 +5,7 @@ mod codex;
 mod grok;
 mod meter;
 mod rpc;
+mod santi;
 mod trace;
 
 use crate::error::{Class, Fault, Outcome};
@@ -13,6 +14,7 @@ use agy::Agy;
 use codex::Codex;
 use grok::Grok;
 pub use rpc::{annotate, isolated};
+use santi::Santi;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -45,6 +47,7 @@ pub enum Session {
     Agy(Agy),
     Codex(Box<Codex>),
     Grok(Grok),
+    Santi(Santi),
 }
 
 impl Session {
@@ -53,6 +56,7 @@ impl Session {
             Vendor::Agy => Ok(Self::Agy(Agy::connect(boot)?)),
             Vendor::Codex => Ok(Self::Codex(Box::new(Codex::connect(boot)?))),
             Vendor::Grok => Ok(Self::Grok(Grok::connect(boot)?)),
+            Vendor::Santi => Ok(Self::Santi(Santi::connect(boot)?)),
             other => Err(Fault::new(
                 Class::Policy,
                 format!("adaptor not implemented for {other:?}"),
@@ -65,6 +69,7 @@ impl Session {
             Self::Agy(s) => (&s.session, s.confirmed.as_deref()),
             Self::Codex(s) => (&s.thread, s.confirmed.as_deref()),
             Self::Grok(s) => (&s.session, s.confirmed.as_deref()),
+            Self::Santi(s) => (&s.strand, s.confirmed.as_deref()),
         }
     }
 
@@ -73,6 +78,7 @@ impl Session {
             Self::Agy(s) => s.busy(),
             Self::Codex(s) => s.busy(),
             Self::Grok(s) => s.busy(),
+            Self::Santi(s) => s.busy(),
         }
     }
 
@@ -81,6 +87,7 @@ impl Session {
             Self::Agy(s) => s.send(text),
             Self::Codex(s) => s.send(text),
             Self::Grok(s) => s.send(text),
+            Self::Santi(s) => s.send(text),
         }
     }
 
@@ -89,6 +96,7 @@ impl Session {
             Self::Agy(s) => s.poll(),
             Self::Codex(s) => s.poll(),
             Self::Grok(s) => s.poll(),
+            Self::Santi(s) => s.poll(),
         }
     }
 
@@ -97,6 +105,7 @@ impl Session {
             Self::Agy(s) => s.evidence(),
             Self::Codex(s) => s.evidence(),
             Self::Grok(s) => s.evidence(),
+            Self::Santi(s) => s.evidence(),
         }
     }
 
@@ -105,6 +114,7 @@ impl Session {
             Self::Agy(s) => s.shutdown(),
             Self::Codex(s) => s.shutdown(),
             Self::Grok(s) => s.shutdown(),
+            Self::Santi(s) => s.shutdown(),
         }
     }
 }

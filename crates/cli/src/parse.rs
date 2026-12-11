@@ -13,6 +13,7 @@ pub enum Runtime {
     Codex,
     Claude,
     Grok,
+    Santi,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -108,6 +109,7 @@ pub fn pair(raw: &str) -> Outcome<Pin> {
         "codex" => Vendor::Codex,
         "claude" => Vendor::Claude,
         "grok" => Vendor::Grok,
+        "santi" => Vendor::Santi,
         _ => return Err(Fault::new(Class::Input, format!("unknown vendor: {left}"))),
     };
     let (model, effort) = match right.split_once('@') {
@@ -117,7 +119,40 @@ pub fn pair(raw: &str) -> Outcome<Pin> {
     if model.trim().is_empty() {
         return Err(Fault::new(Class::Input, "model must not be empty"));
     }
+    if vendor == Vendor::Santi {
+        Path(model).validate()?;
+    }
     Ok((vendor, model.to_owned(), effort))
+}
+
+struct Path<'a>(&'a str);
+
+impl Path<'_> {
+    fn validate(&self) -> Outcome<()> {
+        let segs: Vec<&str> = self.0.split('/').collect();
+        let valid = match segs.as_slice() {
+            [provider, family, scene] => word(provider) && word(family) && dotted(scene),
+            _ => false,
+        };
+        if valid {
+            return Ok(());
+        }
+        Err(Fault::new(
+            Class::Input,
+            format!(
+                "invalid santi candidate '{}'; expected santi:<provider>/<family>/<scenario>[@effort]",
+                self.0
+            ),
+        ))
+    }
+}
+
+fn dotted(scene: &str) -> bool {
+    scene.len() <= 120 && scene.split('.').count() <= 3 && scene.split('.').all(word)
+}
+
+fn word(part: &str) -> bool {
+    !part.is_empty() && part.len() <= 120 && part.bytes().all(|b| b.is_ascii_lowercase())
 }
 
 pub fn candidates(supply: &[String]) -> Outcome<Vec<Candidate>> {
@@ -196,6 +231,7 @@ pub fn runtime(val: Runtime) -> Vendor {
         Runtime::Codex => Vendor::Codex,
         Runtime::Claude => Vendor::Claude,
         Runtime::Grok => Vendor::Grok,
+        Runtime::Santi => Vendor::Santi,
     }
 }
 

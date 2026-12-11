@@ -75,13 +75,13 @@ impl Store {
             return Ok(());
         };
         if let (Some(av), Some(vv)) = (
-            self.vendor(formation, abid),
-            self.vendor(formation, binding),
+            self.lineage(formation, abid),
+            self.lineage(formation, binding),
         ) && av == vv
         {
             return Err(Fault::new(
                 Class::Policy,
-                "verifier vendor matches artifact author under distinct policy",
+                "verifier lineage matches artifact author under distinct policy",
             ));
         }
         Ok(())
@@ -103,15 +103,15 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn contrast(&self, formation: &str, seat: &str, strict: bool) -> Vec<Vendor> {
+    pub(crate) fn contrast(&self, formation: &str, seat: &str, strict: bool) -> Vec<String> {
         let mut avoid = Vec::new();
         for ob in self.ledger.obligations.values() {
             if let Some(target) = pending(ob, formation, seat)
                 && let Some(origin) = self.ledger.obligations.get(&target)
                 && let Some(bid) = origin.author
-                && let Some(v) = self.vendor(formation, bid)
+                && let Some(key) = self.lineage(formation, bid)
             {
-                include(&mut avoid, v);
+                include(&mut avoid, key);
             }
         }
         let Some(form) = self.ledger.formations.get(formation) else {
@@ -129,16 +129,16 @@ impl Store {
         avoid
     }
 
-    pub(crate) fn vendor(&self, formation: &str, binding: u64) -> Option<Vendor> {
+    pub(crate) fn lineage(&self, formation: &str, binding: u64) -> Option<String> {
         let form = self.ledger.formations.get(formation)?;
         form.seats
             .values()
             .flat_map(|s| s.history.iter())
             .find(|b| b.id == binding)
-            .map(|b| b.snapshot.vendor)
+            .map(|b| b.snapshot.lineage())
     }
 
-    pub(super) fn authors(&self, formation: &str, vseat: &str, avoid: &mut Vec<Vendor>) {
+    pub(super) fn authors(&self, formation: &str, vseat: &str, avoid: &mut Vec<String>) {
         let Some(form) = self.ledger.formations.get(formation) else {
             return;
         };
@@ -153,9 +153,9 @@ impl Store {
                 continue;
             }
             if let Some(bid) = ob.author
-                && let Some(v) = self.vendor(formation, bid)
+                && let Some(key) = self.lineage(formation, bid)
             {
-                include(avoid, v);
+                include(avoid, key);
             }
         }
     }
@@ -165,7 +165,7 @@ impl Store {
         form: &Formation,
         seat: &str,
         veronly: bool,
-        avoid: &mut Vec<Vendor>,
+        avoid: &mut Vec<String>,
     ) {
         if veronly {
             if let Some(vseat) = paired(form, seat) {
@@ -199,24 +199,24 @@ pub(super) fn pinned(snap: &Snapshot, pin: &Pin) -> bool {
     pin.2 == snap.effort
 }
 
-fn include(list: &mut Vec<Vendor>, vendor: Vendor) {
-    if !list.contains(&vendor) {
-        list.push(vendor);
+fn include(list: &mut Vec<String>, key: String) {
+    if !list.contains(&key) {
+        list.push(key);
     }
 }
 
-fn occupied(slot: Option<&Seat>, avoid: &mut Vec<Vendor>) {
+fn occupied(slot: Option<&Seat>, avoid: &mut Vec<String>) {
     let Some(slot) = slot else {
         return;
     };
     if let Some(cur) = slot.current
-        && let Some(v) = slot
+        && let Some(key) = slot
             .history
             .iter()
             .find(|b| b.id == cur && b.lifecycle == Lifecycle::Active)
-            .map(|b| b.snapshot.vendor)
+            .map(|b| b.snapshot.lineage())
     {
-        include(avoid, v);
+        include(avoid, key);
     }
 }
 
