@@ -1,3 +1,4 @@
+use super::Runner;
 use crate::adaptor::{Event, classify};
 use crate::board::Task;
 use crate::engine::paired;
@@ -16,6 +17,34 @@ pub struct Frame {
     pub currents: BTreeMap<String, Option<u64>>,
     pub delivered: BTreeMap<String, BTreeSet<u64>>,
     pub latest: u64,
+}
+
+impl Runner {
+    pub(super) fn closed(&mut self) -> Outcome<bool> {
+        let closed = Store::query(&self.cfg.home, |s| Ok(s.closed(&self.cfg.formation)))?;
+        if closed {
+            self.shutdown();
+        }
+        Ok(closed)
+    }
+
+    pub(super) fn update(
+        &mut self,
+        apply: impl FnOnce(&mut Store, &str) -> Outcome<()>,
+    ) -> Outcome<bool> {
+        let form = &self.cfg.formation;
+        let open = Store::mutate(&self.cfg.home, |s| {
+            if s.closed(form) {
+                return Ok(false);
+            }
+            apply(s, form)?;
+            Ok(true)
+        })?;
+        if !open {
+            self.shutdown();
+        }
+        Ok(open)
+    }
 }
 
 pub fn promote(store: &mut Store, formation: &str) -> Outcome<()> {
@@ -204,6 +233,13 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
 }
 
 impl Store {
+    pub(super) fn closed(&self, formation: &str) -> bool {
+        self.ledger
+            .formations
+            .get(formation)
+            .is_some_and(|form| form.status == Status::Closed)
+    }
+
     pub(super) fn unsettled(&self, obligation: Option<u64>) -> Option<u64> {
         obligation.filter(|id| {
             self.ledger

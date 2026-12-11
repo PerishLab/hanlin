@@ -1,4 +1,5 @@
 mod callback;
+mod close;
 mod protocol;
 mod sequence;
 use serde_json::{Value, json};
