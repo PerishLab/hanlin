@@ -52,6 +52,9 @@ impl Runner {
     }
 
     fn remind(&mut self, seat: &str, binding: u64, work: (&Obligation, bool)) -> Outcome<()> {
+        if self.closed()? || !self.workers.contains_key(seat) {
+            return Ok(());
+        }
         let (ob, asked) = work;
         let first = self
             .workers

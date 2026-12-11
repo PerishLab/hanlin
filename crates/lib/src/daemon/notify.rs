@@ -14,24 +14,37 @@ impl Runner {
         m || q
     }
 
-    fn callback(&self, caller: &Caller, event: Notice<'_>, title: &str, body: &str) -> Outcome<()> {
-        if caller.vendor == Vendor::Codex {
-            self.record(
+    fn callback(
+        &mut self,
+        caller: &Caller,
+        event: Notice<'_>,
+        title: &str,
+        body: &str,
+    ) -> Outcome<bool> {
+        if caller.vendor == Vendor::Codex
+            && !self.record(
                 caller,
                 &event,
                 "pending: callback acknowledgement outstanding",
-            )?;
+            )?
+        {
+            return Ok(false);
+        }
+        if self.closed()? {
+            return Ok(false);
         }
         if let Err(error) = deliver(caller, title, body) {
-            self.record(caller, &event, &error.to_string())?;
-            return Err(error);
+            return if self.record(caller, &event, &error.to_string())? {
+                Err(error)
+            } else {
+                Ok(false)
+            };
         }
-        Ok(())
+        Ok(true)
     }
 
-    fn record(&self, caller: &Caller, event: &Notice<'_>, detail: &str) -> Outcome<()> {
-        let id = &self.cfg.formation;
-        Store::mutate(&self.cfg.home, |store| match (caller.vendor, event) {
+    fn record(&mut self, caller: &Caller, event: &Notice<'_>, detail: &str) -> Outcome<bool> {
+        self.update(|store, id| match (caller.vendor, event) {
             (Vendor::Codex, Notice::Mention(sequence)) => {
                 store.quarantine(id, caller, *sequence, detail)
             }
@@ -60,18 +73,18 @@ impl Runner {
                 "Formation `{}` post {} from `{}`: {}",
                 self.cfg.formation, post.reference, post.author, post.body
             );
-            if let Err(err) = self.callback(&caller, Notice::Mention(post.sequence), &title, &body)
-            {
-                eprintln!("caller notify post #{}: {err}", post.sequence);
-                self.failures
-                    .mentions
-                    .insert((caller.vendor, caller.target, post.sequence));
-                return sent;
+            match self.callback(&caller, Notice::Mention(post.sequence), &title, &body) {
+                Ok(true) => sent = true,
+                Ok(false) => return sent,
+                Err(err) => {
+                    eprintln!("caller notify post #{}: {err}", post.sequence);
+                    self.failures
+                        .mentions
+                        .insert((caller.vendor, caller.target, post.sequence));
+                    return sent;
+                }
             }
-            sent = true;
-            if let Err(err) = Store::mutate(&self.cfg.home, |s| {
-                s.advance(&self.cfg.formation, &caller, post.sequence)
-            }) {
+            if let Err(err) = self.update(|s, id| s.advance(id, &caller, post.sequence)) {
                 eprintln!("caller advance cursor: {err}");
                 return sent;
             }
@@ -105,16 +118,18 @@ impl Runner {
             return false;
         }
         let (title, body) = summary(&view, &self.cfg.home);
-        if let Err(err) = self.callback(&caller, Notice::Settlement(&digest), &title, &body) {
-            eprintln!("caller notify settlement: {err}");
-            self.failures
-                .settlements
-                .insert((caller.vendor, caller.target, digest));
-            return false;
+        match self.callback(&caller, Notice::Settlement(&digest), &title, &body) {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(err) => {
+                eprintln!("caller notify settlement: {err}");
+                self.failures
+                    .settlements
+                    .insert((caller.vendor, caller.target, digest));
+                return false;
+            }
         }
-        if let Err(err) = Store::mutate(&self.cfg.home, |s| {
-            s.stamped(&self.cfg.formation, &caller, &digest)
-        }) {
+        if let Err(err) = self.update(|s, id| s.stamped(id, &caller, &digest)) {
             eprintln!("caller stamp digest: {err}");
         }
         true
@@ -168,6 +183,9 @@ enum Notice<'a> {
 }
 
 fn current(store: &Store, formation: &str) -> Option<Caller> {
+    if store.closed(formation) {
+        return None;
+    }
     store
         .ledger
         .formations

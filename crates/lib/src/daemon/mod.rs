@@ -11,7 +11,6 @@ use crate::error::{Fault, Outcome};
 use crate::model::{Activity, Binding, Delivery, Duty, Obligation, Observation, Tier, Vendor};
 use crate::store::Store;
 pub use provision::{preflight, provision};
-use radicula_lock::file::{Gate, Permit};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -55,6 +54,7 @@ struct Failures {
 }
 
 enum Stop {
+    Closed,
     Settled,
     Idle,
     Missing,
@@ -73,7 +73,8 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
     };
     loop {
         let res = runner.drive();
-        release(&mut runner.workers, (gate, held));
+        runner.shutdown();
+        drop((gate, held));
         if matches!(res, Ok(Stop::Settled)) && runner.pending() {
             let Some(pair) = Store::seize(&runner.cfg.home, &runner.cfg.formation)? else {
                 return Ok(true);
@@ -83,14 +84,6 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
         }
         return cease(&runner.cfg.home, &runner.cfg.formation, res);
     }
-}
-
-fn release(workers: &mut BTreeMap<String, Worker>, pair: (Gate, Permit)) {
-    for w in workers.values_mut() {
-        w.session.shutdown();
-    }
-    workers.clear();
-    drop(pair);
 }
 
 fn cease(home: &Path, form: &str, stop: Outcome<Stop>) -> Outcome<bool> {
@@ -108,9 +101,17 @@ impl Runner {
             if !self.cfg.home.exists() {
                 return Ok(Stop::Missing);
             }
+            if self.closed()? {
+                return Ok(Stop::Closed);
+            }
             let polled = self.poll()?;
-            let (done, held) = self.step()?;
-            if self.notify() {
+            let state = self.step();
+            let notified = state.is_ok() && self.notify();
+            if self.closed()? {
+                return Ok(Stop::Closed);
+            }
+            let (done, held) = state?;
+            if notified {
                 quiet = Instant::now();
                 continue;
             }
@@ -129,6 +130,12 @@ impl Runner {
                 }
             }
             thread::sleep(Duration::from_millis(80));
+        }
+    }
+
+    fn shutdown(&mut self) {
+        for w in std::mem::take(&mut self.workers).values_mut() {
+            w.session.shutdown();
         }
     }
 
@@ -152,6 +159,9 @@ impl Runner {
         let keys: Vec<String> = self.workers.keys().cloned().collect();
         for seat in keys {
             while let Some(ev) = self.workers.get_mut(&seat).and_then(|w| w.session.poll()) {
+                if self.closed()? {
+                    return Ok(seen);
+                }
                 seen = true;
                 self.settle(&seat, ev)?;
             }
@@ -171,14 +181,15 @@ impl Runner {
             self.notify();
             return Err(err);
         }
-        if snap.closed {
-            return Ok((true, false));
-        }
         let snap = if self.recover(&snap)? {
             Store::query(&self.cfg.home, |s| snapshot(s, &self.cfg.formation))?
         } else {
             snap
         };
+        if snap.closed {
+            self.shutdown();
+            return Ok((true, false));
+        }
         for ob in &snap.pending {
             self.dispatch(&snap, ob)?;
         }
@@ -206,6 +217,7 @@ impl Runner {
 
     fn authorize(&self, ob: &Obligation, b: &Binding) -> Outcome<()> {
         Store::query(&self.cfg.home, |s| {
+            s.opened(&self.cfg.formation)?;
             s.membership(&b.snapshot)?;
             if ob.duty == Duty::Verify {
                 s.independence(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
@@ -236,20 +248,25 @@ impl Runner {
         info: (Option<u64>, (Delivery, String)),
     ) -> Outcome<()> {
         let (obligation, (delivery, mut detail)) = info;
-        if let Some(mut w) = self.workers.remove(seat) {
+        if let Some(w) = self.workers.get_mut(seat) {
             detail = w.session.evidence().attach(detail);
+        }
+        let mut item = self.note(seat, binding, obligation, (delivery, detail));
+        if !self.update(|s, form| {
+            let _ = s.stale(form, seat, binding);
+            item.obligation = s.unsettled(item.obligation);
+            s.observe(item)?;
+            Ok(())
+        })? {
+            return Ok(());
+        }
+        if let Some(mut w) = self.workers.remove(seat) {
             w.session.shutdown();
         }
         if let Some(oid) = obligation {
             self.halted.insert((oid, binding));
         }
         self.staled.insert(binding);
-        let mut item = self.note(seat, binding, obligation, (delivery, detail));
-        Store::mutate(&self.cfg.home, |s| {
-            let _ = s.stale(&self.cfg.formation, seat, binding);
-            item.obligation = s.unsettled(item.obligation);
-            s.observe(item)
-        })?;
         Ok(())
     }
 

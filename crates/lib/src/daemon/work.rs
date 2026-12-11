@@ -113,10 +113,11 @@ impl Runner {
                 post.sequence, post.author, post.body
             ));
         }
-        Store::mutate(&self.cfg.home, |s| {
-            s.flight(&self.cfg.formation, seat, (b.id, ob.id))
-        })
-        .or_else(|err| self.refuse(ob, b.id, err))?;
+        match self.update(|s, form| s.flight(form, seat, (b.id, ob.id))) {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(err) => return self.refuse(ob, b.id, err),
+        }
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
@@ -145,11 +146,12 @@ impl Runner {
             w.clock = Some(Instant::now());
         }
         let observed = SystemTime::now();
-        Store::mutate(&self.cfg.home, |s| {
+        self.update(|s, form| {
             if let Some(seq) = post {
-                s.deliver(&self.cfg.formation, seat, seq)?;
+                s.deliver(form, seat, seq)?;
             }
-            s.timestamp(item, observed)
+            s.timestamp(item, observed)?;
+            Ok(())
         })?;
         Ok(())
     }
@@ -184,9 +186,10 @@ impl Runner {
             session: sid.to_owned(),
             confirmed: conf.map(str::to_owned),
         };
-        if let Err(err) = Store::mutate(&self.cfg.home, |s| s.link(info)) {
+        let linked = self.update(|s, _| s.link(info).map(|_| ()));
+        if !matches!(linked, Ok(true)) {
             session.shutdown();
-            return Err(err);
+            return linked.map(|_| ());
         }
         let steered = snap.delivered.get(seat).cloned().unwrap_or_default();
         self.workers.insert(
@@ -226,9 +229,7 @@ impl Runner {
                     w.watermark = w.watermark.max(post.sequence);
                     w.steered.insert(post.sequence);
                 }
-                Store::mutate(&self.cfg.home, |s| {
-                    s.deliver(&self.cfg.formation, seat, post.sequence)
-                })?;
+                self.update(|s, form| s.deliver(form, seat, post.sequence))?;
             }
             return Ok(());
         }
@@ -243,15 +244,15 @@ impl Runner {
             if let Some(w) = self.workers.get_mut(seat) {
                 w.steered.insert(post.sequence);
             }
-            return Store::mutate(&self.cfg.home, |s| {
-                s.deliver(&self.cfg.formation, seat, post.sequence)
-            });
+            return self
+                .update(|s, form| s.deliver(form, seat, post.sequence))
+                .map(|_| ());
         }
         let text = nudge(&self.ctx(seat, bid), post, decide);
         if let Some(oid) = decide {
-            Store::mutate(&self.cfg.home, |s| {
-                s.flight(&self.cfg.formation, seat, (bid, oid))
-            })?;
+            self.update(|s, form| s.flight(form, seat, (bid, oid)))?;
+        } else if self.closed()? {
+            return Ok(());
         }
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
