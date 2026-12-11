@@ -254,6 +254,7 @@ fn resumed(mode: &'static str) -> (Env, u64) {
                 detail: "first dispatch".into(),
                 usage: None,
                 elapsed: None,
+                at: None,
             },
             started,
         )?;

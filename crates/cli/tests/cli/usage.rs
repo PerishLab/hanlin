@@ -14,6 +14,7 @@ fn item(binding: u64, oid: u64, usage: Option<Usage>, elapsed: Option<u64>) -> O
         detail: "turn completed".into(),
         usage,
         elapsed,
+        at: None,
     }
 }
 
@@ -26,7 +27,13 @@ fn help() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("--formation"), "{stdout}");
+    assert!(stdout.contains("--since"), "{stdout}");
+    assert!(stdout.contains("--until"), "{stdout}");
+    assert!(stdout.contains("--vendor"), "{stdout}");
+    assert!(stdout.contains("--tier"), "{stdout}");
+    assert!(stdout.contains("--rates"), "{stdout}");
     assert!(stdout.contains("token"), "{stdout}");
+    assert!(stdout.contains("rates.toml"), "{stdout}");
 }
 
 #[test]
@@ -57,6 +64,7 @@ fn aggregate() {
                 cached: Some(2),
                 output: Some(4),
                 reasoning: None,
+                written: None,
                 total: Some(16),
             }),
             Some(80),
@@ -101,4 +109,11 @@ fn aggregate() {
     let after = serde_json::from_slice::<Value>(&before).expect("j2");
     assert_eq!(after["revision"], rev);
     h.deny("usage|--formation|ghost", "unknown formation");
+    h.deny("usage|--rates|/no/such/rates.toml", "missing");
+    let text = h
+        .command()
+        .args(["--home", s(&h.home), "usage", "--pretty"])
+        .output()
+        .expect("pretty");
+    assert!(text.status.success());
 }

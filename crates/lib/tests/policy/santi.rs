@@ -83,6 +83,7 @@ fn fresh() {
             cached: Some(20),
             output: Some(45),
             reasoning: Some(15),
+            written: None,
             total: Some(195),
         })))
     );

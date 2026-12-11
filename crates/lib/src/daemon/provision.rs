@@ -151,6 +151,7 @@ fn freeze(
         detail: err.to_string(),
         usage: None,
         elapsed: None,
+        at: None,
     })?;
     Ok(())
 }

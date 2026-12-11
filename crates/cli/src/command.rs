@@ -98,10 +98,35 @@ pub enum Command {
         #[arg(long)]
         formation: String,
     },
-    #[command(about = "Read-only native token and turn usage from the ledger")]
+    #[command(
+        about = "Read-only native token and turn usage from the ledger",
+        after_long_help = crate::usage::HELP
+    )]
     Usage {
         #[arg(long, help = "Limit aggregation to one formation")]
         formation: Option<String>,
+        #[arg(
+            long,
+            help = "Inclusive lower bound: epoch milliseconds, 10-digit epoch seconds, RFC3339 YYYY-MM-DDTHH:MM:SSZ, or YYYY-MM-DD UTC"
+        )]
+        since: Option<String>,
+        #[arg(
+            long,
+            help = "Inclusive upper bound: epoch milliseconds, 10-digit epoch seconds, RFC3339 YYYY-MM-DDTHH:MM:SSZ, or YYYY-MM-DD UTC"
+        )]
+        until: Option<String>,
+        #[arg(long, value_enum, help = "Limit turns and deliveries to this vendor")]
+        vendor: Option<Runtime>,
+        #[arg(long, value_enum, help = "Limit turns and deliveries to this tier")]
+        tier: Option<Level>,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "Rate card TOML (default <hanlin_home>/rates.toml; missing default is unpriced)"
+        )]
+        rates: Option<PathBuf>,
+        #[arg(long, help = "Human-readable text (default)")]
+        pretty: bool,
     },
     Wait {
         #[arg(long)]

@@ -1,11 +1,21 @@
+mod quality;
+mod rates;
+mod scope;
+mod tally;
 mod text;
+mod when;
 
 use super::format;
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, Duty, Ledger, Obligation, Observation, Snapshot, Usage};
+use crate::model::{Delivery, Ledger, Obligation, Observation, Snapshot, Usage};
 use crate::store::Store;
+use quality::Quality;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub use rates::{Billing, Card};
+pub use scope::Probe;
+pub use when::instant;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Counts {
@@ -15,7 +25,7 @@ pub struct Counts {
     pub decide: u64,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stats {
     pub completed: u64,
     pub reported: u64,
@@ -27,18 +37,25 @@ pub struct Stats {
     #[serde(rename = "elapsed_ms")]
     pub elapsed: u64,
     pub tokens: Option<Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<f64>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Slice {
     pub vendor: String,
     pub model: String,
     pub tier: String,
+    pub billing: Billing,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
     #[serde(flatten)]
     pub stats: Stats,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formation: Option<String>,
@@ -54,67 +71,105 @@ pub struct Report {
     pub formations: Option<BTreeMap<String, Stats>>,
     #[serde(rename = "by_seat", skip_serializing_if = "Option::is_none")]
     pub seats: Option<BTreeMap<String, Stats>>,
+    #[serde(rename = "deliveries")]
+    pub quality: Quality,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub costs: BTreeMap<String, f64>,
+    #[serde(rename = "priced_turns")]
+    pub priced: u64,
+    #[serde(rename = "subscription_turns")]
+    pub subscribed: u64,
+    #[serde(rename = "unpriced_turns")]
+    pub open: u64,
 }
 
 type Bands = BTreeMap<(String, String, String), Stats>;
 
 impl Store {
     pub fn usage(&self, formation: Option<&str>) -> Outcome<Report> {
-        if let Some(id) = formation
+        self.report(Probe {
+            formation: formation.map(str::to_owned),
+            ..Probe::default()
+        })
+    }
+
+    pub fn report(&self, probe: Probe) -> Outcome<Report> {
+        if let Some(id) = probe.formation.as_deref()
             && !self.ledger.formations.contains_key(id)
         {
             return Err(Fault::new(Class::Missing, "unknown formation"));
         }
-        Ok(tally(&self.ledger, formation))
+        Ok(tally(&self.ledger, &probe))
     }
 }
 
 struct Walk<'a> {
     book: &'a Ledger,
+    probe: &'a Probe,
     report: Report,
     bands: Bands,
+    hits: BTreeSet<u64>,
+    clan: BTreeSet<u64>,
 }
 
-fn tally(ledger: &Ledger, filter: Option<&str>) -> Report {
+fn tally(ledger: &Ledger, probe: &Probe) -> Report {
     let mut walk = Walk {
         book: ledger,
-        report: Report {
-            formation: filter.map(str::to_owned),
-            stats: Stats::default(),
-            vendors: BTreeMap::new(),
-            tiers: Vec::new(),
-            roles: BTreeMap::new(),
-            formations: filter.is_none().then(BTreeMap::new),
-            seats: filter.is_some().then(BTreeMap::new),
-        },
+        probe,
+        report: blank(probe),
         bands: Bands::new(),
+        hits: BTreeSet::new(),
+        clan: BTreeSet::new(),
     };
     for obs in &ledger.observations {
-        if wanted(&obs.formation, filter) {
+        if probe.accept(ledger, obs) {
+            if let Some(oid) = obs.obligation {
+                walk.hits.insert(oid);
+            }
             walk.ingest(obs);
         }
     }
+    walk.clan = if probe.timed() {
+        quality::clan(ledger, &walk.hits)
+    } else {
+        BTreeSet::new()
+    };
     for ob in ledger.obligations.values() {
-        if wanted(&ob.formation, filter) {
-            walk.role(ob);
-        }
+        walk.role(ob);
     }
     walk.done()
 }
 
+fn blank(probe: &Probe) -> Report {
+    Report {
+        formation: probe.formation.clone(),
+        stats: Stats::default(),
+        vendors: BTreeMap::new(),
+        tiers: Vec::new(),
+        roles: BTreeMap::new(),
+        formations: probe.formation.is_none().then(BTreeMap::new),
+        seats: probe.formation.is_some().then(BTreeMap::new),
+        quality: Quality::default(),
+        costs: BTreeMap::new(),
+        priced: 0,
+        subscribed: 0,
+        open: 0,
+    }
+}
+
 impl Walk<'_> {
     fn ingest(&mut self, obs: &Observation) {
-        turn(&mut self.report.stats, obs);
+        tally::turn(&mut self.report.stats, obs);
         if let Some(map) = self.report.formations.as_mut() {
-            turn(map.entry(obs.formation.clone()).or_default(), obs);
+            tally::turn(map.entry(obs.formation.clone()).or_default(), obs);
         }
         if let Some(map) = self.report.seats.as_mut() {
-            turn(map.entry(obs.seat.clone()).or_default(), obs);
+            tally::turn(map.entry(obs.seat.clone()).or_default(), obs);
         }
         if let Some(oid) = obs.obligation
             && let Some(ob) = self.book.obligations.get(&oid)
         {
-            turn(
+            tally::turn(
                 self.report
                     .roles
                     .entry(format::duty(ob.duty).to_owned())
@@ -122,23 +177,53 @@ impl Walk<'_> {
                 obs,
             );
         }
-        let Some(snap) = snap(self.book, obs) else {
+        let Some(snap) = scope::snap(self.book, obs) else {
+            self.bill(obs, None);
             return;
         };
-        turn(
+        tally::turn(
             self.report
                 .vendors
                 .entry(snap.vendor.tag().to_owned())
                 .or_default(),
             obs,
         );
-        turn(self.bands.entry(key(snap)).or_default(), obs);
+        tally::turn(self.bands.entry(scope::key(snap)).or_default(), obs);
+        self.bill(obs, Some(snap));
+    }
+
+    fn bill(&mut self, obs: &Observation, snap: Option<&Snapshot>) {
+        if obs.delivery != Delivery::Completed {
+            return;
+        }
+        let rule = snap.and_then(|s| self.probe.card.pick(s.vendor, &s.model));
+        match rule.map(rates::Rule::billing) {
+            Some(Billing::Priced) => self.report.priced = self.report.priced.saturating_add(1),
+            Some(Billing::Subscription) => {
+                self.report.subscribed = self.report.subscribed.saturating_add(1)
+            }
+            _ => self.report.open = self.report.open.saturating_add(1),
+        }
     }
 
     fn role(&mut self, ob: &Obligation) {
+        if !self.probe.covers(&ob.formation) {
+            return;
+        }
+        if self.probe.timed() && !self.clan.contains(&ob.id) {
+            return;
+        }
+        if self.probe.narrow() {
+            let Some(snap) = scope::live(self.book, &ob.formation, &ob.seat) else {
+                return;
+            };
+            if !self.probe.band(snap) {
+                return;
+            }
+        }
         let kind = ob.duty;
-        bump(&mut self.report.stats.duties, kind);
-        bump(
+        tally::bump(&mut self.report.stats.duties, kind);
+        tally::bump(
             &mut self
                 .report
                 .roles
@@ -148,18 +233,18 @@ impl Walk<'_> {
             kind,
         );
         if let Some(map) = self.report.formations.as_mut() {
-            bump(
+            tally::bump(
                 &mut map.entry(ob.formation.clone()).or_default().duties,
                 kind,
             );
         }
         if let Some(map) = self.report.seats.as_mut() {
-            bump(&mut map.entry(ob.seat.clone()).or_default().duties, kind);
+            tally::bump(&mut map.entry(ob.seat.clone()).or_default().duties, kind);
         }
-        let Some(snap) = live(self.book, &ob.formation, &ob.seat) else {
+        let Some(snap) = scope::live(self.book, &ob.formation, &ob.seat) else {
             return;
         };
-        bump(
+        tally::bump(
             &mut self
                 .report
                 .vendors
@@ -168,111 +253,26 @@ impl Walk<'_> {
                 .duties,
             kind,
         );
-        bump(&mut self.bands.entry(key(snap)).or_default().duties, kind);
+        tally::bump(
+            &mut self.bands.entry(scope::key(snap)).or_default().duties,
+            kind,
+        );
     }
 
     fn done(mut self) -> Report {
+        let card = &self.probe.card;
         self.report.tiers = self
             .bands
             .into_iter()
-            .map(|((vendor, model, tier), mut stats)| {
-                seal(&mut stats);
-                Slice {
-                    vendor,
-                    model,
-                    tier,
-                    stats,
-                }
-            })
+            .map(|(band, mut stats)| tally::slice(card, band, &mut stats))
             .collect();
-        finish(&mut self.report);
-        self.report
-    }
-}
-
-fn turn(stats: &mut Stats, obs: &Observation) {
-    match obs.delivery {
-        Delivery::Completed => {
-            stats.completed = stats.completed.saturating_add(1);
-            if obs.usage.as_ref().is_some_and(|u| !u.vacant()) {
-                stats.reported = stats.reported.saturating_add(1);
-                if let Some(usage) = &obs.usage {
-                    stats.tokens.get_or_insert_with(Usage::default).merge(usage);
-                }
-            } else {
-                stats.unreported = stats.unreported.saturating_add(1);
+        for row in &self.report.tiers {
+            if let (Some(cur), Some(cost)) = (&row.currency, row.cost) {
+                *self.report.costs.entry(cur.clone()).or_insert(0.0) += cost;
             }
         }
-        Delivery::Limited => stats.limited = stats.limited.saturating_add(1),
-        Delivery::Failed => stats.failed = stats.failed.saturating_add(1),
-        Delivery::Unknown => stats.unknown = stats.unknown.saturating_add(1),
-        _ => {}
+        tally::finish(&mut self.report);
+        self.report.quality = quality::tally(self.book, self.probe, &self.hits);
+        self.report
     }
-    if let Some(ms) = obs.elapsed {
-        stats.elapsed = stats.elapsed.saturating_add(ms);
-    }
-}
-
-fn bump(counts: &mut Counts, kind: Duty) {
-    match kind {
-        Duty::Implement => counts.implement = counts.implement.saturating_add(1),
-        Duty::Verify => counts.verify = counts.verify.saturating_add(1),
-        Duty::Repair => counts.repair = counts.repair.saturating_add(1),
-        Duty::Decide => counts.decide = counts.decide.saturating_add(1),
-    }
-}
-
-fn finish(report: &mut Report) {
-    seal(&mut report.stats);
-    for stats in report.vendors.values_mut() {
-        seal(stats);
-    }
-    for stats in report.roles.values_mut() {
-        seal(stats);
-    }
-    if let Some(map) = report.formations.as_mut() {
-        for stats in map.values_mut() {
-            seal(stats);
-        }
-    }
-    if let Some(map) = report.seats.as_mut() {
-        for stats in map.values_mut() {
-            seal(stats);
-        }
-    }
-}
-
-fn seal(stats: &mut Stats) {
-    if stats.reported == 0 {
-        stats.tokens = None;
-    }
-}
-
-fn wanted(formation: &str, filter: Option<&str>) -> bool {
-    filter.is_none_or(|id| id == formation)
-}
-
-fn snap<'a>(book: &'a Ledger, obs: &Observation) -> Option<&'a Snapshot> {
-    let seat = book.formations.get(&obs.formation)?.seats.get(&obs.seat)?;
-    seat.history
-        .iter()
-        .find(|b| b.id == obs.binding)
-        .map(|b| &b.snapshot)
-}
-
-fn live<'a>(book: &'a Ledger, formation: &str, name: &str) -> Option<&'a Snapshot> {
-    let slot = book.formations.get(formation)?.seats.get(name)?;
-    let id = slot.current.or_else(|| slot.history.last().map(|b| b.id))?;
-    slot.history
-        .iter()
-        .find(|b| b.id == id)
-        .map(|b| &b.snapshot)
-}
-
-fn key(snap: &Snapshot) -> (String, String, String) {
-    (
-        snap.vendor.tag().to_owned(),
-        snap.model.clone(),
-        snap.tier.tag().to_owned(),
-    )
 }

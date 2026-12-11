@@ -10,13 +10,20 @@ pub struct Usage {
     pub output: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<u64>,
+    #[serde(
+        default,
+        rename = "cache_write",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub written: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total: Option<u64>,
 }
 
 impl Usage {
     pub fn vacant(&self) -> bool {
-        blank(self.input, self.cached, self.output) && blank(self.reasoning, self.total, None)
+        blank(self.input, self.cached, self.output)
+            && blank(self.reasoning, self.written, self.total)
     }
 
     pub fn present(self) -> Option<Self> {
@@ -29,6 +36,7 @@ impl Usage {
             cached: sub(self.cached, base.cached),
             output: sub(self.output, base.output),
             reasoning: sub(self.reasoning, base.reasoning),
+            written: sub(self.written, base.written),
             total: sub(self.total, base.total),
         }
     }
@@ -38,6 +46,7 @@ impl Usage {
         self.cached = add(self.cached, other.cached);
         self.output = add(self.output, other.output);
         self.reasoning = add(self.reasoning, other.reasoning);
+        self.written = add(self.written, other.written);
         self.total = add(self.total, other.total);
     }
 }

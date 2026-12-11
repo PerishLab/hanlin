@@ -241,6 +241,7 @@ fn navigation() {
             detail: "pipe eof".to_owned(),
             usage: None,
             elapsed: None,
+            at: None,
         })?;
         s.stale("f-unk", "helper", bh.id)?;
         Ok(())

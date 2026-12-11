@@ -254,6 +254,8 @@ pub struct Observation {
         skip_serializing_if = "Option::is_none"
     )]
     pub elapsed: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

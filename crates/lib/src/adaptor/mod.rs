@@ -3,9 +3,9 @@ mod callback;
 pub mod caller;
 mod codex;
 mod grok;
-mod meter;
+pub mod meter;
 mod rpc;
-mod santi;
+pub mod santi;
 mod trace;
 
 use crate::error::{Class, Fault, Outcome};

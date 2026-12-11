@@ -1,6 +1,6 @@
 mod config;
 mod http;
-mod meter;
+pub mod meter;
 mod sse;
 mod stream;
 
