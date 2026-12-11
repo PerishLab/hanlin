@@ -25,11 +25,11 @@ fn boot(url: &str, cwd: PathBuf, resume: Option<String>, effort: Option<&str>) -
     }
 }
 
-fn connect(srv: &Server, dir: &TempDir) -> Session {
+pub(super) fn connect(srv: &Server, dir: &TempDir) -> Session {
     Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect")
 }
 
-fn drain(session: &mut Session) -> Vec<Event> {
+pub(super) fn drain(session: &mut Session) -> Vec<Event> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut out = Vec::new();
     while Instant::now() < deadline {

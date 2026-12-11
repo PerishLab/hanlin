@@ -1,8 +1,10 @@
+mod chain;
 mod receipt;
 use super::http::{Client, brief};
-use super::meter::{diagnose, turns, usage};
+use super::meter::{diagnose, turns};
 use super::sse::{Frame, Stream, terminal};
 use crate::adaptor::Event;
+use chain::Chain;
 use receipt::receipt;
 use serde_json::Value;
 use std::io::Read;
@@ -36,11 +38,10 @@ enum Open {
 }
 
 struct Watch<'a> {
-    client: &'a Client,
-    strand: &'a str,
+    worker: &'a Worker,
     inbox: String,
     turn: Option<String>,
-    stop: &'a AtomicBool,
+    chain: Option<Chain>,
     checked: Instant,
     misses: u32,
 }
@@ -97,11 +98,10 @@ impl Worker {
             self.strand
         )));
         let mut watch = Watch {
-            client: &self.client,
-            strand: &self.strand,
+            worker: self,
             inbox,
             turn,
-            stop: &self.stop,
+            chain: None,
             checked: Instant::now(),
             misses: 0,
         };
@@ -129,7 +129,7 @@ impl Worker {
 
 impl Watch<'_> {
     fn observe(&mut self, sse: &mut Option<Stream>) -> Option<Event> {
-        while !self.stop.load(Ordering::Acquire) {
+        while !self.worker.stop.load(Ordering::Acquire) {
             if let Some(ev) = self.step(sse) {
                 return Some(ev);
             }
@@ -178,7 +178,9 @@ impl Watch<'_> {
     }
 
     fn reopen(&self, sse: &mut Option<Stream>) {
-        if let Open::Ready(next) = self.client.listen(self.strand) {
+        if !self.worker.stop.load(Ordering::Acquire)
+            && let Open::Ready(next) = self.worker.client.listen(&self.worker.strand)
+        {
             *sse = next;
         }
     }
@@ -204,15 +206,17 @@ impl Watch<'_> {
         }
     }
 
-    fn check(&self) -> Verdict {
-        let reply = match self.client.receipt(&self.inbox) {
+    fn check(&mut self) -> Verdict {
+        if let Some(chain) = &mut self.chain {
+            return chain.check(self.worker);
+        }
+        let client = &self.worker.client;
+        let reply = match client.receipt(&self.inbox) {
             Ok(reply) => reply,
             Err(err) => return Verdict::Lost(err),
         };
         if !(200..300).contains(&reply.status) {
-            let body = self
-                .client
-                .redact(reply.body.chars().take(LIMIT as usize).collect());
+            let body = client.redact(reply.body.chars().take(LIMIT as usize).collect());
             return Verdict::Lost(format!("HTTP {}: {}", reply.status, brief(&body)));
         }
         let parsed: Value = match serde_json::from_str(&reply.body) {
@@ -226,16 +230,14 @@ impl Watch<'_> {
         match state {
             Some("accepted" | "recovered" | "driving") => Verdict::Pending,
             Some("completed") => {
-                let ids = turns(&parsed, self.turn.as_deref());
-                let used = self
-                    .client
-                    .snapshot(self.strand)
-                    .and_then(|snap| usage(&snap, &ids));
-                Verdict::Settled(Event::Completed(used))
+                let mut chain = Chain::new(parsed, self.turn.as_deref());
+                let verdict = chain.check(self.worker);
+                self.chain = Some(chain);
+                verdict
             }
             Some("failed") => {
                 let ids = turns(&parsed, self.turn.as_deref());
-                let snap = self.client.snapshot(self.strand);
+                let snap = client.snapshot(&self.worker.strand);
                 Verdict::Settled(diagnose(snap.as_ref(), &parsed, &ids))
             }
             Some(other) => Verdict::Lost(format!("unexpected receipt state: {other}")),
@@ -246,7 +248,7 @@ impl Watch<'_> {
     fn lost(&self, err: &str) -> Event {
         Event::Unknown(format!(
             "santi connection lost for strand {} receipt {}: {err}",
-            self.strand, self.inbox
+            self.worker.strand, self.inbox
         ))
     }
 }
