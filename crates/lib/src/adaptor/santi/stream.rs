@@ -6,9 +6,9 @@ use crate::adaptor::Event;
 use receipt::receipt;
 use serde_json::Value;
 use std::io::Read;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,7 @@ pub struct Worker {
     pub strand: String,
     pub out: Sender<Event>,
     pub stop: Arc<AtomicBool>,
+    pub turn: Arc<Mutex<Option<String>>>,
 }
 
 enum Verdict {
@@ -69,6 +70,9 @@ impl Worker {
             Open::Ready(stream) => stream,
             Open::Halt(ev) => return Some(ev),
         };
+        if self.stop.load(Ordering::Acquire) {
+            return None;
+        }
         let reply = match self.client.send(&self.strand, prompt) {
             Ok(reply) => reply,
             Err(err) => {
@@ -85,6 +89,9 @@ impl Worker {
             Ok(pair) => pair,
             Err(ev) => return Some(ev),
         };
+        if !self.track(&turn) {
+            return None;
+        }
         let _ = self.emit(Event::Started(format!(
             "strand {} receipt {inbox}",
             self.strand
@@ -98,7 +105,25 @@ impl Worker {
             checked: Instant::now(),
             misses: 0,
         };
-        watch.observe(&mut sse)
+        let event = watch.observe(&mut sse);
+        if event.is_some() {
+            let mut slot = self.turn.lock().unwrap_or_else(|err| err.into_inner());
+            *slot = None;
+        }
+        event
+    }
+
+    fn track(&self, turn: &Option<String>) -> bool {
+        let mut slot = self.turn.lock().unwrap_or_else(|err| err.into_inner());
+        if !self.stop.load(Ordering::Acquire) {
+            slot.clone_from(turn);
+            return true;
+        }
+        if slot.is_none() || (turn.is_some() && *turn != *slot) {
+            drop(slot);
+            self.client.interrupt(&self.strand, turn.clone());
+        }
+        false
     }
 }
 
