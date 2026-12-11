@@ -1,8 +1,10 @@
+#[path = "caller/confirmation.rs"]
+mod controlled;
 #[path = "policy/verdict.rs"]
 mod verdict;
 use hanlin::adaptor::{Boot, Event, Session};
 use hanlin::error::Class;
-use hanlin::model::{Policy, Vendor};
+use hanlin::model::{Delivery, Policy, Vendor};
 
 #[path = "policy/evidence.rs"]
 mod evidence;
@@ -23,6 +25,15 @@ fn lockenv() -> MutexGuard<'static, ()> {
 }
 
 fn event(sess: &mut Session) -> Event {
+    loop {
+        let ev = next(sess);
+        if !matches!(ev, Event::Started(_)) {
+            return ev;
+        }
+    }
+}
+
+fn next(sess: &mut Session) -> Event {
     let start = Instant::now();
     loop {
         if let Some(ev) = sess.poll() {
@@ -87,7 +98,8 @@ for raw in sys.stdin:
     let arec: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");
     assert_eq!(arec["policy"], "inherit");
     sa.send("hi").expect("send");
-    assert!(matches!(event(&mut sa), Event::Auth(_)));
+    assert!(matches!(next(&mut sa), Event::Started(_)));
+    assert!(matches!(next(&mut sa), Event::Auth(_)));
     assert!(!sa.busy());
     sa.shutdown();
 
@@ -98,7 +110,8 @@ for raw in sys.stdin:
     assert!(crec["params"].get("approvalPolicy").is_none());
     assert!(crec["params"].get("sandbox").is_none());
     sc.send("hi").expect("send");
-    assert!(matches!(event(&mut sc), Event::Auth(_)));
+    assert!(matches!(next(&mut sc), Event::Started(_)));
+    assert!(matches!(next(&mut sc), Event::Auth(_)));
     assert!(!sc.busy());
     sc.shutdown();
     unsafe {
@@ -171,6 +184,44 @@ for raw in sys.stdin:
 }
 
 #[test]
+fn restart() {
+    let _guard = lockenv();
+    let dir = tempdir().expect("tempdir");
+    let script = dir.path().join("codex.py");
+    let source = r#"import json, sys
+def send(o): print(json.dumps(o), flush=True)
+steps = iter(["initialize", "thread/start", "turn/start", "turn/steer", "turn/start"])
+for raw in sys.stdin:
+    m = json.loads(raw)
+    if m["method"] == "initialized": continue
+    meth = next(steps)
+    assert m["method"] == meth, m
+    rid = m["id"]
+    if meth == "initialize": send({"id": rid, "result": {"userAgent": "m"}})
+    elif meth == "thread/start": send({"id": rid, "result": {"thread": {"id": "c1"}}})
+    elif meth == "turn/steer": send({"id": rid, "error": {"message": "steer rejected"}})
+    elif m["params"]["input"][0]["text"] == "first":
+        send({"id": rid, "result": {"turn": {"id": "t1"}}})
+    else:
+        send({"method": "turn/completed", "params": {"threadId": "c1", "turn": {"id": "t1"}}})
+        send({"id": rid, "error": {"message": "subscription rate limit reached"}})
+        break
+"#;
+    fs::write(&script, source).expect("mock");
+    unsafe { std::env::set_var("HANLIN_MOCK_CODEX", &script) };
+    let session = Session::connect(boot(Vendor::Codex, "m2", Policy::Autonomous));
+    unsafe { std::env::remove_var("HANLIN_MOCK_CODEX") };
+    let mut session = session.expect("codex");
+    assert_eq!(session.send("first").expect("send"), Delivery::Queued);
+    assert!(matches!(next(&mut session), Event::Started(_)));
+    assert_eq!(session.send("second").expect("steer"), Delivery::Queued);
+    assert_eq!(next(&mut session), Event::Completed(None));
+    assert!(matches!(next(&mut session), Event::Limited(_)));
+    assert_eq!(next(&mut session), Event::Closed);
+    session.shutdown();
+}
+
+#[test]
 fn confirmation() {
     let _guard = lockenv();
     let dir = tempdir().expect("tempdir");
@@ -210,8 +261,9 @@ for raw in sys.stdin:
             config.resume = resume.map(str::to_owned);
             let mut session = Session::connect(config).expect("agy");
             assert_eq!(session.identity(), ("a3", confirmed), "{open} {model}");
-            session.send("hi").expect("send");
-            assert!(matches!(event(&mut session), Event::Completed(_)));
+            assert_eq!(session.send("hi").expect("send"), Delivery::Queued);
+            assert!(matches!(next(&mut session), Event::Started(_)));
+            assert!(matches!(next(&mut session), Event::Completed(_)));
             assert!(!session.busy());
             session.shutdown();
         }
@@ -261,5 +313,25 @@ for raw in sys.stdin:
     unsafe {
         std::env::remove_var("HANLIN_MOCK_AGY");
         std::env::remove_var("HANLIN_MOCK_CODEX");
+    }
+}
+
+#[test]
+fn execution() {
+    let _guard = lockenv();
+    for (vendor, mock) in [
+        (Vendor::Codex, "HANLIN_MOCK_CODEX"),
+        (Vendor::Agy, "HANLIN_MOCK_AGY"),
+        (Vendor::Grok, "HANLIN_MOCK_GROK"),
+    ] {
+        for (case, terminal) in [
+            ("silent", Delivery::Unknown),
+            ("request rejected", Delivery::Failed),
+            ("authentication required", Delivery::Auth),
+            ("quota exhausted", Delivery::Limited),
+            ("confirmed", Delivery::Completed),
+        ] {
+            controlled::run(vendor, mock, case, terminal);
+        }
     }
 }

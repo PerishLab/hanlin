@@ -28,7 +28,8 @@ for raw in sys.stdin:
             subprocess.run(cmd, shell=True, check=True); open("verified.seen", "w").write(os.getcwd())
         else:
             cmd = cmd.replace("<concise-result-or-path>", "artifact:ok").replace("<concise-answer>", "pending_ok")
-            subprocess.run(cmd, shell=True, check=True); open("submitted.seen", "w").write("ok"); time.sleep(0.25)
+            subprocess.run(cmd, shell=True, check=True); open("submitted.seen", "w").write("ok")
+            while os.path.exists("hold.submitted"): time.sleep(0.02)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 "#;
 
@@ -152,11 +153,16 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 #[test]
 fn quiescence() {
     let env = Env::new();
+    let hold = env.2.join("hold.submitted");
+    fs::write(&hold, "1").expect("hold");
     env.launch("f-quiet", "quiet");
     until(|| env.2.join("submitted.seen").exists());
-    let start = Instant::now();
+    env.deny(
+        "wait|--formation|f-quiet|--settled|--timeout|0",
+        "wait timed out before target state",
+    );
+    fs::remove_file(hold).expect("complete");
     let done = env.wait("f-quiet");
-    assert!(start.elapsed() >= Duration::from_millis(200));
     assert!(arr(&done, "waiting").is_empty());
     assert_eq!(done["reviews"][0]["state"], "submitted");
     assert_eq!(done["seats"][0]["active"]["activity"], "idle");
@@ -246,7 +252,7 @@ fn crash(form: &str, holdobs: bool) {
         if holdobs {
             obs.exists()
         } else {
-            env.run(&f("status|--formation|F"))["seats"][0]["active"]["activity"] == "running"
+            env.run(&f("status|--formation|F"))["seats"][0]["active"]["activity"] == "waiting"
         }
     });
     if holdobs {
@@ -273,4 +279,30 @@ fn restart() {
     crash("f-crash", false);
     #[cfg(target_os = "linux")]
     crash("f-pre", true);
+}
+
+#[test]
+fn unconfirmed() {
+    let env = Env::new();
+    let hold = env.2.join("hold.submitted");
+    fs::write(&hold, "1").expect("hold");
+    env.run("template|set|--name|rec|--supply|agy:gemini-4-argon-medium");
+    env.run("commission|--tier|standard|--formation|f-lost|--goal|ship|--no-observer|--cwd|CWD|--template|rec|--summary|work|--no-serve");
+    let serve = "serve|--formation|f-lost|--cwd|CWD|--template|rec|--idle|1";
+    let daemon = env.spawn(serve, None);
+    until(|| env.2.join("submitted.seen").exists());
+    let queued = env.run("status|--formation|f-lost");
+    assert_eq!(queued["seats"][0]["active"]["activity"], "waiting");
+    assert_eq!(
+        queued["seats"][0]["active"]["inflight"],
+        serde_json::json!([])
+    );
+    assert_eq!(queued["reviews"][0]["state"], "submitted");
+    terminate(daemon, None);
+    fs::remove_file(hold).expect("release");
+    assert_eq!(env.run(serve), true);
+    let view = env.wait("f-lost");
+    assert_eq!(view["seats"][0]["active"]["lifecycle"], "stale");
+    assert_eq!(arr(&view, "unknowns")[0]["delivery"], "unknown");
+    assert_eq!(prompts(&env.2), 1);
 }

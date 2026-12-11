@@ -86,6 +86,7 @@ for raw in sys.stdin:
             if n==1: send({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn","usage":{"inputTokens":8,"outputTokens":2,"totalTokens":10}}})
             else: send({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn"}})
         elif n==1:
+            send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"working"}}}})
             time.sleep(0.25)
             send({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn","usage":{"inputTokens":90,"outputTokens":11,"totalTokens":101}}})
         else:
@@ -285,6 +286,7 @@ fn reject() {
     assert_eq!(
         trail(&h.home),
         vec![
+            ("queued".into(), None),
             ("started".into(), None),
             ("queued".into(), None),
             ("completed".into(), Some(12)),

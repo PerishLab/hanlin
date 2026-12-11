@@ -27,7 +27,7 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 - **Template / Tier**：Template 是按领域组织的能力与权限配置；各固定 Tier（`light`、`standard`、`heavy`、`leader`）指定经验证的 `(vendor, model, effort?)` 候选池和 `Policy`（默认 `autonomous`，或 `inherit`），并可通过 `--env` / `--clear-env` 声明通用非秘密环境变量透传（严禁存放密钥或凭据，凭据归 `Runseal` 或厂商自有登录态，构建工具链归 `Plumb` / `Workshop`；不得覆盖保留键 `HANLIN_DEPTH`）。绑定快照记录 template、tier、guidance、模型、effort、entrypoint、env 及后端确证的身份；后端未提供身份时为 `null`。`commission` 与 `seat bind` 均须显式传 `--tier`。
 - **Post / Cursor**：Post 是有序共享板消息；sequence、提及、读者确认和需回复责任互相独立。
 - **Obligation**：针对 Post 或 artifact、由目标 Seat 承担的实现、修复、独立验证或决策责任，驱动按需唤醒。
-- **Observation**：adaptor 报告的送达或执行事实（`queued`、`accepted`、`started`、`completed`、`unknown`、`failed`、`limited`、`auth`），与 Hanlin 记录的责任和审查判定分离。Turn 可附原生 `usage`、`elapsed_ms` 与墙钟 `at`；未报告字段保持 `null`，兼容旧账本。费率表只在 `usage` 查询时估值。
+- **Observation**：adaptor 报告的送达或执行事实（`queued`、`accepted`、`started`、`completed`、`unknown`、`failed`、`limited`、`auth`），与 Hanlin 记录的责任和审查判定分离。首次写入子进程管道记为 `queued`，Binding 处于 Waiting。后端确认执行后才记录 `started`、将 Binding 置为 Running 并开始计时。Turn 可附原生 `usage`、`elapsed_ms` 与墙钟 `at`；未报告字段保持 `null`，兼容旧账本。费率表只在 `usage` 查询时估值。
 
 ## Invariants
 
@@ -63,10 +63,6 @@ Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强�
 GitHub Project `Hanlin · Steady-state & Leverage`（`PerishLab/24`）负责当前活跃领域规划，`Hanlin · Cold-start`（`PerishLab/15`）保留为冷启动一期基线归档；`PerishLab/hanlin` Issues 与 pull requests 记录有界工作、决策、探测证据和验收。代码、Claims、Boundaries 归 Concord 管理的 Space。Hanlin 本地账本 `ledger.json`、`ledger.lock`、`serve-<formation>.lock` 位于 `--home` 或 `HANLIN_HOME` 指定目录；默认 `plumb::config::data("hanlin")`（Linux/macOS 为 `~/.hanlin`，Windows 为 `%LOCALAPPDATA%\hanlin`）。Harness transcript 留在各 vendor CLI 自有状态目录。
 
 产品配置及发布目标以 `plumb.toml` 为准；主要实现位于 `crates/lib`、`crates/cli`。CLI 命令与参数以 `hanlin <command> --help` 为准，尤其 `hanlin skill --help` 管理 hosted agent seats。
-
-### Gaps
-
-Claude 的 resident subprocess adaptor（`stream-json`）已独立拆出，由 [PerishLab/hanlin#149](https://github.com/PerishLab/hanlin/issues/149) 跟踪。
 
 ## Verification
 

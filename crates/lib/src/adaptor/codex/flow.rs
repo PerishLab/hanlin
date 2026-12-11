@@ -34,13 +34,26 @@ impl Codex {
             return self.reply(id, &msg);
         }
         let method = msg.get("method").and_then(Value::as_str)?;
-        if method == "thread/tokenUsage/updated" {
-            self.meter.notice(&msg, &self.thread);
-            return None;
-        }
-        if method != "turn/completed" {
-            self.trace.codex(&msg, &self.thread);
-            return None;
+        match method {
+            "thread/tokenUsage/updated" => {
+                self.meter.notice(&msg, &self.thread);
+                return None;
+            }
+            "turn/started" => {
+                if self.pending.is_some()
+                    && msg.pointer("/params/threadId").and_then(Value::as_str)
+                        == Some(self.thread.as_str())
+                    && let Some(tid) = msg.pointer("/params/turn/id").and_then(Value::as_str)
+                {
+                    return self.confirm(tid);
+                }
+                return None;
+            }
+            "turn/completed" => {}
+            _ => {
+                self.trace.codex(&msg, &self.thread);
+                return None;
+            }
         }
         if msg.pointer("/params/threadId").and_then(Value::as_str) != Some(self.thread.as_str()) {
             return None;
@@ -80,17 +93,24 @@ impl Codex {
             self.pending = None;
             if let Some(err) = msg.get("error") {
                 self.buffered.clear();
+                self.turn = None;
+                self.steers.clear();
                 self.release();
                 self.ready.push_back(failure(err, Vendor::Codex));
                 return self.ready.pop_front();
             }
-            let prior = self.settled.is_some() && self.steers.is_empty();
             self.release();
-            let tid = msg.pointer("/result/turn/id").and_then(Value::as_str);
-            self.turn = tid.map(str::to_owned);
-            if prior {
+            if let Some(tid) = msg.pointer("/result/turn/id").and_then(Value::as_str) {
+                let started = self.confirm(tid);
+                self.enqueue(started);
+            }
+            if self.turn.is_none() {
+                self.buffered.clear();
+                self.steers.clear();
+                self.release();
                 self.ready
-                    .push_back(Event::Started("turn started".to_owned()));
+                    .push_back(Event::Unknown("turn/start returned no turn id".to_owned()));
+                return self.ready.pop_front();
             }
             let extra = self.flush();
             self.enqueue(extra);
@@ -121,6 +141,14 @@ impl Codex {
             }
         }
         self.ready.pop_front()
+    }
+
+    fn confirm(&mut self, tid: &str) -> Option<Event> {
+        if tid.is_empty() || self.turn.as_deref() == Some(tid) || self.settled.is_some() {
+            return None;
+        }
+        self.turn = Some(tid.to_owned());
+        Some(Event::Started("turn started".to_owned()))
     }
 
     fn enqueue(&mut self, event: Option<Event>) {
@@ -156,14 +184,9 @@ impl Codex {
     }
 
     fn resume(&mut self, text: &str) {
-        let prior = self.settled.is_some() && self.pending.is_none() && self.steers.is_empty();
         self.release();
-        match self.start(text) {
-            Err(err) => self.ready.push_back(Event::Failed(err.to_string())),
-            Ok(_) if prior => self
-                .ready
-                .push_back(Event::Started("turn started".to_owned())),
-            Ok(_) => {}
+        if let Err(err) = self.start(text) {
+            self.ready.push_back(Event::Failed(err.to_string()));
         }
     }
 }

@@ -17,6 +17,8 @@ pub struct Agy {
     pub session: String,
     pub confirmed: Option<String>,
     active: Option<u64>,
+    started: bool,
+    ready: Option<Event>,
     handoff: BTreeSet<u64>,
     trace: Trace,
     policy: Policy,
@@ -53,6 +55,8 @@ impl Agy {
             session: String::new(),
             confirmed: None,
             active: None,
+            started: false,
+            ready: None,
             handoff: BTreeSet::new(),
             trace: Trace::default(),
             policy: boot.policy,
@@ -70,7 +74,7 @@ impl Agy {
     }
 
     pub fn busy(&self) -> bool {
-        self.active.is_some()
+        self.active.is_some() || self.ready.is_some()
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
@@ -83,12 +87,14 @@ impl Agy {
         self.trace.begin();
         if let Some(prev) = self.active.replace(id) {
             self.handoff.insert(prev);
-            return Ok(Delivery::Queued);
         }
-        Ok(Delivery::Started)
+        Ok(Delivery::Queued)
     }
 
     pub fn poll(&mut self) -> Option<Event> {
+        if let Some(ev) = self.ready.take() {
+            return Some(ev);
+        }
         while let Ok(frame) = self.rx.try_recv() {
             if let Some(ev) = self.step(frame) {
                 return Some(ev);
@@ -117,8 +123,8 @@ impl Agy {
 
     fn closed(&mut self) -> Event {
         self.trace.exit(rpc::exit(&mut self.child, true));
-        let pending = self.active.take().is_some();
-        self.handoff.clear();
+        let pending = self.active.is_some();
+        self.clear();
         if pending {
             return Event::Unknown("agy acp closed while turn active".to_owned());
         }
@@ -158,11 +164,24 @@ impl Agy {
 
     fn handle(&mut self, msg: Value) -> Option<Event> {
         if rpc::asked(&msg) {
-            return self.reply(msg);
+            let started = if msg["method"] == "session/request_permission" {
+                self.confirm(&msg)
+            } else {
+                None
+            };
+            let ev = self.reply(msg);
+            if started.is_some() {
+                self.ready = ev;
+                return started;
+            }
+            return ev;
         }
         let Some(id) = msg.get("id").and_then(Value::as_u64) else {
             self.trace.acp(&msg);
-            return None;
+            return msg
+                .get("method")
+                .and_then(Value::as_str)
+                .and_then(|_| self.confirm(&msg));
         };
         if self.handoff.remove(&id) {
             if let Some(err) = msg.get("error") {
@@ -173,12 +192,36 @@ impl Agy {
         if Some(id) != self.active {
             return None;
         }
-        self.active = None;
         if let Some(err) = msg.get("error") {
+            self.clear();
             return Some(failure(err, Vendor::Agy));
         }
+        if !msg.get("result").is_some_and(Value::is_object) {
+            return None;
+        }
         self.trace.acp(&msg);
-        Some(Event::Completed(super::meter::prompt(&msg)))
+        let started = self.confirm(&msg);
+        let done = Event::Completed(super::meter::prompt(&msg));
+        self.clear();
+        if started.is_some() {
+            self.ready = Some(done);
+            return started;
+        }
+        Some(done)
+    }
+
+    fn confirm(&mut self, msg: &Value) -> Option<Event> {
+        if self.active.is_none()
+            || self.started
+            || msg
+                .pointer("/params/sessionId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| id != self.session)
+        {
+            return None;
+        }
+        self.started = true;
+        Some(Event::Started("prompt started".to_owned()))
     }
 
     fn reply(&mut self, msg: Value) -> Option<Event> {
@@ -202,6 +245,7 @@ impl Agy {
 
     fn clear(&mut self) {
         self.active = None;
+        self.started = false;
         self.handoff.clear();
     }
 

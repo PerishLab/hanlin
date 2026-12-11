@@ -297,7 +297,7 @@ impl Runner {
             .filter(|(seat, _)| seat.as_str() != OBSERVER)
         {
             let live = self.workers.get(seat).is_some_and(|w| w.binding == b.id);
-            if !live && (!b.outstanding.is_empty() || b.activity == Activity::Running) {
+            if !live && (b.activity == Activity::Running || crate::view::outstanding(b)) {
                 let ob = b
                     .outstanding
                     .iter()

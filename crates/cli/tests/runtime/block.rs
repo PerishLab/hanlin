@@ -25,6 +25,7 @@ for raw in sys.stdin:
         record('sessions', pid)
         result = {'sessionId': f'agy-{pid}'}
     elif method == 'session/prompt':
+        print(json.dumps({'jsonrpc': '2.0', 'method': 'session/update', 'params': {'sessionId': message['params']['sessionId'], 'update': {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'working'}}}}), flush=True)
         turn += 1
         text = message['params']['prompt'][0]['text']
         record('prompts', {'pid': pid, 'text': text})

@@ -113,6 +113,9 @@ fn cycle(vendor: Vendor, policy: Policy, case: &str) -> (Event, bool, Value) {
     }
     let mut sess = Session::connect(boot(vendor, policy)).expect("connect");
     sess.send("go").expect("send");
+    if case != "custom" {
+        assert!(matches!(event(&mut sess), Event::Started(_)), "{vendor:?}");
+    }
     let ev = event(&mut sess);
     let busy = sess.busy();
     let saved = record(&rec);

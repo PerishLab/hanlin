@@ -29,6 +29,7 @@ for raw in sys.stdin:
         cm = re.search(r"`([^`]+obligation submit[^`]+)`", t); assert cm, t
         dump(f"{seat}.json", {"proc": os.getcwd(), "rpccwd": rpccwd, "model": modelid, "prompt": t, "env": {"FOO": os.environ.get("FOO"), "BAZ": os.environ.get("BAZ"), "HANLIN_DEPTH": os.environ.get("HANLIN_DEPTH")}})
         if seat == "one":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": m["params"]["sessionId"], "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "working"}}}})
             while not os.path.exists(os.path.join(rec, "gate.one")): time.sleep(0.02)
         subprocess.run(cm.group(1).replace("<concise-result-or-path>", f"art:{seat}").replace("<concise-answer>", f"ans:{seat}"), shell=True, check=True)
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})

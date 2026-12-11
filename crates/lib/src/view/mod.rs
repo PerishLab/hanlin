@@ -11,8 +11,8 @@ mod usage;
 use crate::engine;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Activity, Delivery, Duty, Formation, Lifecycle, OBSERVER, Obligation, Observation, Origin,
-    Slot, State, View,
+    Activity, Binding, Delivery, Duty, Formation, Lifecycle, OBSERVER, Obligation, Observation,
+    Origin, Slot, State, View,
 };
 use crate::store::Store;
 use std::path::Path;
@@ -42,10 +42,15 @@ impl Store {
         self.timestamp(item, SystemTime::now())
     }
 
-    pub fn timestamp(
+    pub fn timestamp(&mut self, item: Observation, observed: SystemTime) -> Outcome<Observation> {
+        self.record(item, observed, false)
+    }
+
+    pub(crate) fn record(
         &mut self,
         mut item: Observation,
         observed: SystemTime,
+        continuing: bool,
     ) -> Outcome<Observation> {
         let pending = item.obligation.filter(|id| {
             self.ledger.obligations.get(id).is_some_and(|ob| {
@@ -58,23 +63,26 @@ impl Store {
         let Some(entry) = slot.history.iter_mut().find(|b| b.id == item.binding) else {
             return Err(Fault::new(Class::Missing, "unknown binding"));
         };
+        let active = current && entry.lifecycle == Lifecycle::Active;
         entry.activity = match item.delivery {
-            Delivery::Started => Activity::Running,
+            Delivery::Started if active => Activity::Running,
+            Delivery::Queued if active && entry.activity == Activity::Idle => Activity::Waiting,
+            Delivery::Completed if active && continuing => Activity::Waiting,
             Delivery::Completed => Activity::Idle,
-            Delivery::Queued | Delivery::Accepted => entry.activity,
+            Delivery::Started | Delivery::Queued | Delivery::Accepted => entry.activity,
             Delivery::Limited | Delivery::Auth => Activity::Waiting,
             Delivery::Unknown | Delivery::Failed => Activity::Unknown,
         };
         match item.delivery {
-            Delivery::Started | Delivery::Queued => {
+            Delivery::Started | Delivery::Queued if active => {
                 if let Some(oid) = pending {
                     entry.outstanding.insert(oid);
                 }
             }
-            Delivery::Completed => entry.outstanding.clear(),
+            Delivery::Completed if !continuing => entry.outstanding.clear(),
             _ => {}
         }
-        if current && entry.lifecycle == Lifecycle::Active && item.delivery == Delivery::Started {
+        if active && item.delivery == Delivery::Started {
             let ob = pending.and_then(|id| self.ledger.obligations.get_mut(&id));
             if let Some(timing) = ob.and_then(|ob| ob.timing.as_mut()) {
                 timing.started.get_or_insert(observed);
@@ -200,6 +208,10 @@ fn abnormal(delivery: Delivery) -> bool {
     )
 }
 
+pub(crate) fn outstanding(binding: &Binding) -> bool {
+    binding.activity == Activity::Waiting || !binding.outstanding.is_empty()
+}
+
 pub fn settled(view: &View) -> bool {
     if !view.unknowns.is_empty() {
         return true;
@@ -211,7 +223,7 @@ pub fn settled(view: &View) -> bool {
         s.seat != OBSERVER
             && s.active.as_ref().is_some_and(|b| {
                 b.lifecycle == Lifecycle::Active
-                    && (b.activity == Activity::Running || !b.outstanding.is_empty())
+                    && (b.activity == Activity::Running || outstanding(b))
             })
     }) {
         return false;

@@ -29,6 +29,7 @@ for raw in sys.stdin:
         cm = re.search(r"`([^`]+obligation submit[^`]+)`", text)
         if not cm: send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
         if seat == "alpha":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": m["params"]["sessionId"], "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "working"}}}})
             touch("alpha.started")
             while not os.path.exists("gate.alpha"): time.sleep(0.02)
             subprocess.run(cm.group(1).replace("<concise-result-or-path>", "artifact:alpha").replace("<concise-answer>", "boundary_ok"), shell=True, check=True); touch("alpha.submitted")
