@@ -1,5 +1,7 @@
 mod block;
 mod judge;
+mod observer;
+pub(crate) use observer::key;
 mod read;
 mod reply;
 mod submit;
@@ -53,6 +55,7 @@ impl Store {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
+        self.reminder(&draft)?;
         if let Some(existing) = self
             .ledger
             .posts
@@ -101,6 +104,7 @@ impl Store {
     }
 
     pub fn schedule(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
+        self.business(&task.formation, &task.seat)?;
         let form = self.opened(&task.formation)?;
         let seat = form
             .seats
@@ -138,9 +142,12 @@ impl Store {
             author: None,
             worker: None,
             verdict: None,
+            rejection: None,
             prior: None,
             resume: None,
             timing: window.or(inherited).map(Timing::new),
+            created: crate::model::epoch(std::time::SystemTime::now()),
+            blocks: Default::default(),
         };
         self.ledger.obligations.insert(id, item.clone());
         Ok(item)

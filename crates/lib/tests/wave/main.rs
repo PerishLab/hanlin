@@ -2,6 +2,7 @@ mod cap;
 mod prompt;
 mod repair;
 mod reroute;
+mod selection;
 mod slot;
 mod supply;
 mod usage;

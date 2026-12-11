@@ -232,7 +232,7 @@ fn crash(form: &str, holdobs: bool) {
     fs::write(env.2.join("hold.turn"), "1").expect("hold");
     env.run("template|set|--name|rec|--supply|agy:gemini-4-argon-medium");
     env.run(&f(
-        "formation|create|--id|F|--goal|crash|--seat|author:author",
+        "formation|create|--id|F|--goal|crash|--no-observer|--seat|author:author",
     ));
     let ob = env.run(&f(
         "obligation|assign|--formation|F|--seat|author|--duty|implement|--summary|work",

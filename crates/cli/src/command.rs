@@ -1,4 +1,4 @@
-use crate::action::{Mount, Preset, Roster, Team, Work};
+use crate::action::{Mount, Observer, Preset, Roster, Team, Work};
 use crate::parse::{Level, Runtime, Signal};
 use clap::{ArgAction, Parser, Subcommand};
 use hanlin::model::Window;
@@ -201,6 +201,8 @@ pub enum Command {
         distinct: bool,
         #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,
+        #[command(flatten)]
+        observer: Observer,
         #[arg(long, value_name = "short|medium", help = crate::parse::window())]
         window: Option<Window>,
         #[arg(long, default_value_t = 180)]

@@ -20,6 +20,7 @@ struct Carry {
 impl Store {
     pub fn judge(&mut self, req: Review) -> Outcome<Obligation> {
         let item = self.target(req.obligation)?;
+        self.business(&item.form, &item.seat)?;
         let form = self.opened(&item.form)?;
         let limit = form.repairs;
         if item.state == State::Blocked {
@@ -30,9 +31,11 @@ impl Store {
         }
         if !req.approved
             && let Some(owner) = req.repair.as_deref()
-            && !form.seats.contains_key(owner)
         {
-            return Err(Fault::new(Class::Missing, "unknown seat"));
+            self.business(&item.form, owner)?;
+            if !form.seats.contains_key(owner) {
+                return Err(Fault::new(Class::Missing, "unknown seat"));
+            }
         }
         if let Some(target) = item.against {
             let _ = self.origin(&item.form, target)?;
@@ -60,6 +63,9 @@ impl Store {
                 .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
             ob.state = next;
             ob.verdict = Some(req.detail.clone());
+            if !req.approved && ob.duty == Duty::Verify {
+                ob.rejection = Some(req.detail.clone());
+            }
             ob.clone()
         };
         if let Some(target) = item.against

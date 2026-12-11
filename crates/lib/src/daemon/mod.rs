@@ -1,6 +1,7 @@
 mod finish;
 mod git;
 mod notify;
+mod observer;
 pub mod prompt;
 mod provision;
 mod reroute;
@@ -9,7 +10,9 @@ mod work;
 
 use crate::adaptor::{Evidence, Session};
 use crate::error::Outcome;
-use crate::model::{Activity, Binding, Delivery, Duty, Obligation, Observation, Tier, Vendor};
+use crate::model::{
+    Activity, Binding, Delivery, Duty, OBSERVER, Obligation, Observation, Tier, Vendor, epoch,
+};
 use crate::store::Store;
 pub use provision::{preflight, provision};
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,6 +49,8 @@ struct Runner {
     halted: BTreeSet<(u64, u64)>,
     staled: BTreeSet<u64>,
     failures: Failures,
+    began: u64,
+    observing: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -71,6 +76,8 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
         halted: BTreeSet::new(),
         staled: BTreeSet::new(),
         failures: Failures::default(),
+        began: epoch(SystemTime::now()).unwrap_or(0),
+        observing: None,
     };
     loop {
         let res = runner.drive();
@@ -98,6 +105,7 @@ impl Runner {
     fn drive(&mut self) -> Outcome<Stop> {
         let mut quiet = Instant::now();
         let limit = Duration::from_secs(self.cfg.idle);
+        let mut fault = None;
         loop {
             if !self.cfg.home.exists() {
                 return Ok(Stop::Missing);
@@ -106,17 +114,32 @@ impl Runner {
                 return Ok(Stop::Closed);
             }
             let polled = self.poll()?;
-            let state = self.step();
-            let notified = state.is_ok() && self.notify();
+            let (done, held) = if fault.is_some() {
+                (true, false)
+            } else {
+                match self.step() {
+                    Ok(state) => state,
+                    Err(err) => {
+                        fault = Some(err);
+                        (true, false)
+                    }
+                }
+            };
+            self.observe()?;
+            let notified = self.notify();
             if self.closed()? {
                 return Ok(Stop::Closed);
             }
-            let (done, held) = state?;
+            if self.observing.is_none()
+                && let Some(err) = fault.take()
+            {
+                return Err(err);
+            }
             if notified {
                 quiet = Instant::now();
                 continue;
             }
-            let busy = self.workers.values().any(|w| w.session.busy());
+            let busy = self.observing.is_some() || self.workers.values().any(|w| w.session.busy());
             if done && !busy && !held {
                 return Ok(Stop::Settled);
             }
@@ -135,6 +158,7 @@ impl Runner {
     }
 
     fn shutdown(&mut self) {
+        self.observing = None;
         for w in std::mem::take(&mut self.workers).values_mut() {
             w.session.shutdown();
         }
@@ -195,12 +219,14 @@ impl Runner {
             self.dispatch(&snap, ob)?;
         }
         let seats: Vec<String> = self.workers.keys().cloned().collect();
-        for seat in seats {
+        for seat in seats.into_iter().filter(|seat| seat != OBSERVER) {
             for post in &snap.posts {
                 self.push(&seat, post, &snap.pending)?;
             }
         }
-        let stalled = !self.staled.is_empty() && snap.pending.is_empty() && self.workers.is_empty();
+        let stalled = !self.staled.is_empty()
+            && snap.pending.is_empty()
+            && self.workers.keys().all(|seat| seat == OBSERVER);
         let failed = !self.failures.settlements.is_empty() || !self.failures.mentions.is_empty();
         Ok((self.blocked(&snap) || stalled || failed, snap.held))
     }
@@ -250,7 +276,11 @@ impl Runner {
 
     fn recover(&mut self, snap: &Frame) -> Outcome<bool> {
         let mut tripped = false;
-        for (seat, b) in &snap.bindings {
+        for (seat, b) in snap
+            .bindings
+            .iter()
+            .filter(|(seat, _)| seat.as_str() != OBSERVER)
+        {
             let live = self.workers.get(seat).is_some_and(|w| w.binding == b.id);
             if !live && (!b.outstanding.is_empty() || b.activity == Activity::Running) {
                 let ob = b

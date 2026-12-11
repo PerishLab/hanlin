@@ -221,7 +221,7 @@ fn steering() {
     let e2 = Env::new();
     e2.run("template|set|--name|solo|--supply|agy:gemini-4-argon-medium");
     fs::write(e2.3.join("skip.decide"), "1").expect("skip");
-    assert!(e2.cmd("commission|--tier|standard|--formation|f-miss|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5", "author").output().expect("comm").status.success());
+    assert!(e2.cmd("commission|--tier|standard|--formation|f-miss|--no-observer|--goal|ship|--cwd|CWD|--template|solo|--summary|work|--idle|5", "author").output().expect("comm").status.success());
     until(|| e2.3.join("author.started").exists());
     e2.run("post|--formation|f-miss|--author|coordinator|--key|q-miss|--body|q|--mention|author|--reply");
     until(|| e2.3.join("author.steer").exists());

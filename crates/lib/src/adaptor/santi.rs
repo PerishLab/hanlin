@@ -7,7 +7,7 @@ mod stream;
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, Vendor};
+use crate::model::{Delivery, SCOPE, Vendor};
 use http::Client;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use std::thread;
 pub struct Santi {
     pub strand: String,
     pub confirmed: Option<String>,
-    cwd: PathBuf,
+    cwd: Option<PathBuf>,
     primer: Option<String>,
     cmd: Option<Sender<String>>,
     rx: Receiver<Event>,
@@ -47,7 +47,7 @@ impl Santi {
         Ok(Self {
             strand,
             confirmed,
-            cwd: boot.cwd,
+            cwd: (!boot.env.contains_key(SCOPE)).then_some(boot.cwd),
             primer,
             cmd: Some(ctx),
             rx: erx,
@@ -65,7 +65,10 @@ impl Santi {
         let Some(tx) = self.cmd.as_ref() else {
             return Err(Fault::new(Class::State, "santi session closed"));
         };
-        let prompt = anchor(&self.cwd, self.primer.take().as_deref(), text);
+        let prompt = self.cwd.as_deref().map_or_else(
+            || text.to_owned(),
+            |cwd| anchor(cwd, self.primer.take().as_deref(), text),
+        );
         tx.send(prompt)
             .map_err(|_| Fault::new(Class::State, "santi worker thread exited"))?;
         self.active = self.active.saturating_add(1);

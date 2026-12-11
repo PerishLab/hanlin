@@ -110,6 +110,7 @@ impl Fixture<'_> {
             }
             s.create(FORM, "verify the artifact", seats)?;
             s.setdistinct(FORM, true)?;
+            s.watch(FORM, true, None)?;
             s.attach(FORM, Some(Self::caller()), true)?;
             let author = s.bind(assign(FORM))?;
             let work = s.assign(task(FORM))?.id;

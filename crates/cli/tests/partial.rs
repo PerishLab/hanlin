@@ -137,7 +137,7 @@ impl Env {
     }
 
     fn commission(&self, form: &str, seat: &str, summary: &str) {
-        self.run(&format!("commission|--tier|standard|--formation|{form}|--goal|recover live seat|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"));
+        self.run(&format!("commission|--tier|standard|--formation|{form}|--goal|recover live seat|--no-observer|--cwd|CWD|--template|scholar|--seat|{seat}|--verify|--summary|{summary}|--idle|10"));
     }
 
     fn status(&self, form: &str) -> Value {

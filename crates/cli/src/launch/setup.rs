@@ -1,7 +1,8 @@
+use crate::action::Observer;
 use crate::process::{Boot, validcwd, validtpl};
-use hanlin::engine::{Pin, Profile, Supply, designation, reserved, verifier};
+use hanlin::engine::{Pin, Profile, Supply, designation, observer, reserved, verifier};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{Origin, Status, Tier, Vendor, Window};
+use hanlin::model::{OBSERVER, Origin, Status, Tier, Vendor, Window};
 use hanlin::store::Store;
 
 pub struct Request {
@@ -15,6 +16,7 @@ pub struct Request {
     pub verify: bool,
     pub distinct: bool,
     pub repairs: Option<usize>,
+    pub observer: Observer,
     pub window: Option<Window>,
     pub caller: String,
     pub origin: Vec<String>,
@@ -23,10 +25,10 @@ pub struct Request {
 }
 
 pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {
-    if reserved(&req.seat) {
+    if reserved(&req.seat) || req.seat == OBSERVER {
         return Err(Fault::new(
             Class::Policy,
-            "seat verifier is reserved for verification",
+            format!("seat {} is reserved", req.seat),
         ));
     }
     let Some(form) = store.ledger().formations.get(&req.boot.formation) else {
@@ -63,6 +65,17 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
                     "repairs does not match existing formation: {}",
                     req.boot.formation
                 ),
+            ));
+        }
+        if (req.observer.disabled && form.observer.enabled)
+            || req
+                .observer
+                .after
+                .is_some_and(|seconds| seconds != form.observer.after)
+        {
+            return Err(Fault::new(
+                Class::Conflict,
+                "observer options do not match existing formation",
             ));
         }
         if let Some(origin) = origin
@@ -102,6 +115,11 @@ pub fn setup(store: &mut Store, req: &Request, origin: Option<Origin>) -> Outcom
     if !store.ledger().formations.contains_key(&req.boot.formation) {
         let seats = vec![(req.seat.clone(), "author".to_owned())];
         store.establish(&req.boot.formation, &req.goal, seats, origin)?;
+        store.watch(
+            &req.boot.formation,
+            req.observer.disabled,
+            req.observer.after,
+        )?;
         if let Some(limit) = req.repairs {
             store.limit(&req.boot.formation, limit)?;
         }
@@ -125,7 +143,7 @@ fn authors(store: &Store, formation: &str) -> Vec<String> {
         .map(|form| {
             form.seats
                 .iter()
-                .filter(|(_, slot)| !verifier(slot))
+                .filter(|(_, slot)| !verifier(slot) && !observer(slot))
                 .map(|(name, _)| name.clone())
                 .collect()
         })

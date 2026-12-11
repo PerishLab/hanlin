@@ -17,7 +17,7 @@ impl Store {
             .get(&req.obligation)
             .cloned()
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-        self.opened(&ob.formation)?;
+        self.business(&ob.formation, &ob.seat)?;
         self.verify(&ob.formation, &ob.seat, req.binding)?;
         if ob.state != State::Pending {
             return Err(Fault::new(Class::Conflict, "obligation is not pending"));
@@ -35,6 +35,7 @@ impl Store {
         {
             return Err(Fault::new(Class::Missing, "unknown post in formation"));
         }
+        ob.blocks.insert(self.allocate(), reason.to_owned());
         ob.state = State::Blocked;
         ob.verdict = Some(reason.to_owned());
         ob.prior = ob.post;

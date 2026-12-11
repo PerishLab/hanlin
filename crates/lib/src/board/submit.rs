@@ -11,7 +11,7 @@ impl Store {
             .get(&req.obligation)
             .cloned()
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
-        self.opened(&ob.formation)?;
+        self.business(&ob.formation, &ob.seat)?;
         if ob.state != State::Pending {
             return Err(Fault::new(Class::Conflict, "obligation is not pending"));
         }

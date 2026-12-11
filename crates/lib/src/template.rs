@@ -75,10 +75,10 @@ impl Store {
                     format!("invalid environment variable key: {key}"),
                 ));
             }
-            if key.eq_ignore_ascii_case("HANLIN_DEPTH") {
+            if reserved(key) {
                 return Err(Fault::new(
                     Class::Input,
-                    "reserved environment variable: HANLIN_DEPTH",
+                    format!("reserved environment variable: {key}"),
                 ));
             }
             if secret(key) {
@@ -145,7 +145,7 @@ pub(crate) fn secret(key: &str) -> bool {
 
 pub(crate) fn sanitize(env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     env.iter()
-        .filter(|(k, _)| !secret(k) && !k.eq_ignore_ascii_case("HANLIN_DEPTH"))
+        .filter(|(k, _)| !secret(k) && !reserved(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }
@@ -215,4 +215,8 @@ pub(crate) fn rules(avoid: &[String], distinct: bool) -> Vec<&[String]> {
         return vec![avoid, &[]];
     }
     vec![&[]]
+}
+
+pub fn reserved(key: &str) -> bool {
+    key.eq_ignore_ascii_case("HANLIN_DEPTH") || key.eq_ignore_ascii_case(crate::model::SCOPE)
 }

@@ -139,6 +139,7 @@ pub(super) fn boot(h: &Host, spec: Setup<'_>) {
             s(&h.home),
             "--json",
             "commission",
+            "--no-observer",
             "--tier",
             "standard",
             "--formation",
