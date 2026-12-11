@@ -108,7 +108,7 @@ impl Codex {
             self.steer(&tid, text)?;
             return Ok(Delivery::Queued);
         }
-        if self.pending.is_some() {
+        if self.pending.is_some() || !self.steers.is_empty() {
             self.buffered.push(text.to_owned());
             return Ok(Delivery::Queued);
         }
@@ -152,7 +152,7 @@ impl Codex {
         send(&mut self.stdin, &req)?;
         self.trace.begin();
         self.pending = Some(id);
-        Ok(Delivery::Started)
+        Ok(Delivery::Queued)
     }
 
     fn steer(&mut self, tid: &str, text: &str) -> Outcome<()> {

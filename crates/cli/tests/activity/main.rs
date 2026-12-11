@@ -34,6 +34,7 @@ while True:
                 hit = re.search(r"`([^`]+obligation submit[^`]+)`", m["params"]["prompt"][0]["text"])
                 assert hit, m
                 cmd, first = hit.group(1).replace("<concise-result-or-path>", "artifact:v1"), rid
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "agy-sess-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "working"}}}})
                 touch("p1.seen")
             else: second = rid; touch("p2.seen")
     if first is not None and not r1 and os.path.exists("gate.reply1"):
@@ -232,12 +233,24 @@ fn finish(env: &Env, form: &str) {
     });
     assert_eq!(activity(&env.status(form)), "idle");
     let kinds: Vec<String> = deliveries(&env.home).into_iter().map(|(d, _)| d).collect();
-    assert_eq!(kinds, vec!["started", "queued", "accepted", "completed"]);
+    let starts = if form == "f-race" {
+        ["queued", "queued", "started"]
+    } else {
+        ["queued", "started", "queued"]
+    };
+    assert_eq!(
+        kinds,
+        [starts.as_slice(), &["accepted", "completed"]].concat()
+    );
     let _ = env.dir.path();
 }
 
 fn verify(env: &Env, form: &str) {
-    until(|| env.work.join("t1.seen").exists() && env.work.join("steer.seen").exists());
+    until(|| {
+        env.work.join("t1.seen").exists()
+            && env.work.join("steer.seen").exists()
+            && activity(&env.status(form)) == "running"
+    });
     assert_eq!(activity(&env.status(form)), "running");
     gate(&env.work, "gate.accept");
     until(|| env.work.join("steer.sent").exists() && hasobs(&env.home, "accepted", "turn steered"));
@@ -288,10 +301,10 @@ fn codexsteer() {
 fn codexrace() {
     let env = Env::new("race");
     env.launch("f-race", "codex:gpt-6.2-sol");
-    until(|| env.work.join("start.seen").exists() && activity(&env.status("f-race")) == "running");
+    until(|| env.work.join("start.seen").exists() && activity(&env.status("f-race")) == "waiting");
     env.post("f-race");
     until(|| hasobs(&env.home, "queued", "busy_append"));
-    assert_eq!(activity(&env.status("f-race")), "running");
+    assert_eq!(activity(&env.status("f-race")), "waiting");
     assert!(!env.work.join("t1.seen").exists());
     gate(&env.work, "gate.start");
     verify(&env, "f-race");

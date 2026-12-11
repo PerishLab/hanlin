@@ -80,7 +80,7 @@ for raw in sys.stdin:
     assert_eq!(sess.identity(), ("g-1", Some("grok-5-confirmed")));
     assert!(!sess.busy());
 
-    assert_eq!(sess.send("first").expect("s1"), Delivery::Started);
+    assert_eq!(sess.send("first").expect("s1"), Delivery::Queued);
     assert!(sess.busy());
     assert_eq!(sess.send("second").expect("s2"), Delivery::Queued);
     assert_eq!(
@@ -88,6 +88,7 @@ for raw in sys.stdin:
         Event::Accepted("prompt handoff".to_owned())
     );
     assert!(sess.busy());
+    assert!(matches!(event(&mut sess), Event::Started(_)));
     assert_eq!(event(&mut sess), Event::Completed(None));
     assert!(!sess.busy());
     sess.send(r#"{"code":-32000,"message":"action required"}"#)
@@ -216,7 +217,8 @@ for raw in sys.stdin:
     }
     let mut sg = Session::connect(boot(Vendor::Grok, "grok-5", None, Policy::Inherit)).expect("gt");
     assert_eq!(sg.identity(), ("g-auth", Some("grok-5")));
-    sg.send("run").expect("send");
+    assert_eq!(sg.send("run").expect("send"), Delivery::Queued);
+    assert!(matches!(event(&mut sg), Event::Started(_)));
     assert!(matches!(event(&mut sg), Event::Auth(_)));
     assert!(!sg.busy());
     sg.shutdown();

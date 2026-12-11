@@ -88,7 +88,7 @@ fn shutdown(pipe: &str) {
         || {
             let store = Store::read(&env.p("state")).unwrap();
             binding = store.ledger().observations.iter().find_map(|item| {
-                (item.obligation == Some(obligation) && item.delivery == Delivery::Started)
+                (item.obligation == Some(obligation) && item.delivery == Delivery::Queued)
                     .then_some(item.binding)
             });
             binding.is_some()

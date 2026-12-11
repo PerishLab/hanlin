@@ -1,4 +1,4 @@
-use super::{boot, event, lockenv};
+use super::{boot, event, lockenv, next};
 use hanlin::adaptor::{Event, Session};
 use hanlin::model::{Policy, Usage, Vendor};
 use std::fs;
@@ -118,30 +118,25 @@ for raw in sys.stdin:
     let mut sc = Session::connect(boot(Vendor::Codex, "m2", Policy::Autonomous)).expect("c");
     assert_eq!(
         sc.send("first").expect("s1"),
-        hanlin::model::Delivery::Started
+        hanlin::model::Delivery::Queued
     );
     assert_eq!(
         sc.send("steer").expect("s2"),
         hanlin::model::Delivery::Queued
     );
-    let ev = event(&mut sc);
+    assert!(matches!(next(&mut sc), Event::Started(_)));
+    let ev = next(&mut sc);
     let done = match ev {
         Event::Accepted(_) => event(&mut sc),
         other => other,
     };
     assert_eq!(done, Event::Completed(Some(full())));
-    assert_eq!(
-        sc.send("two").expect("s3"),
-        hanlin::model::Delivery::Started
-    );
+    assert_eq!(sc.send("two").expect("s3"), hanlin::model::Delivery::Queued);
     assert_eq!(event(&mut sc), Event::Completed(Some(later())));
     sc.shutdown();
     fs::write(&codex, csrc2).expect("c2");
     let mut sc = Session::connect(boot(Vendor::Codex, "m2", Policy::Autonomous)).expect("c2");
-    assert_eq!(
-        sc.send("one").expect("t1"),
-        hanlin::model::Delivery::Started
-    );
+    assert_eq!(sc.send("one").expect("t1"), hanlin::model::Delivery::Queued);
     assert_eq!(
         event(&mut sc),
         Event::Completed(Some(Usage {
@@ -153,10 +148,7 @@ for raw in sys.stdin:
             total: Some(8)
         }))
     );
-    assert_eq!(
-        sc.send("two").expect("t2"),
-        hanlin::model::Delivery::Started
-    );
+    assert_eq!(sc.send("two").expect("t2"), hanlin::model::Delivery::Queued);
     assert_eq!(event(&mut sc), Event::Completed(None));
     sc.shutdown();
     let csrc3 = r#"import json, sys
@@ -245,6 +237,7 @@ for raw in sys.stdin:
         sc.send("steer").expect("r2"),
         hanlin::model::Delivery::Queued
     );
+    assert_eq!(next(&mut sc), Event::Started("turn started".to_owned()));
     assert_eq!(
         event(&mut sc),
         Event::Completed(Some(Usage {
@@ -256,7 +249,7 @@ for raw in sys.stdin:
             total: Some(12)
         }))
     );
-    assert_eq!(event(&mut sc), Event::Started("turn started".to_owned()));
+    assert_eq!(next(&mut sc), Event::Started("turn started".to_owned()));
     assert_eq!(
         event(&mut sc),
         Event::Completed(Some(Usage {

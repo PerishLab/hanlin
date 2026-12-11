@@ -141,19 +141,42 @@ impl Runner {
         &mut self,
         seat: &str,
         post: Option<u64>,
-        item: Observation,
+        mut item: Observation,
     ) -> Outcome<()> {
+        let observed = SystemTime::now();
         if item.delivery == Delivery::Started
             && let Some(w) = self.workers.get_mut(seat)
+            && w.binding == item.binding
         {
             w.clock = Some(Instant::now());
         }
-        let observed = SystemTime::now();
+        let continuing = item.delivery == Delivery::Completed
+            && self
+                .workers
+                .get(seat)
+                .is_some_and(|w| w.binding == item.binding && w.session.busy());
         self.update(|s, form| {
             if let Some(seq) = post {
                 s.deliver(form, seat, seq)?;
             }
-            s.timestamp(item, observed)?;
+            if matches!(item.delivery, Delivery::Started | Delivery::Completed) {
+                let turn = s
+                    .ledger()
+                    .observations
+                    .iter()
+                    .rev()
+                    .filter(|prior| prior.binding == item.binding)
+                    .take_while(|prior| prior.delivery != Delivery::Completed)
+                    .find(|prior| {
+                        prior.delivery == Delivery::Started
+                            || (prior.delivery == Delivery::Queued
+                                && matches!(prior.detail.as_str(), "dispatched" | "reminder"))
+                    });
+                if let Some(prior) = turn {
+                    item.obligation = prior.obligation;
+                }
+            }
+            s.record(item, observed, continuing)?;
             Ok(())
         })?;
         Ok(())

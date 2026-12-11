@@ -213,7 +213,15 @@ fn codexfallback() {
     let kinds: Vec<String> = deliveries(&env.home).into_iter().map(|(d, _)| d).collect();
     assert_eq!(
         kinds,
-        vec!["started", "queued", "queued", "accepted", "completed"]
+        vec![
+            "queued",
+            "started",
+            "queued",
+            "started",
+            "queued",
+            "accepted",
+            "completed"
+        ]
     );
     let _ = env.dir.path();
 }
@@ -242,7 +250,10 @@ fn ordering() {
     assert!(reviews.iter().all(|r| r["state"] == "submitted"));
     assert_eq!(activity(&env.status("f-ack")), "idle");
     let kinds: Vec<String> = deliveries(&env.home).into_iter().map(|(d, _)| d).collect();
-    assert_eq!(kinds, vec!["started", "queued", "accepted", "completed"]);
+    assert_eq!(
+        kinds,
+        vec!["queued", "started", "queued", "accepted", "completed"]
+    );
     let inbox = env.run("inbox|--formation|f-ack|--reader|coordinator|--ack");
     assert!(
         inbox["posts"]

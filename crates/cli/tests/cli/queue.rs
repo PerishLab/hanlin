@@ -88,6 +88,7 @@ fn halt(form: &str, mode: &str, kind: &str) -> Host {
     assert_eq!(
         trail(&h.home),
         vec![
+            ("queued".into(), None),
             ("started".into(), None),
             ("queued".into(), None),
             ("completed".into(), Some(12)),
@@ -112,6 +113,7 @@ fn mixed() {
     assert_eq!(
         trail(&h.home),
         vec![
+            ("queued".into(), None),
             ("started".into(), None),
             ("queued".into(), None),
             ("queued".into(), None),
