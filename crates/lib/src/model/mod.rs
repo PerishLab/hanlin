@@ -13,7 +13,7 @@ pub use view::{Inbox, Slot, View};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-pub use supply::{Pin, Snapshot, Template, Vendor};
+pub use supply::{Pin, Snapshot, Template, Vendor, lineage};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +51,12 @@ pub struct Candidate {
     #[serde(default)]
     pub effort: Option<String>,
     pub healthy: bool,
+}
+
+impl Candidate {
+    pub fn lineage(&self) -> String {
+        lineage(self.vendor, &self.model)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

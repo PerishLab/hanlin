@@ -1,9 +1,9 @@
 use super::guard::{matches, pinned};
 use super::{Pin, Profile, Request, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Lifecycle, Seat, Snapshot, Template, Tier, Vendor};
+use crate::model::{Candidate, Lifecycle, Seat, Snapshot, Template, Tier, Vendor, lineage};
 use crate::store::Store;
-use crate::template::{cursor, exhausted, rules};
+use crate::template::{cursor, exhausted, rules, sanitize};
 
 #[derive(Clone, Copy)]
 pub enum Supply<'a> {
@@ -139,18 +139,18 @@ impl Store {
         &self,
         req: &Request,
         supply: Supply<'_>,
-        avoid: &[Vendor],
+        avoid: &[String],
         opt: (Tier, bool),
     ) -> Outcome<(Snapshot, Option<usize>)> {
         let (tier, strict) = opt;
         let tpl = self.pool(&req.template, tier)?;
         let pool = tpl.pool(tier);
-        if let Supply::Pin((vendor, _, _)) = supply {
+        if let Supply::Pin((vendor, model, _)) = supply {
             let cand = pool
                 .iter()
                 .find(|cand| supply.allows(cand))
                 .ok_or_else(|| supply.unavailable(&req.template))?;
-            if strict && avoid.contains(vendor) {
+            if strict && avoid.contains(&lineage(*vendor, model)) {
                 return Err(exhausted(&req.template));
             }
             let snap = snapshot(req, tpl, tier, cand);
@@ -167,7 +167,7 @@ impl Store {
             for offset in 0..total {
                 let idx = (start + offset) % total;
                 let cand = &pool[idx];
-                if !supply.allows(cand) || blocked.contains(&cand.vendor) {
+                if !supply.allows(cand) || blocked.contains(&cand.lineage()) {
                     continue;
                 }
                 let snap = snapshot(req, tpl, tier, cand);
@@ -215,7 +215,7 @@ fn snapshot(req: &Request, tpl: &Template, tier: Tier, cand: &Candidate) -> Snap
         cwd: req.cwd.clone(),
         policy: tpl.policy,
         charter: tpl.charter(tier),
-        env: tpl.env.clone(),
+        env: sanitize(&tpl.env),
     }
 }
 
@@ -226,6 +226,7 @@ fn label(raw: &str, vendor: Vendor) -> String {
             Vendor::Codex => "codex-app",
             Vendor::Claude => "claude-stream",
             Vendor::Grok => "grok-acp",
+            Vendor::Santi => "santi-http",
         }
         .to_owned();
     }

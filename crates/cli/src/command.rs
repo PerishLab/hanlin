@@ -160,7 +160,7 @@ pub enum Command {
         #[arg(
             long,
             value_name = "vendor:model[@effort]",
-            help = "Pin the seat to an exact candidate"
+            help = "Pin the seat to an exact candidate (for santi use santi:<provider>/<family>/<scenario>[@effort])"
         )]
         pin: Option<String>,
         #[arg(long)]
@@ -169,7 +169,10 @@ pub enum Command {
         seat: String,
         #[arg(long)]
         verify: bool,
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Require a distinct healthy model lineage (family) between author and paired verifier"
+        )]
         distinct: bool,
         #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,

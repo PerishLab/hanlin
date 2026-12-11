@@ -1,0 +1,114 @@
+mod config;
+mod http;
+mod meter;
+mod sse;
+mod stream;
+
+use super::trace::{Evidence, Trace};
+use super::{Boot, Event};
+use crate::error::{Class, Fault, Outcome};
+use crate::model::{Delivery, Vendor};
+use http::Client;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+pub struct Santi {
+    pub strand: String,
+    pub confirmed: Option<String>,
+    cwd: PathBuf,
+    primer: Option<String>,
+    cmd: Option<Sender<String>>,
+    rx: Receiver<Event>,
+    stop: Arc<AtomicBool>,
+    active: usize,
+    trace: Trace,
+}
+
+impl Santi {
+    pub fn connect(boot: Boot) -> Outcome<Self> {
+        let cfg = config::resolve(&boot.cwd, &boot.env);
+        let client = Client::new(cfg);
+        let (strand, confirmed) = client.open(&boot)?;
+        client.environ(&strand, &boot.cwd, &boot.env)?;
+        let (ctx, crx) = mpsc::channel();
+        let (etx, erx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = stream::Worker {
+            client,
+            strand: strand.clone(),
+            out: etx,
+            stop: Arc::clone(&stop),
+        };
+        thread::spawn(move || worker.run(crx));
+        let primer = (!boot.primer.trim().is_empty()).then_some(boot.primer);
+        Ok(Self {
+            strand,
+            confirmed,
+            cwd: boot.cwd,
+            primer,
+            cmd: Some(ctx),
+            rx: erx,
+            stop,
+            active: 0,
+            trace: Trace::default(),
+        })
+    }
+
+    pub fn busy(&self) -> bool {
+        self.active > 0
+    }
+
+    pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
+        let Some(tx) = self.cmd.as_ref() else {
+            return Err(Fault::new(Class::State, "santi session closed"));
+        };
+        let prompt = anchor(&self.cwd, self.primer.take().as_deref(), text);
+        tx.send(prompt)
+            .map_err(|_| Fault::new(Class::State, "santi worker thread exited"))?;
+        self.active = self.active.saturating_add(1);
+        self.trace.begin();
+        Ok(Delivery::Queued)
+    }
+
+    pub fn poll(&mut self) -> Option<Event> {
+        let ev = self.rx.try_recv().ok()?;
+        match &ev {
+            Event::Completed(_) => {
+                self.active = self.active.saturating_sub(1);
+            }
+            Event::Unknown(_)
+            | Event::Failed(_)
+            | Event::Limited(_)
+            | Event::Auth(_)
+            | Event::Closed => {
+                self.active = 0;
+            }
+            Event::Accepted(_) | Event::Started(_) => {}
+        }
+        Some(ev)
+    }
+
+    pub fn evidence(&mut self) -> Evidence {
+        self.trace.evidence(Vendor::Santi, &self.strand, None, None)
+    }
+
+    pub fn shutdown(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.cmd.take();
+    }
+}
+
+fn anchor(cwd: &Path, primer: Option<&str>, text: &str) -> String {
+    let dir = cwd.display();
+    let mut parts = vec![format!(
+        "Assigned repository worktree: `{dir}`.\nChange into `{dir}` (`cd \"{dir}\"` / `Set-Location \"{dir}\"`, or pass `-C \"{dir}\"` on git commands) before running shell commands, and never modify files outside `{dir}`."
+    )];
+    if let Some(guide) = primer.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push(guide.to_owned());
+    }
+    parts.push(text.to_owned());
+    parts.join("\n\n")
+}

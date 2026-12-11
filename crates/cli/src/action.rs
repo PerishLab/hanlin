@@ -12,7 +12,11 @@ pub enum Preset {
         summary: String,
         #[arg(long, value_enum)]
         tier: Option<Level>,
-        #[arg(long)]
+        #[arg(
+            long,
+            value_name = "vendor:model[@effort]",
+            help = "Candidate supply entry (for santi use santi:<provider>/<family>/<scenario>[@effort])"
+        )]
         supply: Vec<String>,
         #[arg(long)]
         charter: Option<String>,
@@ -92,7 +96,11 @@ pub enum Roster {
             help = "Restrict the binding to this vendor"
         )]
         vendor: Option<Runtime>,
-        #[arg(long, value_name = "vendor:model[@effort]")]
+        #[arg(
+            long,
+            value_name = "vendor:model[@effort]",
+            help = "Pin the binding to an exact candidate (for santi use santi:<provider>/<family>/<scenario>[@effort])"
+        )]
         pin: Option<String>,
         #[arg(long, default_value = "default")]
         entry: String,
@@ -102,7 +110,10 @@ pub enum Roster {
         session: Option<String>,
         #[arg(long, help = "Override the seat's working directory")]
         cwd: Option<PathBuf>,
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Require a distinct healthy model lineage (family) between author and paired verifier"
+        )]
         distinct: bool,
     },
     Release {
