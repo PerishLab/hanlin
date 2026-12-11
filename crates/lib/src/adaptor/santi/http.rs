@@ -12,6 +12,7 @@ use ureq::http::Response;
 
 const ERRLIMIT: usize = 200;
 const LIMIT: u64 = 8 * 1024;
+const CAP: u64 = 32 * 1024 * 1024;
 
 pub struct Reply {
     pub status: u16,
@@ -220,6 +221,17 @@ impl Client {
 fn finish(mut resp: Response<ureq::Body>) -> Result<Reply, String> {
     let status = resp.status().as_u16();
     let mut body = String::new();
+    if (200..300).contains(&status) {
+        resp.body_mut()
+            .as_reader()
+            .take(CAP + 1)
+            .read_to_string(&mut body)
+            .map_err(|err| err.to_string())?;
+        if body.len() as u64 > CAP {
+            return Err(format!("response body exceeded {CAP} bytes"));
+        }
+        return Ok(Reply { status, body });
+    }
     match resp
         .body_mut()
         .as_reader()
@@ -227,11 +239,10 @@ fn finish(mut resp: Response<ureq::Body>) -> Result<Reply, String> {
         .read_to_string(&mut body)
     {
         Ok(_) => Ok(Reply { status, body }),
-        Err(err) if !(200..300).contains(&status) => Ok(Reply {
+        Err(err) => Ok(Reply {
             status,
             body: format!("truncated body: {err}"),
         }),
-        Err(err) => Err(err.to_string()),
     }
 }
 
