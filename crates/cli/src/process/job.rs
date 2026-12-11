@@ -1,18 +1,64 @@
-use std::ffi::c_void;
+use super::detach::build;
+use std::ffi::{OsString, c_void};
 use std::fs::File;
 use std::io;
 use std::mem::{size_of, transmute};
-use std::os::windows::io::{AsRawHandle, IntoRawHandle};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle};
+use std::path::Path;
+use std::ptr::null;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetCurrentProcess() -> isize;
     fn GetModuleHandleA(name: *const u8) -> isize;
     fn GetProcAddress(module: isize, name: *const u8) -> *const c_void;
-    fn GetStdHandle(kind: u32) -> isize;
     fn SetStdHandle(kind: u32, handle: isize) -> i32;
-    fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
     fn IsProcessInJob(process: isize, job: isize, result: *mut i32) -> i32;
+}
+
+type Create = unsafe extern "system" fn(
+    *const u16,
+    *mut u16,
+    *const c_void,
+    *const c_void,
+    i32,
+    u32,
+    *const c_void,
+    *const u16,
+    *const Startup,
+    *mut Child,
+) -> i32;
+
+#[derive(Default)]
+#[repr(C)]
+struct Startup {
+    size: u32,
+    reserved: *mut u16,
+    desktop: *mut u16,
+    title: *mut u16,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    columns: u32,
+    rows: u32,
+    fill: u32,
+    flags: u32,
+    show: u16,
+    length: u16,
+    data: *mut u8,
+    stdin: RawHandle,
+    stdout: RawHandle,
+    stderr: RawHandle,
+}
+
+#[derive(Default)]
+#[repr(C)]
+struct Child {
+    process: RawHandle,
+    thread: RawHandle,
+    ids: [u32; 2],
 }
 
 type Query = unsafe extern "system" fn(isize, u32, *mut c_void, u32, *mut u32) -> i32;
@@ -75,16 +121,44 @@ pub fn symbol(library: &[u8], name: &[u8]) -> io::Result<*const c_void> {
     Ok(address)
 }
 
-pub fn isolate() {
-    const INHERIT: u32 = 1;
-    for kind in [0xFFFF_FFF6u32, 0xFFFF_FFF5u32, 0xFFFF_FFF4u32] {
-        unsafe {
-            let handle = GetStdHandle(kind);
-            if handle != 0 && handle != -1 {
-                SetHandleInformation(handle, INHERIT, 0);
-            }
-        }
+pub fn spawn(exe: &Path, args: &[OsString], breakaway: bool) -> io::Result<()> {
+    const GROUP: u32 = 0x0000_0200;
+    const HIDDEN: u32 = 0x0800_0000;
+    const BREAKAWAY: u32 = 0x0100_0000;
+    let flags = GROUP | HIDDEN | if breakaway { BREAKAWAY } else { 0 };
+    let mut command = build(exe, args);
+    command.push(0);
+    let application: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let startup = Startup {
+        size: size_of::<Startup>() as u32,
+        ..Startup::default()
+    };
+    let mut child = Child::default();
+    let address = symbol(b"kernel32.dll\0", b"CreateProcessW\0")?;
+    let create = unsafe { transmute::<*const c_void, Create>(address) };
+    let inherit = 0;
+    let ok = unsafe {
+        create(
+            application.as_ptr(),
+            command.as_mut_ptr(),
+            null(),
+            null(),
+            inherit,
+            flags,
+            null(),
+            null(),
+            &startup,
+            &mut child,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
     }
+    unsafe {
+        drop(OwnedHandle::from_raw_handle(child.process));
+        drop(OwnedHandle::from_raw_handle(child.thread));
+    }
+    Ok(())
 }
 
 pub fn redirect(file: File) -> io::Result<()> {

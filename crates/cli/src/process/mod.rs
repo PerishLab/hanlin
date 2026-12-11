@@ -18,10 +18,10 @@ use std::io;
 use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(not(windows))]
+use std::process::Command;
+use std::process::Stdio;
 
 pub struct Boot {
     pub formation: String,
@@ -54,20 +54,11 @@ impl Boot {
         items
     }
     #[cfg(windows)]
-    fn recover(&self, mut cmd: Command, home: &Path, exe: &Path) -> io::Result<()> {
-        const GROUP: u32 = 0x0000_0200;
-        const HIDDEN: u32 = 0x0800_0000;
+    fn recover(&self, exe: &Path, items: &[OsString]) -> io::Result<()> {
         match job::inspect() {
-            job::Scope::Free => {
-                cmd.creation_flags(GROUP | HIDDEN);
-                cmd.spawn().map(|_| ())
-            }
-            scope => {
-                drop(cmd);
-                let items = self.arguments(home, true);
-                detach::launch(exe, &items)
-                    .map_err(|cause| io::Error::other(format!("{}: {cause}", scope.label())))
-            }
+            job::Scope::Free => job::spawn(exe, items, false),
+            scope => detach::launch(exe, items)
+                .map_err(|cause| io::Error::other(format!("{}: {cause}", scope.label()))),
         }
     }
 }
@@ -213,33 +204,31 @@ pub fn attach(home: &Path, formation: &str) -> Outcome<()> {
 }
 
 pub fn spawn(home: &Path, boot: &Boot, exe: &Path, log: Stdio) -> Outcome<()> {
-    let mut cmd = Command::new(exe);
-    cmd.args(boot.arguments(home, false))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(log);
-    launch(cmd, home, boot, exe)
-        .map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))
+    #[cfg(not(windows))]
+    let result = {
+        let mut cmd = Command::new(exe);
+        cmd.args(boot.arguments(home, false))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log);
+        launch(cmd, home, boot, exe)
+    };
+    #[cfg(windows)]
+    let result = {
+        drop(log);
+        let items = boot.arguments(home, true);
+        match job::spawn(exe, &items, true) {
+            Err(err) if err.kind() == ErrorKind::PermissionDenied => boot.recover(exe, &items),
+            result => result,
+        }
+    };
+    result.map_err(|e| Fault::new(Class::State, format!("spawn hanlin serve: {e}")))
 }
 
 #[cfg(unix)]
 fn launch(mut cmd: Command, _: &Path, _: &Boot, _: &Path) -> io::Result<()> {
     cmd.process_group(0);
     cmd.spawn().map(|_| ())
-}
-
-#[cfg(windows)]
-fn launch(mut cmd: Command, home: &Path, boot: &Boot, exe: &Path) -> io::Result<()> {
-    const GROUP: u32 = 0x0000_0200;
-    const HIDDEN: u32 = 0x0800_0000;
-    const BREAKAWAY: u32 = 0x0100_0000;
-    job::isolate();
-    cmd.creation_flags(GROUP | HIDDEN | BREAKAWAY);
-    match cmd.spawn() {
-        Ok(_) => Ok(()),
-        Err(err) if err.kind() == ErrorKind::PermissionDenied => boot.recover(cmd, home, exe),
-        Err(err) => Err(err),
-    }
 }
 
 #[cfg(not(any(unix, windows)))]

@@ -110,11 +110,11 @@ fn shutdown(pipe: &str) {
     signal
         .set_read_timeout(Some(Duration::from_secs(1)))
         .unwrap();
-    assert_eq!(
-        signal.read(&mut [0]).unwrap(),
-        0,
-        "worker socket still open"
-    );
+    match signal.read(&mut [0]) {
+        Ok(0) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::ConnectionReset => {}
+        other => panic!("worker socket still open: {other:?}"),
+    }
     assert_eq!(
         Store::read(&env.p("state")).unwrap().ledger().revision,
         revision,
