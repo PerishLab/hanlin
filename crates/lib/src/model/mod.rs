@@ -4,6 +4,7 @@ mod supply;
 mod usage;
 mod view;
 mod window;
+pub(crate) mod wire;
 
 pub use usage::Usage;
 pub use window::{Timing, Window};
