@@ -2,6 +2,7 @@ mod block;
 mod idle;
 #[cfg(windows)]
 mod job;
+mod revoke;
 
 use serde_json::Value;
 use std::fs;
@@ -11,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
-const AGY: &str = r#"import json, os, re, subprocess, sys
+const AGY: &str = r#"import json, os, re, socket, subprocess, sys
 mode, pending, turn = os.environ.get("HANLIN_MOCK_MODE", "loop"), None, 0
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for raw in sys.stdin:
@@ -28,6 +29,12 @@ for raw in sys.stdin:
         if mode == "perm": send({"jsonrpc": "2.0", "id": 99, "method": "session/request_permission", "params": {}}); continue
         if mode == "promptfail": send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32001, "message": "prompt boom"}}); continue
         if mode == "quiet": send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); continue
+        if mode == "revoke":
+            host, port = os.environ["HANLIN_MOCK_SOCKET"].split(":")
+            with socket.create_connection((host, int(port))) as conn:
+                conn.sendall(b"1")
+                conn.recv(1)
+            continue
         text = m["params"]["prompt"][0]["text"]
         if pending is not None:
             old_id, cmd = pending

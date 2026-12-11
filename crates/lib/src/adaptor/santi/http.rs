@@ -6,13 +6,14 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use ureq::Agent;
 use ureq::http::Response;
 
 const ERRLIMIT: usize = 200;
 const LIMIT: u64 = 8 * 1024;
 const CAP: u64 = 32 * 1024 * 1024;
+const BRIEF: Duration = Duration::from_secs(2);
 
 pub struct Reply {
     pub status: u16,
@@ -124,12 +125,41 @@ impl Client {
 
     pub fn receipt(&self, inbox: &str) -> Result<Reply, String> {
         let url = format!("{}/api/v1/receipts/{inbox}", self.cfg.base);
-        self.fetch(&url)
+        self.fetch(&url, None)
     }
 
     pub fn runtime(&self, strand: &str) -> Result<Reply, String> {
         let url = format!("{}/api/v1/strands/{strand}/runtime", self.cfg.base);
-        self.fetch(&url)
+        self.fetch(&url, None)
+    }
+
+    pub fn interrupt(&self, strand: &str, tracked: Option<String>) -> Option<String> {
+        let deadline = Instant::now() + BRIEF;
+        let turn = tracked.or_else(|| self.activity(strand))?;
+        let budget = deadline.checked_duration_since(Instant::now())?;
+        let url = format!("{}/api/v1/turns/{turn}/stop", self.cfg.base);
+        let mut req = self
+            .agent
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .config()
+            .timeout_global(Some(budget))
+            .build();
+        if let Some(token) = self.cfg.token.as_deref() {
+            req = req.header("Authorization", &format!("Bearer {token}"));
+        }
+        let _ = req.send("{}");
+        Some(turn)
+    }
+
+    fn activity(&self, strand: &str) -> Option<String> {
+        let url = format!("{}/api/v1/strands/{strand}/activity", self.cfg.base);
+        let reply = self.fetch(&url, Some(BRIEF)).ok()?;
+        if !(200..300).contains(&reply.status) {
+            return None;
+        }
+        let parsed: Value = serde_json::from_str(&reply.body).ok()?;
+        nonempty(parsed.pointer("/current/turn"))
     }
 
     fn setenv(&self, strand: &str, key: &str, val: &str) -> Outcome<()> {
@@ -208,8 +238,11 @@ impl Client {
         finish(resp).map_err(|err| self.redact(err))
     }
 
-    fn fetch(&self, url: &str) -> Result<Reply, String> {
+    fn fetch(&self, url: &str, budget: Option<Duration>) -> Result<Reply, String> {
         let mut req = self.agent.get(url);
+        if let Some(time) = budget {
+            req = req.config().timeout_global(Some(time)).build();
+        }
         if let Some(token) = self.cfg.token.as_deref() {
             req = req.header("Authorization", &format!("Bearer {token}"));
         }

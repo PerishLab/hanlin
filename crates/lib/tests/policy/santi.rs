@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
-use tempfile::tempdir;
+use tempfile::{TempDir, tempdir};
 
 fn boot(url: &str, cwd: PathBuf, resume: Option<String>, effort: Option<&str>) -> Boot {
     let mut env = BTreeMap::new();
@@ -23,6 +23,10 @@ fn boot(url: &str, cwd: PathBuf, resume: Option<String>, effort: Option<&str>) -
         policy: Policy::Autonomous,
         env,
     }
+}
+
+fn connect(srv: &Server, dir: &TempDir) -> Session {
+    Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect")
 }
 
 fn drain(session: &mut Session) -> Vec<Event> {
@@ -145,6 +149,11 @@ fn resume() {
     sess.shutdown();
     let calls = srv.calls();
     assert!(!calls.iter().any(|c| c.path == "/api/v1/strands"));
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.path.ends_with("/stop") || c.method == "DELETE")
+    );
     let patch = calls
         .iter()
         .find(|c| c.method == "PATCH" && c.path == "/api/v1/strands/str-reused/inference")
@@ -160,8 +169,7 @@ fn errors() {
     let dir = tempdir().expect("dir");
     for (code, isauth) in [(401, true), (403, true), (429, false)] {
         let srv = Server::start(Mode::Status(code, r#"{"error":"denied"}"#.to_owned()));
-        let mut sess = Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None))
-            .expect("connect");
+        let mut sess = connect(&srv, &dir);
         sess.send("work").expect("send");
         let events = drain(&mut sess);
         sess.shutdown();
@@ -180,8 +188,7 @@ fn errors() {
         }),
         receipt: json!({"inbox": "inb-42", "state": "failed", "transitions": [{"turn": "t-1"}]}),
     });
-    let mut sess =
-        Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect");
+    let mut sess = connect(&srv, &dir);
     sess.send("work").expect("send");
     let events = drain(&mut sess);
     sess.shutdown();
@@ -208,8 +215,7 @@ fn redacts() {
 fn retries() {
     let srv = Server::start(Mode::Flaky);
     let dir = tempdir().expect("dir");
-    let mut sess =
-        Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect");
+    let mut sess = connect(&srv, &dir);
     sess.send("work").expect("send");
     let events = drain(&mut sess);
     sess.shutdown();
@@ -235,8 +241,7 @@ fn retries() {
 fn disconnect() {
     let srv = Server::start(Mode::Drop);
     let dir = tempdir().expect("dir");
-    let mut sess =
-        Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect");
+    let mut sess = connect(&srv, &dir);
     sess.send("work").expect("send");
     let events = drain(&mut sess);
     sess.shutdown();
@@ -263,10 +268,62 @@ fn oversized() {
     };
     let srv = Server::start(mode);
     let dir = tempdir().expect("dir");
-    let mut sess =
-        Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect");
+    let mut sess = connect(&srv, &dir);
     assert_eq!(sess.send("go").expect("send"), Delivery::Queued);
     let events = drain(&mut sess);
     assert_eq!(events.last(), Some(&expected()), "{events:?}");
     sess.shutdown();
+}
+
+#[test]
+fn interrupt() {
+    for (mode, lookup) in [
+        (Mode::Driving, false),
+        (Mode::Turnless, true),
+        (Mode::Stalled, false),
+    ] {
+        let srv = Server::start(mode);
+        let dir = tempdir().expect("dir");
+        let mut sess = connect(&srv, &dir);
+        assert_eq!(sess.send("go").expect("send"), Delivery::Queued);
+        until(|| matches!(sess.poll(), Some(Event::Started(_))));
+        assert!(sess.busy());
+        let start = Instant::now();
+        sess.shutdown();
+        assert!(start.elapsed() < Duration::from_secs(3));
+        sess.shutdown();
+        let calls = srv.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|c| c.method == "POST" && c.path == "/api/v1/turns/turn-1/stop")
+                .filter(|c| c.auth.as_deref() == Some("Bearer secret-tok-99"))
+                .count(),
+            1
+        );
+        assert_eq!(calls.iter().any(|c| c.path.ends_with("/activity")), lookup);
+        assert!(!calls.iter().any(|c| c.method == "DELETE"), "{calls:?}");
+    }
+}
+
+#[test]
+fn late() {
+    let srv = Server::start(Mode::Delayed);
+    let dir = tempdir().expect("dir");
+    let mut sess = connect(&srv, &dir);
+    sess.send("go").expect("send");
+    until(|| srv.calls().iter().any(|c| c.path.ends_with("/send")));
+    sess.shutdown();
+    assert!(srv.calls().iter().any(|c| c.path.ends_with("/activity")));
+    assert!(!srv.stopped());
+    srv.release();
+    until(|| srv.stopped());
+}
+
+pub fn until(mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out waiting for Santi");
+        thread::sleep(Duration::from_millis(10));
+    }
 }

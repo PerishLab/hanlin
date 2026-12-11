@@ -164,6 +164,20 @@ impl Runner {
         }
     }
 
+    fn sweep(&mut self, snap: &Frame) {
+        self.workers.retain(|seat, worker| {
+            let current = snap.bindings.get(seat).map(|binding| binding.id);
+            if current == Some(worker.binding) {
+                return true;
+            }
+            worker.session.shutdown();
+            if seat == OBSERVER {
+                self.observing = None;
+            }
+            false
+        });
+    }
+
     fn pending(&self) -> bool {
         Store::query(&self.cfg.home, |s| {
             let snap = snapshot(s, &self.cfg.formation)?;
@@ -215,6 +229,7 @@ impl Runner {
             self.shutdown();
             return Ok((true, false));
         }
+        self.sweep(&snap);
         for ob in &snap.pending {
             self.dispatch(&snap, ob)?;
         }

@@ -10,9 +10,9 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, SCOPE, Vendor};
 use http::Client;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 pub struct Santi {
@@ -23,6 +23,8 @@ pub struct Santi {
     cmd: Option<Sender<String>>,
     rx: Receiver<Event>,
     stop: Arc<AtomicBool>,
+    turn: Arc<Mutex<Option<String>>>,
+    client: Client,
     active: usize,
     trace: Trace,
 }
@@ -36,11 +38,13 @@ impl Santi {
         let (ctx, crx) = mpsc::channel();
         let (etx, erx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
+        let turn = Arc::new(Mutex::new(None));
         let worker = stream::Worker {
-            client,
+            client: client.clone(),
             strand: strand.clone(),
             out: etx,
             stop: Arc::clone(&stop),
+            turn: Arc::clone(&turn),
         };
         thread::spawn(move || worker.run(crx));
         let primer = (!boot.primer.trim().is_empty()).then_some(boot.primer);
@@ -52,6 +56,8 @@ impl Santi {
             cmd: Some(ctx),
             rx: erx,
             stop,
+            turn,
+            client,
             active: 0,
             trace: Trace::default(),
         })
@@ -99,8 +105,15 @@ impl Santi {
     }
 
     pub fn shutdown(&mut self) {
+        if self.cmd.take().is_none() {
+            return;
+        }
+        let mut turn = self.turn.lock().unwrap_or_else(|err| err.into_inner());
         self.stop.store(true, Ordering::Release);
-        self.cmd.take();
+        if self.busy() {
+            *turn = self.client.interrupt(&self.strand, turn.take());
+            self.active = 0;
+        }
     }
 }
 
