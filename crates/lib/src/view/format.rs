@@ -108,6 +108,7 @@ pub(super) fn state(val: State) -> &'static str {
         State::Approved => "approved",
         State::Rejected => "rejected",
         State::Canceled => "canceled",
+        State::Relieved => "relieved",
     }
 }
 

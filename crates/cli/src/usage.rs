@@ -58,6 +58,23 @@ Responsibility enrolls original implementations by creation time and follows the
 through the current ledger, including later work and verdicts. Missing enrollment times are
 listed separately when bounds are supplied. Vendor/tier and turn-time filters keep their
 existing meaning for usage and first pass. Responsibility follows the whole enrolled chain.
+
+hanlin obligation relieve --obligation ID --substitute ID --reason TEXT --key KEY
+
+relieve closes only a failed review or an answered duplicate reminder after checking the
+substitute. Review summaries must match after each formation resolves cited revisions; an automatic
+promotion may differ only by its local parent id. An explicit review target must match that review's own parent delivery, including
+when the substitute review closes the parent. With no review artifact, the tested object is
+the against parent. An unpinned material citation proves the judged tree only while that
+material still has one revision. A reminder must name the real reply sequence, author and
+mentioned seat. Question text keeps each citation in place and resolves it per formation with
+that same non-drifting revision rule.
+unknown, release, revoke or a stale seat does not prove the review ended; only failed,
+limited or auth does. A substitute may live in another
+formation of this ledger. The command stores the obligation ids and does not point against
+across formations. Relieved work is not an approval
+and not a new submission. first_pass, rejection and failure counts stay on the original
+observations and verdicts. Responsibility prints a relief line with the substitute and reason.
 ";
 
 pub fn run(home: &Path, json: bool, cmd: Command) -> Outcome<String> {

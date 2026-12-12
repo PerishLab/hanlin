@@ -1,6 +1,6 @@
 use crate::model::{
     Binding, Delivery, Disposition, Duty, Formation, Ledger, Lifecycle, Obligation, Observation,
-    Post, State,
+    Post, Relief, State,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -11,6 +11,7 @@ pub(super) struct Evidence<'a> {
     index: BTreeMap<u64, &'a Post>,
     observations: BTreeMap<u64, Vec<&'a Observation>>,
     reroutes: BTreeMap<u64, Vec<Reroute>>,
+    reliefs: BTreeMap<u64, &'a Relief>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -30,6 +31,16 @@ pub struct Entry {
     pub posts: Vec<Signal>,
     #[serde(rename = "automatic_reroutes")]
     pub reroutes: Vec<Reroute>,
+    #[serde(rename = "relief", skip_serializing_if = "Option::is_none")]
+    pub basis: Option<Basis>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Basis {
+    pub id: u64,
+    pub substitute: u64,
+    pub formation: String,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -119,6 +130,12 @@ impl<'a> Evidence<'a> {
             .map(|post| (post.sequence, post))
             .collect();
         let index = posts.values().map(|post| (post.id, *post)).collect();
+        let reliefs = book
+            .reliefs
+            .iter()
+            .filter(|item| item.formation == form.id)
+            .map(|item| (item.obligation, item))
+            .collect();
         let mut observations: BTreeMap<u64, Vec<&Observation>> = BTreeMap::new();
         let mut receipts = BTreeMap::new();
         for obs in book
@@ -173,6 +190,7 @@ impl<'a> Evidence<'a> {
             index,
             observations,
             reroutes,
+            reliefs,
         }
     }
 
@@ -219,6 +237,12 @@ impl<'a> Evidence<'a> {
             attempts: attempts.into_values().collect(),
             posts: self.references(ob),
             reroutes: self.reroutes.get(&ob.id).cloned().unwrap_or_default(),
+            basis: self.reliefs.get(&ob.id).map(|item| Basis {
+                id: item.id,
+                substitute: item.substitute,
+                formation: item.other.clone(),
+                reason: item.reason.clone(),
+            }),
         }
     }
 
