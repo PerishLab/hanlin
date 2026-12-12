@@ -13,6 +13,13 @@ use std::env;
 impl Dispatcher {
     pub(super) fn work(&self, action: Work) -> Outcome<String> {
         match action {
+            Work::Read { obligation } => self.query(|s| {
+                s.ledger()
+                    .obligations
+                    .get(&obligation)
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))
+            }),
             Work::Assign {
                 formation,
                 seat,
@@ -22,26 +29,38 @@ impl Dispatcher {
                 post,
                 artifact,
                 against,
+                continues,
+                reason,
             } => {
                 deeper()?;
                 material::preflight(&self.dir, &formation, &summary)?;
                 if let Some(text) = &artifact {
                     material::preflight(&self.dir, &formation, text)?;
                 }
+                let link = continues.zip(reason).map(|(predecessor, reason)| {
+                    hanlin::model::Continuation {
+                        predecessor,
+                        reason,
+                    }
+                });
+                if let Some(link) = &link {
+                    standalone()?;
+                    material::preflight(&self.dir, &formation, &link.reason)?;
+                }
                 self.mutate(|s| {
-                    s.place(
-                        Task {
-                            formation,
-                            seat,
-                            duty: kind(duty),
-                            summary,
-                            post,
-                            artifact,
-                            against,
-                        },
-                        window,
-                        standalone().is_ok(),
-                    )
+                    let task = Task {
+                        formation,
+                        seat,
+                        duty: kind(duty),
+                        summary,
+                        post,
+                        artifact,
+                        against,
+                    };
+                    match link {
+                        Some(link) => s.continuation(task, window, link),
+                        None => s.place(task, window, standalone().is_ok()),
+                    }
                 })
             }
             Work::Reassign(change) => self.reassign(change),

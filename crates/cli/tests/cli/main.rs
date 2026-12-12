@@ -1,3 +1,4 @@
+mod continuity;
 mod evaluation;
 mod material;
 #[cfg(unix)]

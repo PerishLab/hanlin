@@ -6,16 +6,22 @@ use crate::model::{Duty, Post};
 
 impl Runner {
     pub(super) fn push(&mut self, seat: &str, post: &Post, snap: &Frame) -> Outcome<()> {
-        let Some((bid, busy)) = self
+        let Some(worker) = self
             .workers
             .get(seat)
             .filter(|w| fresh(post, &w.seat, w.watermark, &w.steered))
-            .map(|w| (w.binding, w.session.busy()))
         else {
             return Ok(());
         };
+        let (bid, busy) = (worker.binding, worker.session.busy());
         let recipient = snap.recipients.get(&post.sequence);
-        if recipient.is_some_and(|parent| *parent != bid) {
+        if recipient.is_some_and(|parent| parent.binding != bid) {
+            return Ok(());
+        }
+        if recipient
+            .and_then(|parent| parent.obligation)
+            .is_some_and(|id| !worker.outstanding.contains_key(&id))
+        {
             return Ok(());
         }
         let resume = snap

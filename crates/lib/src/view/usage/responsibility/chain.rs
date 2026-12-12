@@ -1,7 +1,7 @@
 use super::evidence::{Actor, Entry, Event, Evidence, Kind, Link};
 use crate::model::{Delivery, Duty, Obligation, State};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Chain {
@@ -12,6 +12,13 @@ pub struct Chain {
     #[serde(rename = "observed_binding_transfers_at_least")]
     pub transfers: usize,
     pub delivery: Option<Handoff>,
+    #[serde(rename = "first_result")]
+    pub initial: Option<State>,
+    #[serde(rename = "final_result")]
+    pub last: Option<State>,
+    pub continuations: Vec<Continuation>,
+    #[serde(rename = "open_obligations")]
+    pub pending: Vec<u64>,
     pub span: Span,
     pub obligations: Vec<Entry>,
     #[serde(rename = "assisting_obligations")]
@@ -22,6 +29,13 @@ pub struct Chain {
     pub reviews: Vec<u64>,
     #[serde(rename = "root_actions")]
     pub actions: Actions,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Continuation {
+    pub obligation: u64,
+    pub predecessor: u64,
+    pub correction: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -77,7 +91,10 @@ pub(super) fn build(evidence: &Evidence<'_>, root: &Obligation, members: &[&Obli
         .first()
         .map(|attempt| attempt.binding)
         .filter(|&first| candidate(evidence, root) == Some(first));
-    let (terminal, authors) = route(&obligations);
+    let (leaves, authors) = crate::board::deliveries(root, members);
+    let terminal = obligations
+        .iter()
+        .find(|ob| leaves.len() == 1 && leaves.contains(&ob.id));
     let unsettled = obligations
         .iter()
         .any(|ob| ob.open && ob.duty != Duty::Decide);
@@ -106,21 +123,44 @@ pub(super) fn build(evidence: &Evidence<'_>, root: &Obligation, members: &[&Obli
         _ => Outcome::Unknown,
     };
 
+    let continuations: Vec<_> = obligations
+        .iter()
+        .filter_map(|ob| {
+            let predecessor = ob.continues?;
+            let prior = obligations.iter().find(|prior| prior.id == predecessor)?;
+            Some(Continuation {
+                obligation: ob.id,
+                predecessor,
+                correction: prior.state == State::Approved,
+            })
+        })
+        .collect();
+    let mut assistance: BTreeSet<_> = resumes(&obligations, Actor::Worker).into_iter().collect();
+    assistance.extend(members.iter().filter_map(|ob| {
+        let post = evidence.posts.get(&ob.post?)?;
+        let submitted = ob.author.is_some() && ob.author == post.binding && post.author == ob.seat;
+        (ob.investigation.is_some() && submitted).then_some(post.sequence)
+    }));
     Chain {
         original: root.id,
         outcome,
         binding: first,
         transfers: attempts.len().saturating_sub(1),
         delivery,
+        initial: result(original),
+        last: settled.and_then(result),
+        pending: obligations
+            .iter()
+            .filter(|ob| ob.open)
+            .map(|ob| ob.id)
+            .collect(),
         span: span(original, &obligations, settled.is_some()),
         assistants: obligations
             .iter()
-            .filter(|ob| ob.seat != root.seat && matches!(ob.duty, Duty::Implement | Duty::Repair))
-            .filter(|ob| !authors.contains(&ob.id))
-            .filter(|ob| ob.worked())
+            .filter(|ob| ob.investigation.is_some() || auxiliary(ob, root, &authors))
             .map(|ob| ob.id)
             .collect(),
-        assistance: resumes(&obligations, Actor::Worker),
+        assistance: assistance.into_iter().collect(),
         reviews: obligations
             .iter()
             .filter(|ob| ob.duty == Duty::Verify)
@@ -129,9 +169,13 @@ pub(super) fn build(evidence: &Evidence<'_>, root: &Obligation, members: &[&Obli
         actions: Actions {
             resumes: resumes(&obligations, Actor::Coordinator),
             reassignment: None,
-            correction: None,
+            correction: continuations
+                .iter()
+                .any(|step| step.correction)
+                .then_some(true),
             substitution: None,
         },
+        continuations,
         obligations,
     }
 }
@@ -145,32 +189,15 @@ fn candidate(evidence: &Evidence<'_>, root: &Obligation) -> Option<u64> {
         .or_else(|| ids.filter(|&id| id > root.id).min())
 }
 
-fn route(obligations: &[Entry]) -> (Option<&Entry>, BTreeSet<u64>) {
-    let root = &obligations[0];
-    let mut author = BTreeMap::from([(root.id, root.id)]);
-    let mut candidates = BTreeMap::from([(root.id, root)]);
-    let mut attempts = BTreeSet::from([root.id]);
-    for ob in &obligations[1..] {
-        let Some(parent) = ob.against.and_then(|id| author.get(&id).copied()) else {
-            continue;
-        };
-        match ob.duty {
-            Duty::Verify => {
-                author.insert(ob.id, parent);
-            }
-            Duty::Repair => {
-                author.insert(ob.id, ob.id);
-                attempts.insert(ob.id);
-                candidates.remove(&parent);
-                candidates.insert(ob.id, ob);
-            }
-            Duty::Implement | Duty::Decide => {}
-        }
+fn result(ob: &Entry) -> Option<State> {
+    matches!(ob.state, State::Approved | State::Rejected).then_some(ob.state)
+}
+
+fn auxiliary(ob: &Entry, root: &Obligation, authors: &BTreeSet<u64>) -> bool {
+    if ob.seat == root.seat || authors.contains(&ob.id) {
+        return false;
     }
-    let terminal = (candidates.len() == 1)
-        .then(|| candidates.into_values().next())
-        .flatten();
-    (terminal, attempts)
+    matches!(ob.duty, Duty::Implement | Duty::Repair) && ob.worked()
 }
 
 fn span(root: &Entry, obligations: &[Entry], settled: bool) -> Span {

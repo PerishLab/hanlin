@@ -35,6 +35,7 @@ Also accepted: [rates.\"vendor:model\"] table map. Time bounds are inclusive.
 
 hanlin usage --formation EXAMPLE --responsibility
 hanlin --json usage --formation EXAMPLE --responsibility --since 2026-12-12 --until 2026-12-13
+hanlin --json usage --original ID
 
 hanlin --json usage --formation FIRST --formation SECOND --since 2026-12-12
 
@@ -58,6 +59,11 @@ Responsibility enrolls original implementations by creation time and follows the
 through the current ledger, including later work and verdicts. Missing enrollment times are
 listed separately when bounds are supplied. Vendor/tier and turn-time filters keep their
 existing meaning for usage and first pass. Responsibility follows the whole enrolled chain.
+--original limits the report to one original Implement, including its reviews, repairs,
+continuations and investigations. The formation can be inferred. Time bounds enroll the
+original, then the report reads all directly linked receipts by historical binding. Each
+observation counts once. Amounts require sufficient metered evidence for every completed
+turn in a tier slice. Subscription and unpriced slices have no amount.
 
 hanlin obligation relieve --obligation ID --substitute ID --reason TEXT --key KEY
 
@@ -81,6 +87,7 @@ pub fn run(home: &Path, json: bool, cmd: Command) -> Outcome<String> {
     let Command::Usage {
         formation,
         responsibility,
+        original,
         since,
         until,
         vendor,
@@ -93,11 +100,13 @@ pub fn run(home: &Path, json: bool, cmd: Command) -> Outcome<String> {
     };
     let _ = pretty;
     let reconcile = formation.len() > 1;
-    if reconcile && responsibility {
-        return Err(Fault::new(
-            Class::Input,
-            "--responsibility requires exactly one --formation",
-        ));
+    if reconcile && (responsibility || original.is_some()) {
+        let detail = if responsibility {
+            "--responsibility requires exactly one --formation"
+        } else {
+            "--original accepts at most one --formation"
+        };
+        return Err(Fault::new(Class::Input, detail));
     }
     let card = Card::open(home, rates.as_deref())?;
     let probe = Probe {
@@ -112,7 +121,9 @@ pub fn run(home: &Path, json: bool, cmd: Command) -> Outcome<String> {
         Store::read(home)?.reconcile(probe, formation.into_iter().collect())?
     } else {
         Store::query(home, |s| {
-            if responsibility {
+            if let Some(id) = original {
+                s.chain(probe, id)
+            } else if responsibility {
                 s.trace(probe)
             } else {
                 s.report(probe)

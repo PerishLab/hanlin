@@ -59,6 +59,11 @@ pub fn finish(report: &mut Report) {
             seal(stats);
         }
     }
+    if let Some(map) = report.bindings.as_mut() {
+        for stats in map.values_mut() {
+            seal(stats);
+        }
+    }
 }
 
 pub fn seal(stats: &mut Stats) {

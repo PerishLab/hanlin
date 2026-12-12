@@ -203,6 +203,11 @@ pub enum Roster {
 
 #[derive(Subcommand)]
 pub enum Work {
+    #[command(about = "Read one obligation, including historical submission and judgment")]
+    Read {
+        #[arg(long)]
+        obligation: u64,
+    },
     Assign {
         #[arg(long)]
         formation: String,
@@ -220,6 +225,19 @@ pub enum Work {
         artifact: Option<String>,
         #[arg(long)]
         against: Option<u64>,
+        #[arg(
+            long,
+            requires = "reason",
+            conflicts_with = "against",
+            help = "Continue the latest settled delivery in this formation as a new Implement"
+        )]
+        continues: Option<u64>,
+        #[arg(
+            long,
+            requires = "continues",
+            help = "Why this delivery is being continued"
+        )]
+        reason: Option<String>,
     },
     #[command(
         about = "Preview or confirm a durable supply change on the same pending obligation",

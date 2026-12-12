@@ -44,7 +44,7 @@ pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Optio
     let mut text = format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
          Never invoke vendor-native swarm or subagent tools. Route further delegation through @coordinator.\n\
-         When formation assist is enabled, an active depth-1 heavy author may open at most two unsettled read-only light scouts with `commission --assist --binding <id> --tier light --caller none --no-origin`. Use `--template scout --summary <investigation>`. The scout inherits the parent binding working directory and returns evidence to the parent board. Scout read-only behavior relies on adherence to the investigation instructions.\n\
+         When formation assist is enabled, an active depth-1 heavy author may open at most two unsettled read-only light scouts with `commission --assist --binding <id> --tier light --caller none --no-origin`. Use `--template scout --summary <investigation>` and select `--parent-obligation <id>` if several Implement obligations are open. The scout inherits the parent binding working directory and returns evidence to the parent board. Scout read-only behavior relies on adherence to the investigation instructions.\n\
          Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).\n\
          Read `[[material:NAME]]` or `[[material:NAME@REV]]` with `material read --formation {formation} --reference NAME[@REV]`. Use `material --help` to publish long text and cite it in short updates.\n\
          {GUIDANCE}",
@@ -86,6 +86,13 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
          - Task: {}",
         ob.id, ctx.seat, ctx.binding, ob.duty, ob.summary,
     );
+    let header = match &ob.continuation {
+        Some(link) => format!(
+            "{header}\n\n- Continues delivery #{}\n- Reason: {}",
+            link.predecessor, link.reason
+        ),
+        None => header,
+    };
     let action = match ob.duty {
         Duty::Implement | Duty::Repair => format!(
             "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",

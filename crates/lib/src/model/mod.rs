@@ -242,6 +242,12 @@ pub enum State {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Continuation {
+    pub predecessor: u64,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Obligation {
     pub id: u64,
     pub formation: String,
@@ -252,6 +258,14 @@ pub struct Obligation {
     pub post: Option<u64>,
     pub artifact: Option<String>,
     pub against: Option<u64>,
+    #[serde(
+        default,
+        rename = "investigation_of",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub investigation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<Continuation>,
     pub author: Option<u64>,
     pub worker: Option<String>,
     pub verdict: Option<String>,
@@ -273,6 +287,14 @@ pub struct Obligation {
     pub(crate) blocks: BTreeMap<u64, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relief: Option<u64>,
+}
+
+impl Obligation {
+    pub(crate) fn parent(&self) -> Option<u64> {
+        self.investigation
+            .or(self.continuation.as_ref().map(|link| link.predecessor))
+            .or(self.against)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -79,7 +79,7 @@ impl Runner {
         let resume = ob.resume.filter(|seq| {
             snap.recipients
                 .get(seq)
-                .is_none_or(|parent| *parent == b.id)
+                .is_none_or(|parent| parent.binding == b.id)
         });
         let idle = self.workers.get(seat).is_none_or(|w| {
             !w.session.busy()
@@ -136,7 +136,9 @@ impl Runner {
                     || delivered.is_some_and(|posts| posts.contains(&post.sequence));
                 if !received
                     && post.id > ob.id
-                    && snap.recipients.get(&post.sequence) == Some(&b.id)
+                    && snap.recipients.get(&post.sequence).is_some_and(|parent| {
+                        parent.binding == b.id && parent.obligation.is_none_or(|id| id == ob.id)
+                    })
                 {
                     text.push_str(&format!("\n\n{}", nudge(&ctx, post, None)));
                     receipts.push(post.sequence);

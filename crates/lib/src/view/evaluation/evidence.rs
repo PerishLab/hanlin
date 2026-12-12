@@ -3,6 +3,7 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Binding, Classification, Delivery, Obligation, Observation, Proof};
 use crate::view::responsibility::Receipt;
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Evidence {
@@ -17,6 +18,7 @@ impl Evidence {
         binding: &Binding,
         observations: impl IntoIterator<Item = &'a Observation>,
     ) -> Self {
+        let mut seen = BTreeSet::new();
         Self {
             submission: ob.author == Some(binding.id)
                 && ob.worker.as_ref() == Some(&binding.worker)
@@ -24,7 +26,7 @@ impl Evidence {
             judgment: ob.judged == Some(binding.id),
             receipts: observations
                 .into_iter()
-                .filter(|obs| linked(ob, obs) && obs.binding == binding.id)
+                .filter(|obs| linked(ob, obs) && obs.binding == binding.id && seen.insert(obs.id))
                 .map(Receipt::from)
                 .collect(),
         }

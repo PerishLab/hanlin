@@ -13,7 +13,7 @@ pub struct Frame {
     pub held: bool,
     pub pending: Vec<Obligation>,
     pub posts: Vec<Post>,
-    pub(super) recipients: BTreeMap<u64, u64>,
+    pub(super) recipients: BTreeMap<u64, crate::engine::assist::Recipient>,
     pub bindings: BTreeMap<String, Binding>,
     pub currents: BTreeMap<String, Option<u64>>,
     pub delivered: BTreeMap<String, BTreeSet<u64>>,

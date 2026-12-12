@@ -21,12 +21,18 @@ pub struct Entry {
     pub duty: Duty,
     pub state: State,
     pub against: Option<u64>,
+    #[serde(rename = "investigation_of", skip_serializing_if = "Option::is_none")]
+    pub investigation: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub continues: Option<u64>,
     pub created: Option<u64>,
     pub open: bool,
     #[serde(rename = "active_binding")]
     pub active: Option<u64>,
     #[serde(rename = "submission_binding")]
     pub submission: Option<u64>,
+    #[serde(rename = "judgment_binding", skip_serializing_if = "Option::is_none")]
+    pub judge: Option<u64>,
     pub attempts: Vec<Attempt>,
     pub posts: Vec<Signal>,
     #[serde(rename = "automatic_reroutes")]
@@ -149,14 +155,13 @@ impl<'a> Evidence<'a> {
             if ob.formation != form.id || ob.seat != obs.seat {
                 continue;
             }
-            if ob.id >= obs.id
-                || obs.binding >= obs.id
-                || binding(form, &ob.seat, obs.binding).is_none()
-            {
+            if ob.id.max(obs.binding) >= obs.id || binding(form, &ob.seat, obs.binding).is_none() {
                 continue;
             }
-            observations.entry(ob.id).or_default().push(obs);
-            receipts.insert(obs.id, obs);
+            if let std::collections::btree_map::Entry::Vacant(item) = receipts.entry(obs.id) {
+                observations.entry(ob.id).or_default().push(obs);
+                item.insert(obs);
+            }
         }
         let mut reroutes: BTreeMap<u64, Vec<Reroute>> = BTreeMap::new();
         for audit in book
@@ -212,6 +217,10 @@ impl<'a> Evidence<'a> {
         if let Some(b) = submission {
             attempts.insert(b.id, attempt(b, true));
         }
+        let judge = ob
+            .judged
+            .and_then(|id| binding(self.form, &ob.seat, id))
+            .map(|b| b.id);
         for obs in self.observations.get(&ob.id).into_iter().flatten() {
             if let Some(b) = binding(self.form, &ob.seat, obs.binding) {
                 attempts
@@ -230,10 +239,13 @@ impl<'a> Evidence<'a> {
             duty: ob.duty,
             state: ob.state,
             against: ob.against,
+            investigation: ob.investigation,
+            continues: ob.continuation.as_ref().map(|link| link.predecessor),
             created: ob.created,
             open: super::open(ob),
             active,
             submission: submission.map(|b| b.id),
+            judge,
             attempts: attempts.into_values().collect(),
             posts: self.references(ob),
             reroutes: self.reroutes.get(&ob.id).cloned().unwrap_or_default(),

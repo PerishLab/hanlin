@@ -81,6 +81,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             manual,
             assist,
             binding,
+            obligation,
         } => render(
             &host.commission(Request {
                 boot: Boot {
@@ -107,6 +108,7 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 manual,
                 assist,
                 parent: binding,
+                obligation,
             })?,
             pretty,
         ),
@@ -222,6 +224,7 @@ impl Host<'_> {
             s.scout(Inquiry {
                 formation: req.boot.formation.clone(),
                 parent,
+                obligation: req.obligation,
                 seat: req.seat.clone(),
                 template: req.boot.template.clone(),
                 summary: req.summary.clone(),

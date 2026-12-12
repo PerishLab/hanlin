@@ -45,20 +45,23 @@ impl Store {
         Ok(ob)
     }
 
-    pub(super) fn resume(&mut self, post: &Post) {
-        for ob in self
-            .ledger
-            .obligations
-            .values_mut()
-            .filter(|ob| ob.state == State::Blocked && ob.formation == post.formation)
+    pub(super) fn resume(&mut self, post: &Post, recipient: Option<u64>) {
+        for ob in
+            self.ledger.obligations.values_mut().filter(|ob| {
+                ob.formation == post.formation && recipient.is_none_or(|id| ob.id == id)
+            })
         {
             if ob.seat == post.author || !post.mentions.contains(&ob.seat) {
                 continue;
             }
-            ob.state = State::Pending;
-            ob.verdict = None;
-            ob.post = ob.prior.take();
-            ob.resume = Some(post.sequence);
+            if ob.state == State::Blocked {
+                ob.state = State::Pending;
+                ob.verdict = None;
+                ob.post = ob.prior.take();
+                ob.resume = Some(post.sequence);
+            } else if recipient.is_some() && ob.state == State::Pending {
+                ob.resume = Some(post.sequence);
+            }
         }
     }
 }
