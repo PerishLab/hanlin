@@ -1,5 +1,6 @@
 mod detail;
 mod entry;
+pub mod evaluation;
 mod format;
 pub(crate) mod hash;
 pub mod mount;

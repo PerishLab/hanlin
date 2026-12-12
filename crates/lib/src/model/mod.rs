@@ -1,3 +1,4 @@
+mod evaluation;
 mod material;
 mod observer;
 mod origin;
@@ -7,6 +8,7 @@ mod view;
 mod window;
 pub(crate) mod wire;
 
+pub use evaluation::{Assessment, Classification, Dispatch, Evaluator, Proof};
 pub use material::{Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
@@ -193,7 +195,7 @@ pub struct Post {
     pub reply: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Duty {
     Implement,
@@ -237,6 +239,10 @@ pub struct Obligation {
     pub timing: Option<Timing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dispatcher: Option<Dispatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) judged: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) blocks: BTreeMap<u64, String>,
 }
@@ -286,6 +292,8 @@ pub struct Ledger {
     pub cursors: BTreeMap<String, u64>,
     pub obligations: BTreeMap<u64, Obligation>,
     pub observations: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assessments: Vec<Assessment>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, BTreeMap<String, BTreeMap<u64, String>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

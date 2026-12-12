@@ -1,6 +1,6 @@
 use crate::parse::{Access, Kind, Level, Runtime};
 use clap::{ArgAction, Args, Subcommand};
-use hanlin::model::Window;
+use hanlin::model::{Classification, Window};
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -233,18 +233,88 @@ pub enum Work {
         #[arg(long)]
         post: Option<u64>,
     },
-    Judge {
+    #[command(about = "Judge a delivery or record a dispatcher's evidence-backed evaluation")]
+    Judge(Judgment),
+    #[command(about = "Read evaluation samples, evidence and independent counts")]
+    Evaluations {
         #[arg(long)]
-        obligation: u64,
-        #[arg(long)]
-        binding: Option<u64>,
-        #[arg(long, action = ArgAction::Set)]
-        approved: bool,
-        #[arg(long, help = hanlin::material::HELP)]
-        detail: String,
-        #[arg(long)]
-        repair: Option<String>,
+        formation: Option<String>,
+        #[arg(long, help = "Restrict to an original obligation and its linked work")]
+        original: Option<u64>,
+        #[arg(long, help = "Inclusive lower bound on original obligation creation")]
+        since: Option<String>,
+        #[arg(long, help = "Inclusive upper bound on original obligation creation")]
+        until: Option<String>,
     },
+}
+
+#[derive(Args)]
+pub struct Judgment {
+    #[arg(long)]
+    pub obligation: u64,
+    #[arg(long, help = "Current binding of the acting seat")]
+    pub binding: Option<u64>,
+    #[arg(
+        long,
+        required_unless_present = "classification",
+        conflicts_with = "classification"
+    )]
+    pub approved: Option<bool>,
+    #[arg(
+        long,
+        help = "Verdict reason or specific conduct/impact. Pin evaluation materials to NAME@REV"
+    )]
+    pub detail: String,
+    #[arg(long, requires = "approved")]
+    pub repair: Option<String>,
+    #[arg(long, value_parser = classify, value_name = "defect|praise|runtime-failure|exploration|unattributed",
+        requires_all = ["subject", "key", "proof"],
+        help = "Record an evaluation or optional explicit praise without changing delivery state")]
+    pub classification: Option<Classification>,
+    #[arg(
+        long = "defect-type",
+        requires = "classification",
+        help = "Required for defect. Stable type identifier such as missed-check (lowercase letters, digits and hyphens, up to 64 bytes)"
+    )]
+    pub defect: Option<String>,
+    #[arg(
+        long,
+        requires = "classification",
+        help = "Historical or current binding evaluated"
+    )]
+    pub subject: Option<u64>,
+    #[arg(
+        long,
+        requires = "classification",
+        help = "Stable event key scoped to obligation and subject"
+    )]
+    pub key: Option<String>,
+    #[arg(
+        long,
+        requires = "classification",
+        value_name = "submission|judgment|OBSERVATION_ID",
+        help = "Reuse a receipt for this exact obligation and subject"
+    )]
+    pub proof: Option<String>,
+    #[arg(
+        long,
+        requires = "classification",
+        help = "Current event ID to correct using the same key"
+    )]
+    pub supersedes: Option<u64>,
+}
+
+fn classify(value: &str) -> Result<Classification, String> {
+    match value {
+        "defect" => Ok(Classification::Defect),
+        "praise" => Ok(Classification::Praise),
+        "runtime-failure" => Ok(Classification::Runtime),
+        "exploration" => Ok(Classification::Exploration),
+        "unattributed" => Ok(Classification::Unattributed),
+        _ => {
+            Err("expected defect, praise, runtime-failure, exploration or unattributed".to_owned())
+        }
+    }
 }
 
 #[derive(Subcommand)]

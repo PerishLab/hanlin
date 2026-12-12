@@ -1,4 +1,5 @@
 mod block;
+pub(crate) mod evaluation;
 mod judge;
 mod observer;
 pub(crate) use observer::key;
@@ -8,10 +9,11 @@ mod submit;
 mod window;
 
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Lifecycle, Obligation, Post, State, Timing, Window};
+use crate::model::{Dispatch, Duty, Lifecycle, Obligation, Post, State, Timing, Window};
 use crate::store::Store;
 
 pub use block::Block;
+pub use evaluation::Evaluation;
 pub use read::sequence;
 pub use reply::targets;
 
@@ -109,14 +111,32 @@ impl Store {
     }
 
     pub fn schedule(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
+        self.place(task, window, true)
+    }
+
+    pub fn place(
+        &mut self,
+        task: Task,
+        window: Option<Window>,
+        coordinator: bool,
+    ) -> Outcome<Obligation> {
         self.collaboration(&task.formation, &task.summary)?;
         if let Some(artifact) = &task.artifact {
             self.collaboration(&task.formation, artifact)?;
         }
-        self.enqueue(task, window)
+        self.queue(task, window, coordinator.then_some(Dispatch::Coordinator))
     }
 
     pub(crate) fn enqueue(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
+        self.queue(task, window, Some(Dispatch::Promotion))
+    }
+
+    fn queue(
+        &mut self,
+        task: Task,
+        window: Option<Window>,
+        dispatcher: Option<Dispatch>,
+    ) -> Outcome<Obligation> {
         self.business(&task.formation, &task.seat)?;
         let form = self.opened(&task.formation)?;
         let seat = form
@@ -160,6 +180,8 @@ impl Store {
             resume: None,
             timing: window.or(inherited).map(Timing::new),
             created: crate::model::epoch(std::time::SystemTime::now()),
+            dispatcher,
+            judged: None,
             blocks: Default::default(),
         };
         self.ledger.obligations.insert(id, item.clone());

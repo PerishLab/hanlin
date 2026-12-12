@@ -1,3 +1,4 @@
+mod evaluation;
 mod material;
 mod observer;
 mod work;
@@ -59,24 +60,29 @@ impl Dispatcher {
                 template,
                 tier,
                 idle,
-            } => self.emit(&publish(
-                &self.dir,
-                Notice {
-                    draft: Draft {
-                        formation,
-                        author,
-                        binding,
-                        key,
-                        body,
-                        mentions: mention,
-                        reply,
+            } => {
+                if reply && binding.is_none() && author == "coordinator" {
+                    standalone()?;
+                }
+                self.emit(&publish(
+                    &self.dir,
+                    Notice {
+                        draft: Draft {
+                            formation,
+                            author,
+                            binding,
+                            key,
+                            body,
+                            mentions: mention,
+                            reply,
+                        },
+                        cwd,
+                        template,
+                        tier: tier.map(level),
+                        idle,
                     },
-                    cwd,
-                    template,
-                    tier: tier.map(level),
-                    idle,
-                },
-            )?),
+                )?)
+            }
             Command::Inbox {
                 formation,
                 reader,

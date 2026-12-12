@@ -1,6 +1,6 @@
 use super::{Draft, Task};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Duty, Lifecycle, Post, Seat, State};
+use crate::model::{Activity, Dispatch, Duty, Lifecycle, Post, Seat, State};
 use crate::store::Store;
 use std::collections::BTreeSet;
 
@@ -61,7 +61,7 @@ impl Store {
 
     pub(crate) fn route(&mut self, post: &Post) -> Outcome<()> {
         for seat in targets(&post.mentions) {
-            self.enqueue(
+            self.queue(
                 Task {
                     formation: post.formation.clone(),
                     seat,
@@ -72,6 +72,9 @@ impl Store {
                     against: None,
                 },
                 None,
+                post.binding
+                    .map(Dispatch::Binding)
+                    .or_else(|| (post.author == "coordinator").then_some(Dispatch::Coordinator)),
             )?;
         }
         Ok(())
