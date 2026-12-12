@@ -1,3 +1,5 @@
+mod progress;
+
 use super::format::{duty, lifecycle, observation, seat, state};
 use super::mount::{Response, Row, Scope};
 use super::text::{Frame, Text, paginate};

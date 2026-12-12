@@ -1,7 +1,11 @@
+use super::Runner;
 use crate::engine::observer;
+use crate::error::Outcome;
 use crate::model::{
-    Delivery, Duty, Formation, Ledger, Lifecycle, OBSERVER, Obligation, State, Watermark,
+    Duty, Formation, Ledger, Lifecycle, OBSERVER, Obligation, Observation, Progress, State, Status,
+    Timeout, Watermark,
 };
+use crate::store::Store;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -30,14 +34,32 @@ pub(super) struct Delta {
     pub facts: Value,
 }
 
+impl Runner {
+    pub(in crate::daemon) fn deferred(&self) -> Outcome<bool> {
+        Store::query(&self.cfg.home, |s| {
+            Ok(s.ledger
+                .formations
+                .get(&self.cfg.formation)
+                .is_some_and(|form| s.ledger.unreported(form)))
+        })
+    }
+}
+
 impl Ledger {
-    pub(super) fn gather(&self, form: &Formation, now: u64, began: u64) -> Option<Delta> {
+    pub(super) fn gather(&self, form: &Formation, now: u64) -> Option<Delta> {
         let config = &form.observer;
-        if !config.enabled
-            || config
-                .wake
-                .is_some_and(|last| now.saturating_sub(last) < config.interval.saturating_mul(1000))
+        if config
+            .wake
+            .is_some_and(|last| now.saturating_sub(last) < config.interval.saturating_mul(1000))
         {
+            return None;
+        }
+        self.scan(form, now)
+    }
+
+    pub(super) fn scan(&self, form: &Formation, now: u64) -> Option<Delta> {
+        let config = &form.observer;
+        if !config.enabled || form.status == Status::Closed {
             return None;
         }
         let mut mark = config.watermark.clone();
@@ -52,23 +74,13 @@ impl Ledger {
             repairs: self.repairs(&work, &mut mark),
             blocks: blocks(&work, &mut mark),
         };
-        let elapsed = self.elapsed(&form.id, &work, (now, began));
-        let mut timeout = false;
-        for (id, seconds) in &elapsed {
-            let bucket = seconds / config.after.max(1);
-            if bucket > mark.timeouts.get(id).copied().unwrap_or(0) {
-                mark.timeouts.insert(*id, bucket);
-                timeout = true;
-            }
-        }
-        if !timeout && facts.empty() {
+        let progress = self.progress(form, Some(now));
+        let timeouts = timeouts(form, &progress, &mut mark);
+        if timeouts.is_empty() && facts.empty() {
             return None;
         }
         let posts = self.posts(form, mark.post);
         mark.post = form.sequence;
-        let elapsed: Vec<_> = elapsed.into_iter().map(|(id, seconds)| {
-        json!({"evidence": format!("Obligation #{id}"), "unsettled_seconds": seconds})
-    }).collect();
         Some(Delta {
             mark,
             facts: json!({
@@ -77,51 +89,80 @@ impl Ledger {
                 "repair_reviews": facts.repairs,
                 "blocks": facts.blocks,
                 "recent_posts": posts,
-                "unsettled": elapsed,
+                "progress": progress,
+                "timeouts": timeouts,
             }),
         })
     }
 
     fn observations(&self, form: &Formation, mark: &mut Watermark) -> Vec<Value> {
         let floor = mark.observation;
-        self.observations
+        let mut current: Vec<_> = self
+            .observations
             .iter()
-            .filter(|obs| obs.id > floor && obs.formation == form.id && obs.seat != OBSERVER)
-            .filter(|obs| crate::view::abnormal(obs.delivery))
+            .filter(|obs| unseen(form, floor, obs))
             .inspect(|obs| {
                 mark.observation = mark.observation.max(obs.id);
             })
-            .filter(|obs| {
-                obs.delivery != Delivery::Limited
-                    || !self.supply.iter().any(|event| {
-                        event.kind == crate::model::Disposition::Rerouted
-                            && event.previous == Some(obs.binding)
-                            && event.observation == Some(obs.id)
-                    })
-            })
+            .collect();
+        current.sort_unstable_by_key(|obs| obs.id);
+        current.into_iter()
             .map(|obs| {
                 json!({"evidence": format!("Observation #{}", obs.id), "seat": obs.seat,
                 "binding": format!("Binding #{}", obs.binding), "obligation": obs.obligation,
-                "delivery": obs.delivery, "detail": excerpt(&obs.detail)})
+                "delivery": obs.delivery, "at": obs.at, "detail": excerpt(&obs.detail),
+                "obligation_state": obs.obligation.and_then(|id| self.obligations.get(&id)).map(|ob| ob.state)})
             })
             .collect()
     }
+
+    fn unreported(&self, form: &Formation) -> bool {
+        form.observer.enabled
+            && form.status == Status::Open
+            && self
+                .observations
+                .iter()
+                .filter(|obs| unseen(form, form.observer.watermark.observation, obs))
+                .any(|obs| {
+                    obs.obligation.is_none_or(|id| {
+                        self.obligations
+                            .get(&id)
+                            .is_some_and(|ob| matches!(ob.state, State::Pending | State::Blocked))
+                    })
+                })
+    }
+}
+
+fn unseen(form: &Formation, floor: u64, obs: &Observation) -> bool {
+    let fresh = obs.id > floor && obs.formation == form.id && crate::view::abnormal(obs.delivery);
+    let current = form
+        .seats
+        .get(&obs.seat)
+        .is_some_and(|slot| slot.current == Some(obs.binding));
+    fresh && obs.seat != OBSERVER && current
 }
 
 fn bindings(ledger: &Ledger, form: &Formation, mark: &mut Watermark) -> Vec<Value> {
     let mut facts = Vec::new();
     for slot in form.seats.values().filter(|slot| !observer(slot)) {
-        for pair in slot.history.windows(2) {
-            if pair[0].lifecycle == Lifecycle::Revoked
-                && mark.bindings.insert(pair[1].id)
-                && !ledger.supply.iter().any(|event| {
-                    event.kind == crate::model::Disposition::Rerouted
-                        && event.previous == Some(pair[0].id)
-                        && event.binding == pair[1].id
-                })
-            {
-                facts.push(replacement(&slot.name, pair));
-            }
+        let [.., previous, replacement] = slot.history.as_slice() else {
+            continue;
+        };
+        if previous.lifecycle != Lifecycle::Revoked {
+            continue;
+        }
+        if slot.current == Some(replacement.id)
+            && mark.bindings.insert(replacement.id)
+            && !ledger.supply.iter().any(|event| {
+                event.kind == crate::model::Disposition::Rerouted
+                    && event.previous == Some(previous.id)
+                    && event.binding == replacement.id
+            })
+        {
+            facts.push(
+                json!({"seat": slot.name, "previous": format!("Binding #{}", previous.id),
+                    "replacement": format!("Binding #{}", replacement.id)}),
+            );
         }
     }
     facts
@@ -173,29 +214,48 @@ fn blocks(work: &[&Obligation], mark: &mut Watermark) -> Vec<Value> {
     facts
 }
 
-impl Ledger {
-    fn elapsed(&self, form: &str, work: &[&Obligation], clock: (u64, u64)) -> BTreeMap<u64, u64> {
-        let mut first: BTreeMap<u64, u64> = BTreeMap::new();
-        for obs in &self.observations {
-            if obs.formation == form
-                && obs.delivery == Delivery::Started
-                && let (Some(id), Some(at)) = (obs.obligation, obs.at)
-            {
-                first
-                    .entry(id)
-                    .and_modify(|time| *time = (*time).min(at))
-                    .or_insert(at);
-            }
+fn timeouts(form: &Formation, progress: &[Progress], mark: &mut Watermark) -> Vec<Value> {
+    let mut due = Vec::new();
+    for row in progress.iter().filter(|row| row.state == State::Pending) {
+        let latest = row.observation.as_ref().map(|obs| obs.id);
+        if row
+            .failure
+            .as_ref()
+            .is_some_and(|obs| latest.is_none_or(|id| obs.id >= id))
+        {
+            continue;
         }
-        work.iter()
-            .filter(|ob| matches!(ob.state, State::Pending | State::Blocked))
-            .map(|ob| {
-                let start = first.get(&ob.id).copied().or(ob.created).unwrap_or(clock.1);
-                (ob.id, clock.0.saturating_sub(start) / 1000)
+        let initial = latest.is_none()
+            && form
+                .seats
+                .get(&row.seat)
+                .is_none_or(|slot| slot.history.len() <= 1);
+        let Some(seconds) = (if initial { row.age } else { row.elapsed }) else {
+            continue;
+        };
+        let timer = Timeout {
+            binding: row.binding,
+            observation: latest,
+            bucket: seconds / form.observer.after.max(1),
+        };
+        if timer.bucket == 0
+            || mark.timers.get(&row.obligation).is_some_and(|prior| {
+                timer.binding == prior.binding
+                    && timer.observation == prior.observation
+                    && timer.bucket <= prior.bucket
             })
-            .collect()
+        {
+            continue;
+        }
+        due.push(json!({"obligation": row.obligation, "binding": row.binding,
+            "basis": if initial { "obligation_creation" } else { "current_observation" },
+            "seconds": seconds}));
+        mark.timers.insert(row.obligation, timer);
     }
+    due
+}
 
+impl Ledger {
     fn posts(&self, form: &Formation, floor: u64) -> Vec<Value> {
         let mut posts: Vec<_> = self
             .posts
@@ -215,11 +275,6 @@ impl Ledger {
     }
 }
 
-fn replacement(seat: &str, pair: &[crate::model::Binding]) -> Value {
-    json!({"seat": seat, "revoked": format!("Binding #{}", pair[0].id),
-        "replacement": format!("Binding #{}", pair[1].id)})
-}
-
 fn block(id: u64, reason: Option<&str>) -> Value {
     json!({"evidence": format!("Obligation #{id}"), "state": "blocked",
         "reason": reason.map(excerpt)})
@@ -230,98 +285,4 @@ fn excerpt(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::engine::Request;
-    use crate::model::{Observation, Tier};
-    use crate::store::Store;
-    use crate::template::Spec;
-
-    fn sample(seat: &str, binding: u64, delivery: Delivery) -> Observation {
-        Observation {
-            id: 0,
-            formation: "f".to_owned(),
-            seat: seat.to_owned(),
-            binding,
-            obligation: None,
-            delivery,
-            detail: "sample".to_owned(),
-            usage: None,
-            elapsed: None,
-            at: None,
-        }
-    }
-
-    fn bind(store: &mut Store, seat: &str, worker: &str) -> u64 {
-        store
-            .bind(Request {
-                formation: "f".to_owned(),
-                seat: seat.to_owned(),
-                worker: worker.to_owned(),
-                role: None,
-                template: "tpl".to_owned(),
-                tier: Some(Tier::Standard),
-                pin: None,
-                entry: "resident".to_owned(),
-                confirmed: None,
-                session: None,
-                cwd: None,
-                distinct: false,
-            })
-            .expect("binding")
-            .id
-    }
-
-    #[test]
-    fn selective() {
-        let dir = tempfile::tempdir().expect("ledger directory");
-        Store::mutate(dir.path(), |store| {
-            let candidate = serde_json::from_value(json!({
-                "vendor": "codex", "model": "gpt-6.2-sol", "healthy": true
-            }))
-            .expect("candidate");
-            store.define(Spec {
-                name: "tpl".to_owned(),
-                summary: String::new(),
-                tier: Some(Tier::Standard),
-                supply: vec![candidate],
-                policy: None,
-                charter: None,
-            })?;
-            store.create(
-                "f",
-                "goal",
-                vec![("author".to_owned(), "author".to_owned())],
-            )?;
-            let old = bind(store, "author", "old");
-            let replaced = store.observe(sample("author", old, Delivery::Limited))?;
-            store.revoke("f", "author")?;
-            let next = bind(store, "author", "next");
-            store.redirect(("f", "author", next), old, Some(replaced.id));
-            let form = &store.ledger.formations["f"];
-            assert!(store.ledger.gather(form, 0, 0).is_none());
-
-            let failed = store.observe(sample("author", old, Delivery::Limited))?;
-            let unknown = store.observe(sample("author", next, Delivery::Unknown))?;
-            let form = &store.ledger.formations["f"];
-            let delta = store.ledger.gather(form, 0, 0).expect("real anomalies");
-            let observations = delta.facts["observations"]
-                .as_array()
-                .expect("observations");
-            let ids: Vec<_> = observations.iter().map(|obs| &obs["evidence"]).collect();
-            assert_eq!(
-                ids,
-                [
-                    &json!(format!("Observation #{}", failed.id)),
-                    &json!(format!("Observation #{}", unknown.id))
-                ]
-            );
-            assert_eq!(delta.facts["replaced_bindings"], json!([]));
-            store.open("f")?.observer.watermark = delta.mark;
-            let form = &store.ledger.formations["f"];
-            assert!(store.ledger.gather(form, 0, 0).is_none());
-            Ok(())
-        })
-        .expect("observer scan");
-    }
-}
+mod tests;

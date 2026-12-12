@@ -1,4 +1,6 @@
-use super::{Audit, Binding, Caller, Obligation, Observation, Origin, Post, Status};
+use super::{
+    Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, State, Status,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -28,9 +30,64 @@ pub struct View {
     pub awaiting: Vec<u64>,
     pub closable: bool,
     pub unknowns: Vec<Observation>,
+    #[serde(default)]
+    pub progress: Vec<Progress>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "supply_events")]
     pub supply: Vec<Audit>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    pub obligation: u64,
+    pub seat: String,
+    pub state: State,
+    #[serde(rename = "created_at")]
+    pub created: Option<u64>,
+    #[serde(rename = "obligation_age_secs")]
+    pub age: Option<u64>,
+    #[serde(rename = "current_binding")]
+    pub binding: Option<u64>,
+    pub execution: Delivery,
+    #[serde(rename = "latest_observation")]
+    pub observation: Option<Receipt>,
+    #[serde(rename = "observation_age_secs")]
+    pub elapsed: Option<u64>,
+    #[serde(rename = "current_failure")]
+    pub failure: Option<Receipt>,
+    #[serde(rename = "superseded_failure")]
+    pub superseded: Option<Receipt>,
+    #[serde(rename = "submission_binding")]
+    pub submission: Option<u64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Receipt {
+    pub id: u64,
+    #[serde(flatten)]
+    pub source: Attribution,
+    pub delivery: Delivery,
+    pub at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Attribution {
+    pub binding: u64,
+    pub obligation: Option<u64>,
+}
+
+impl From<&Observation> for Receipt {
+    fn from(obs: &Observation) -> Self {
+        Self {
+            id: obs.id,
+            source: Attribution {
+                binding: obs.binding,
+                obligation: obs.obligation,
+            },
+            delivery: obs.delivery,
+            at: obs.at,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

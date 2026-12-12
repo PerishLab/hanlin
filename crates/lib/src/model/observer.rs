@@ -42,7 +42,15 @@ pub(crate) struct Watermark {
     pub reviews: BTreeSet<u64>,
     pub blocks: BTreeSet<u64>,
     pub post: u64,
-    pub timeouts: BTreeMap<u64, u64>,
+    #[serde(rename = "progress_timeouts")]
+    pub timers: BTreeMap<u64, Timeout>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Timeout {
+    pub binding: Option<u64>,
+    pub observation: Option<u64>,
+    pub bucket: u64,
 }
 
 pub(crate) fn epoch(time: SystemTime) -> Option<u64> {

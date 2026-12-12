@@ -15,9 +15,9 @@ pub use window::{Timing, Window};
 
 pub use observer::{OBSERVER, Observer, SCOPE};
 pub const SCOUT: &str = "HANLIN_SCOUT";
-pub(crate) use observer::{Watermark, epoch};
+pub(crate) use observer::{Timeout, Watermark, epoch};
 pub use origin::Origin;
-pub use view::{Inbox, Slot, View};
+pub use view::{Attribution, Inbox, Progress, Receipt, Slot, View};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

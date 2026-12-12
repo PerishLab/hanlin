@@ -290,8 +290,9 @@ fn distinctverify() {
     env.run(
         "seat|bind|--tier|standard|--formation|f-pre|--seat|verifier|--worker|wv|--template|dual|--entry|agy-acp",
     );
-    let pre = env.cmd("commission|--tier|standard|--formation|f-pre|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--idle|5").output().expect("r");
+    let pre = env.cmd("commission|--tier|standard|--formation|f-pre|--goal|g|--cwd|CWD|--template|dual|--summary|w|--verify|--distinct|--no-serve").output().expect("r");
     assert!(pre.status.success(), "{}", stderr(&pre));
+    env.run("serve|--formation|f-pre|--cwd|CWD|--template|dual|--idle|1");
     let vp = env.wait("f-pre", "10");
     assert!(
         vp["unknowns"].as_array().expect("u").is_empty()
@@ -301,10 +302,11 @@ fn distinctverify() {
     let revs = vp["reviews"].as_array().expect("r");
     assert!(revs.len() == 2 && revs.iter().all(|r| r["state"] == "approved"));
     let ps = vp["seats"].as_array().expect("s");
-    assert_ne!(
-        ps[0]["active"]["snapshot"]["vendor"],
-        ps[1]["active"]["snapshot"]["vendor"]
-    );
+    let vendor = |seat| {
+        &ps.iter().find(|slot| slot["seat"] == seat).expect("seat")["active"]["snapshot"]["vendor"]
+    };
+    assert_ne!(vendor("author"), vendor("verifier"));
+    assert!(ps.iter().all(|slot| slot["seat"] != "observer"), "{ps:?}");
     env.run("formation|create|--id|f-same|--goal|g|--seat|author:author|--seat|verifier:verifier");
     env.run("seat|bind|--tier|standard|--formation|f-same|--seat|author|--worker|wa|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");
     env.run("seat|bind|--tier|standard|--formation|f-same|--seat|verifier|--worker|wv|--template|dual|--pin|agy:gemini-4-argon-medium|--entry|agy-acp");

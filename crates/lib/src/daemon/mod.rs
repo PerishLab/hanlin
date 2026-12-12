@@ -129,10 +129,20 @@ impl Runner {
                     }
                 }
             };
-            self.observe()?;
+            let attempted = self.observe()?;
             let notified = self.notify();
             if self.closed()? {
                 return Ok(Stop::Closed);
+            }
+            let busy = self.observing.is_some() || self.workers.values().any(|w| w.session.busy());
+            let inactive = !busy && !held;
+            let idle = inactive && !polled && quiet.elapsed() >= limit;
+            let settled = done && inactive;
+            let leaving = fault.is_some() || settled || idle;
+            let deferred = !attempted && self.observing.is_none() && leaving;
+            if deferred && self.deferred()? {
+                thread::sleep(Duration::from_millis(80));
+                continue;
             }
             if self.observing.is_none()
                 && let Some(err) = fault.take()
@@ -143,13 +153,12 @@ impl Runner {
                 quiet = Instant::now();
                 continue;
             }
-            let busy = self.observing.is_some() || self.workers.values().any(|w| w.session.busy());
-            if done && !busy && !held {
+            if settled {
                 return Ok(Stop::Settled);
             }
             if busy || polled || held {
                 quiet = Instant::now();
-            } else if quiet.elapsed() >= limit {
+            } else if idle {
                 if self.cfg.idle > 0 {
                     return Ok(Stop::Idle);
                 }

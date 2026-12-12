@@ -13,7 +13,7 @@ use crate::engine;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Activity, Binding, Delivery, Duty, Formation, Lifecycle, OBSERVER, Obligation, Observation,
-    Origin, Slot, State, View,
+    Origin, Slot, State, View, epoch,
 };
 use crate::store::Store;
 use std::path::Path;
@@ -174,6 +174,7 @@ impl Store {
             awaiting,
             closable,
             unknowns,
+            progress: self.ledger.progress(form, epoch(SystemTime::now())),
             supply: self
                 .ledger
                 .supply
