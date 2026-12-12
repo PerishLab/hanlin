@@ -1,4 +1,4 @@
-use crate::action::{Materials, Team, Work};
+use crate::action::{Decisions, Materials, Team, Work};
 use crate::command::Command;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{SCOPE, SCOUT};
@@ -20,7 +20,12 @@ pub fn guard(command: Option<&Command>) -> Outcome<()> {
                 action: Team::Evidence { .. },
             }
             | Command::Material {
-                action: Materials::List { .. } | Materials::Read { .. },
+                action:
+                    Materials::List { .. }
+                    | Materials::Read { .. }
+                    | Materials::Decision {
+                        action: Decisions::Show { .. },
+                    },
             },
         ) => Ok(()),
         Some(Command::Formation {
@@ -51,7 +56,12 @@ fn scout(command: Option<&Command>, binding: &std::ffi::OsStr) -> Outcome<()> {
             | Command::Read { .. }
             | Command::Status { .. }
             | Command::Material {
-                action: Materials::List { .. } | Materials::Read { .. },
+                action:
+                    Materials::List { .. }
+                    | Materials::Read { .. }
+                    | Materials::Decision {
+                        action: Decisions::Show { .. },
+                    },
             },
         ) => Ok(()),
         Some(Command::Obligation {

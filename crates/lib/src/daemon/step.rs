@@ -1,4 +1,5 @@
 use super::Runner;
+use super::prompt::Brief;
 use crate::adaptor::{Event, classify};
 use crate::board::Task;
 use crate::engine::paired;
@@ -21,16 +22,15 @@ pub struct Frame {
 }
 
 impl Runner {
-    pub(super) fn claim(&mut self, seat: &str, pair: (u64, u64)) -> Outcome<bool> {
-        let mut claimed = false;
+    pub(super) fn claim(&mut self, seat: &str, pair: (u64, u64)) -> Outcome<Option<Brief>> {
+        let mut context = None;
         self.update(|s, form| {
             if s.dispatchable(form, seat, pair) {
-                s.flight(form, seat, pair)?;
-                claimed = true;
+                context = Some(s.register(form, seat, pair)?);
             }
             Ok(())
         })?;
-        Ok(claimed)
+        Ok(context)
     }
 
     pub(super) fn closed(&mut self) -> Outcome<bool> {

@@ -10,7 +10,8 @@ mod window;
 pub(crate) mod wire;
 
 pub use evaluation::{Assessment, Classification, Dispatch, Evaluator, Proof};
-pub use material::{Material, Revision};
+pub(crate) use material::Selection;
+pub use material::{Attempt, Basis, Decision, Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
@@ -189,6 +190,8 @@ pub struct Formation {
     pub settlement: Option<u64>,
     #[serde(default, skip_serializing_if = "idle")]
     pub assist: bool,
+    #[serde(default, skip_serializing_if = "Selection::initial")]
+    pub(crate) decision: Selection,
 }
 
 fn layer() -> u8 {
@@ -290,6 +293,12 @@ pub struct Obligation {
     pub(crate) blocks: BTreeMap<u64, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relief: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "decision_basis")]
+    pub basis: Option<Basis>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "decision_dispatches")]
+    pub attempts: Vec<Attempt>,
 }
 
 impl Obligation {

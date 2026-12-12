@@ -118,6 +118,11 @@ pub enum Team {
 
 #[derive(Subcommand)]
 pub enum Materials {
+    #[command(about = "Show or manage the formation's common decision")]
+    Decision {
+        #[command(subcommand)]
+        action: Decisions,
+    },
     #[command(about = "Create revision 1 of a formation material")]
     Create(Edit),
     #[command(about = "Append a revision if the supplied base is still current")]
@@ -138,6 +143,35 @@ pub enum Materials {
         formation: String,
         #[arg(long, value_name = "NAME[@REV]")]
         reference: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Decisions {
+    #[command(about = "Show the decision generation and current fixed material reference")]
+    Show {
+        #[arg(long)]
+        formation: String,
+    },
+    #[command(about = "Designate the current revision of a material (coordinator only)")]
+    Set {
+        #[arg(long)]
+        formation: String,
+        #[arg(
+            long,
+            value_name = "NAME@REV",
+            help = "Current fixed material reference"
+        )]
+        reference: String,
+        #[arg(long, help = "Decision generation returned by show")]
+        base: u64,
+    },
+    #[command(about = "Clear the designation (coordinator only)")]
+    Clear {
+        #[arg(long)]
+        formation: String,
+        #[arg(long, help = "Decision generation returned by show")]
+        base: u64,
     },
 }
 
@@ -287,6 +321,12 @@ pub enum Work {
         artifact: String,
         #[arg(long)]
         post: Option<u64>,
+        #[arg(
+            long,
+            value_name = "NAME@REV",
+            help = "Declare a fixed material revision used for this author delivery (repeatable)"
+        )]
+        basis: Vec<String>,
     },
     #[command(
         about = "Close a failed review or an answered duplicate reminder after checking substitute evidence"

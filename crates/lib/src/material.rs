@@ -1,3 +1,5 @@
+mod decision;
+
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Ledger, Material, Revision};
 use crate::store::Store;
@@ -66,6 +68,15 @@ impl Store {
                 ));
             }
         }
+        let form = self.opened(&edition.formation)?;
+        if form.decision.name.as_deref() == Some(&edition.name)
+            && (edition.author != "coordinator" || edition.binding.is_some())
+        {
+            return Err(Fault::new(
+                Class::Policy,
+                "only the coordinator may revise the designated decision material",
+            ));
+        }
         name(&edition.name)?;
         let current = self
             .history(&edition.formation, &edition.name)
@@ -117,7 +128,7 @@ impl Store {
         Ok(())
     }
 
-    fn resolve<'a, 'b>(
+    pub(crate) fn resolve<'a, 'b>(
         &'a self,
         formation: &str,
         reference: &'b str,

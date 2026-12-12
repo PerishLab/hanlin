@@ -5,6 +5,10 @@ use crate::store::Store;
 
 impl Store {
     pub fn submit(&mut self, req: Submit) -> Outcome<Obligation> {
+        self.file(req, &[])
+    }
+
+    pub fn file(&mut self, req: Submit, basis: &[String]) -> Outcome<Obligation> {
         let mut ob = self
             .ledger
             .obligations
@@ -38,6 +42,7 @@ impl Store {
                 "open scout blocks parent settlement",
             ));
         }
+        ob.basis = self.basis(&ob, basis, survey)?;
         ob.artifact = Some(req.artifact.clone());
         ob.author = Some(req.binding);
         ob.worker = Some(worker);

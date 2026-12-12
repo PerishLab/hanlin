@@ -56,6 +56,12 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 收尾把原义务标为 `relieved`，并追加一条处置记录，保留原失败观察、阻塞原因、交卷和裁决原文。这不是批准，不新增交卷，也不改变一次通过、拒绝和失败计数。同一键和相同内容再次调用返回原记录；内容冲突或义务已进入其他终态时拒绝。此后迟到的 `submit` 和 `judge` 不能改写该义务。其他未结义务保持不动。仅当没有仍阻塞收队的义务时 `close` 才能成功。义务尚未收尾时，失败观察会使 `wait --settled` 因未知送达返回；收尾后该观察和失败计数仍在账本中，不再把这条义务当成未决未知。没有失败观察时，这些义务不再使 `wait` 继续等待。责任投影在对应义务下给出 `relief` 引用。
 
+### 编队共同决策
+
+根协调者用 `hanlin material decision show|set|clear` 查看、指定或撤销共同决策，默认无指定。`set` 传当前的 `--reference NAME@REV`，`set` 和 `clear` 均传 `show` 返回的 `--base` 代号。指定后仅协调者可以按材料修订基线更新该材料，下一次正常任务派发使用当时的固定引用。指定、清除和修订不发帖、不派新义务、不推进读者游标。关闭后仍可回读。
+
+作者交卷可用可重复的 `obligation submit --basis NAME@REV` 声明实际采用的固定修订。交卷同时保存当时的共同决策引用。派发准备、作者声明和交卷时点的账本快照各有独立证据，准备记录关联当次 Binding，实际送达仍看观察回执。无声明时保持未知，不从产物中的材料引用推断已读。状态可回读暂存的引用和对应义务，材料正文按固定版本查询。复核与退修保留原始委托，展示交卷依据和本次派发的当前修订。差异供复核判断，不自动阻断交卷、废卷或改派。
+
 ### Core objects
 
 - **Formation**：有界协作单元，定义目标、席位、委派拓扑、完成权威、自动修复上限 `--repairs`（默认 `1`）、可选严格异构模型血统验证 `--distinct`，以及可选上游 Caller 回调和不可变 Origin。Origin 由 runtime、instance namespace、native session ID 组成；回调包含 vendor、target、mention cursor、settlement digest、error，并可含 Codex instance 与防重送 watermarks。
@@ -93,6 +99,8 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 ## Invariants
 
 协调者在用户确立目标、授权及边界后，负责拆分、选模版、跟进和整合；仅目标改变、权限扩张或边界取舍未决时升级给用户。默认只允许一层委派：worker 继承 `HANLIN_DEPTH=1`，只有根协调者可运行 `commission` 或 `seat bind`；worker 通过 `@coordinator` 请求支持。编队开关 `formation assist` 默认关闭。根协调者显式 `--enable` 后，持有活跃 Implement 责任的 depth 1、`heavy`、`author` 绑定可以用 `commission --assist --binding <id> --tier light --caller none --no-origin --template scout --summary <调查任务>` 同时打开最多两个未结 `light` scout。`standard`、`light`、`leader`、复核席、Observer、过期绑定和 scout 都不能开。serve 由有效 Binding 赋予 scout depth 2，普通 RPC 和 Santi 启动拒绝自行指定非法深度。scout 继承父 Binding 的工作目录，经常规模型适配器使用既有工具自主定位、阅读并查找反证。调查指令禁止改写业务文件、执行有副作用的操作、对外发布、调用厂商 swarm 或转派。工作区的只读行为依赖模型遵从指令。Hanlin 核验实际 Binding 并限制子席仅以自己的责任交证，禁止扩大权限、写材料、代父交卷或裁定。子席证据直接发帖回父席，根协调者可观察。未结 scout 挡住父席结清。父绑定释放、撤销、失效、换绑或编队关闭时收拢 scout。根协调者可用 `formation assist --takeover <seat>` 接管在途 scout。迟到回执不能改父产物，未知送达不重放。父席决定是否采纳并接受独立复核。模拟对照用于核对流程和计量，真实使用的收益仍待验证。执行活动、责任归属、artifact 审查是三个独立状态维度，不得合并成单一完成状态。
+
+直接派发者对委托质量负责，并在验收时用明确的事实对照任务与范围。探索性委托先验证最不确定的关键事实，再扩大实现。出现跨产品扩张时先回看用户的原始目标和授权，越界时带证据请示。
 
 ### Tier selection
 

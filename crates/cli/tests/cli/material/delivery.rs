@@ -129,6 +129,17 @@ fn quiet() {
     ]);
     env.run(&[
         "material",
+        "decision",
+        "set",
+        "--formation",
+        "wave",
+        "--base",
+        "0",
+        "--reference",
+        "design@1",
+    ]);
+    env.run(&[
+        "material",
         "update",
         "--formation",
         "wave",
@@ -196,6 +207,13 @@ fn quiet() {
     assert_eq!(count(), 3);
     let prompts = fs::read_to_string(log).expect("prompts");
     assert!(!prompts.contains("MATERIAL BODY"));
+    assert_eq!(
+        prompts
+            .lines()
+            .filter(|line| line.contains("Current common decision: [[material:design@2]]"))
+            .count(),
+        2
+    );
     assert_eq!(
         prompts
             .lines()
