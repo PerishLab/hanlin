@@ -215,6 +215,39 @@ fn handoff() {
     until(|| env.gone("hand", "scout-c"));
     env.signal("marker-b.release");
     until(|| env.gone("hand", "scout-b"));
+    let traced = env.run(&words(&["usage", "--original", &task.to_string()]), None);
+    let chain = &traced["responsibility"]["chains"][0];
+    let inquiries: Vec<_> = chain["obligations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|ob| ob["investigation_of"] == task)
+        .collect();
+    let posts: Vec<_> = inquiries
+        .iter()
+        .flat_map(|ob| ob["posts"].as_array().unwrap())
+        .map(|post| post["sequence"].as_u64().unwrap())
+        .collect();
+    assert_eq!(inquiries.len(), 3);
+    assert_eq!(posts.len(), 3);
+    assert!(posts.iter().all(|seq| {
+        chain["assisting_posts"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!(seq))
+    }));
+    let eval = env.run(
+        &words(&["obligation", "evaluations", "--original", &task.to_string()]),
+        None,
+    );
+    let sample = eval["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|sample| sample["obligation"] == inquiry)
+        .unwrap();
+    assert_eq!(sample["binding"], alpha);
+    assert_eq!(sample["assessments"][0]["defect_type"], "evidence");
     env.assist("hand", parent, "scout-e", "inspect extra");
     until(|| env.gone("hand", "scout-e"));
     let inbox = env.run(

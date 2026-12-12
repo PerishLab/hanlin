@@ -56,6 +56,15 @@ impl Report {
                 map.iter().map(|(k, s)| (k.as_str(), s)),
             );
         }
+        if let Some(map) = &self.bindings
+            && !map.is_empty()
+        {
+            out.push("by_binding".to_owned());
+            for (id, stats) in map {
+                out.push(format!("  #{id}"));
+                out.push(block(stats, 4));
+            }
+        }
         if let Some(responsibility) = &self.responsibility {
             responsibility.render(&mut out);
         }

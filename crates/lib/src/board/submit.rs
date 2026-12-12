@@ -32,7 +32,7 @@ impl Store {
         }
         let worker = self.verify(&ob.formation, &ob.seat, req.binding)?;
         let survey = self.noted(&ob.formation, req.binding);
-        if !survey && self.owed(&ob.formation, req.binding) {
+        if !survey && self.research(&ob.formation, req.binding, Some(ob.id)) {
             return Err(Fault::new(
                 Class::Policy,
                 "open scout blocks parent settlement",

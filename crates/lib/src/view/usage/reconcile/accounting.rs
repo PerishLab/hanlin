@@ -3,7 +3,7 @@ use crate::model::{Usage, Vendor};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
-pub(super) struct Layout {
+pub(in crate::view::usage) struct Layout {
     #[serde(rename = "cache_read_in_input")]
     pub reads: Option<bool>,
     #[serde(rename = "cache_write_in_input")]

@@ -1,4 +1,5 @@
 mod block;
+mod continuity;
 pub(crate) mod evaluation;
 mod judge;
 mod observer;
@@ -14,6 +15,7 @@ use crate::model::{Dispatch, Duty, Lifecycle, Obligation, Post, State, Timing, W
 use crate::store::Store;
 
 pub use block::Block;
+pub(crate) use continuity::deliveries;
 pub use evaluation::Evaluation;
 pub use read::sequence;
 pub use relief::Order;
@@ -70,6 +72,10 @@ impl Store {
     }
 
     pub(crate) fn append(&mut self, draft: Draft) -> Outcome<Post> {
+        self.address(draft, None)
+    }
+
+    pub(crate) fn address(&mut self, draft: Draft, recipient: Option<u64>) -> Outcome<Post> {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
@@ -108,7 +114,7 @@ impl Store {
             reply: draft.reply,
         };
         self.ledger.posts.push(post.clone());
-        self.resume(&post);
+        self.resume(&post, recipient);
         if post.reply {
             self.route(&post)?;
         } else {
@@ -159,6 +165,7 @@ impl Store {
             .and_then(|cur| seat.history.iter().find(|b| b.id == cur))
             .map(|b| (b.id, b.worker.clone()));
         if let Some(target) = task.against {
+            self.writable(&task.formation, target)?;
             if task.duty == Duty::Verify
                 && let Some((cur, worker)) = &holder
             {
@@ -183,6 +190,8 @@ impl Store {
             post: task.post,
             artifact: task.artifact,
             against: task.against,
+            investigation: None,
+            continuation: None,
             author: None,
             worker: None,
             verdict: None,
@@ -244,7 +253,7 @@ impl Store {
         }
     }
 
-    fn published(&self, formation: &str, key: &str) -> bool {
+    pub(crate) fn published(&self, formation: &str, key: &str) -> bool {
         self.ledger
             .posts
             .iter()

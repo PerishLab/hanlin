@@ -3,6 +3,7 @@ mod contrast;
 mod cycle;
 mod fixture;
 mod handoff;
+mod parent;
 mod reassign;
 mod setup;
 

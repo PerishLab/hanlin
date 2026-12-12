@@ -32,11 +32,21 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 `hanlin usage --formation conv-vectors13 --responsibility` 查看文本证据。用 `hanlin --json usage --formation lineage-1212-1417 --responsibility --since 2026-12-12 --until 2026-12-13` 查看带入组窗口的 JSON。窗口按原 Implement 的创建时间入组，边界含端点。给定窗口时缺少创建时间的义务列入 `unknown_enrollment`，其余入组责任读到当前账本，包含窗口之后的回执与裁决。现有 usage、first_pass 和 vendor/tier 的统计范围各沿用原口径。
 
-`enrolled` 是按原 Implement ID 计的分母。`counts` 每项义务只进一类。合链仅用同编队的 `against`，相同产物、相同席位和相近时间均不构成关系。原委托及其显式 Repair 路径上只有唯一终点且必要义务已裁决时，才可据交卷 Binding 认定最终交付。平行修复终点、单有批准但缺交卷证据等情况保留 `unknown`。未结义务与执行失败分别展示，保留已经处置的历史状态。
+`enrolled` 是按原 Implement ID 计的分母。`counts` 每项原委托只进一类。合链用同编队的 `against`、调查父义务和显式接续记录。旧账本缺少关联时保持原状。交付路径只有唯一终点且必要义务已裁决时，才可据交卷 Binding 认定最终交付。平行修复终点、单有批准但缺交卷证据等情况保留 `unknown`。未结义务与执行失败分别展示，保留已经处置的历史状态。
 
 `first_binding` 依赖原席位的 Binding 序列及直接关联的观察或交卷。`observed_binding_transfers_at_least` 是原义务上有直接证据的不同 Binding 数减一（下限为零），可包含启动失败，实际开工看 `started` 回执。逐 Binding 展示派发、提醒、忙时追加、失败与迟到观察。`active_binding` 仅表示查询时席位持有人。辅助按显式子席工作或恢复记录取证，正式 Verify 单列。协调者署名可证明根席发帖，根席主持的恢复可由 `resume` 关联。自然人身份、根席手工改派、纠偏、代做和实际裁决者缺少结构化证据时保持未知。自动改派仅凭与原义务观察相连的 supply 记录归属。
 
 调度与开工分别取原义务最早被记录的对应观察，缺失的时间保持未知。裁决时点未持久化，已结链用已裁决责任的最晚创建时点给出可证下界。正文、产物、裁决理由及会话标识不进入责任投影。没有责任关联的板信号以全编队背景单列，空证据列表表示未观察到相应事实。辅助与介入次数本身不给出绩效判断。
+
+### 调查与接续
+
+开启 assist 后，`commission --assist` 将每项调查关联到父 Binding 所持的具体 Implement。该席只有一项待结 Implement 时自动选取，多项时使用 `--parent-obligation ID`。调查结束时按原关联展示每项义务与回帖。接管只改变接收席，调查仍归原目标。未接管的调查挡住所属 Implement 的结清，换绑等 Binding 级约束仍检查该 Binding 的全部在途调查。
+
+协调者用 `hanlin obligation assign --duty implement --continues ID --reason TEXT` 在同一编队续开一项交付。可选当次 Implement 或它唯一已裁决的终点 Repair。先完成当次交付与复核，逐次接续时选择最近一次。续开后，早先交付的交卷与裁决继续保留。上次批准后的接续标为纠错。待结、跨编队、歧义、已接续和与 `--against` 同用均拒绝。换绑和替代收尾仍用各自命令。
+
+`hanlin --json usage --original ID` 从最初的 Implement 查看调查、复核、退修和接续，列出首次裁决、最终裁决与未结义务。交付分母按原委托计一次，首次通过沿用首次交付的裁决，最终批准或拒绝取唯一已裁决的终点。通过 `hanlin obligation evaluations --original ID` 查每项义务和历史 Binding 的履职证据，通过 `obligation read --obligation ID` 回读原交卷、裁决与接续理由。
+
+按根查询时，时间窗按原委托创建时间入组，入组后读取整链至当前账本。回执按观察 ID 去重，按观测绑定归集，厂商与档位筛选使用历史绑定。只汇总直接关联且能确认归属的回执。逐字段报告用量覆盖，缺报保留未知。计量档位切片须每个完成回合均具备估值所需字段与已知计量布局才给出金额。成本合计汇总有金额的切片。
 
 ### 失效待办
 

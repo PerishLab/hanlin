@@ -122,4 +122,11 @@ fn adopt() {
         .expect("scout");
     assert_eq!(posted["body"], "marker-a");
     assert_eq!(posted["mentions"], serde_json::json!(["coordinator"]));
+    let report = env.run(&words(&["usage", "--original", &task.to_string()]), None);
+    let chain = &report["responsibility"]["chains"][0];
+    assert_eq!(
+        chain["assisting_posts"],
+        serde_json::json!([posted["sequence"]])
+    );
+    assert_eq!(chain["assisting_obligations"].as_array().unwrap().len(), 1);
 }

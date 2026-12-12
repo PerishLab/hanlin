@@ -117,6 +117,63 @@ impl Rule {
         }
         Some(price(self, usage))
     }
+
+    pub(super) fn quote(&self, vendor: Vendor, usage: &Usage) -> Option<f64> {
+        if self.kind != Kind::Metered || self.currency.is_none() {
+            return None;
+        }
+        let layout = super::reconcile::accounting::Layout::new(vendor, Some(self));
+        let input = self.input.unwrap_or(0.0);
+        let output = self.output.unwrap_or(0.0);
+        let inbound = subtotal(
+            (usage.input, input),
+            &[
+                (usage.cached, self.cached.unwrap_or(input), layout.reads),
+                (usage.written, self.written.unwrap_or(input), layout.writes),
+            ],
+        )?;
+        let outbound = subtotal(
+            (usage.output, output),
+            &[(
+                usage.reasoning,
+                self.reasoning.unwrap_or(output),
+                layout.reasoning,
+            )],
+        )?;
+        Some((inbound + outbound) / 1_000_000.0)
+    }
+}
+
+fn subtotal(
+    (count, rate): (Option<u64>, f64),
+    parts: &[(Option<u64>, f64, Option<bool>)],
+) -> Option<f64> {
+    if let Some(total) = count {
+        parts.iter().try_fold(total, |left, (count, _, included)| {
+            left.checked_sub(count.filter(|_| *included == Some(true)).unwrap_or(0))
+        })?;
+    }
+    let price = |count: Option<u64>, rate| {
+        if rate == 0.0 {
+            Some(0.0)
+        } else {
+            Some(count? as f64 * rate)
+        }
+    };
+    parts
+        .iter()
+        .try_fold(price(count, rate)?, |sum, &(count, part, included)| {
+            if count == Some(0) {
+                return Some(sum);
+            }
+            let marginal = match included {
+                Some(true) => part - rate,
+                Some(false) => part,
+                None if rate == 0.0 => part,
+                None => return None,
+            };
+            Some(sum + price(count, marginal)?)
+        })
 }
 
 fn load(path: &Path, required: bool) -> Outcome<Card> {

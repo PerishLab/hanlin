@@ -1,7 +1,7 @@
 use super::{Request, missing, reserved};
 mod reply;
 
-pub(crate) use reply::handoff;
+pub(crate) use reply::{Recipient, handoff};
 
 use crate::board::Task;
 use crate::error::{Class, Fault, Outcome};
@@ -57,6 +57,7 @@ fn authoring(ob: &Obligation) -> bool {
 pub struct Inquiry {
     pub formation: String,
     pub parent: u64,
+    pub obligation: Option<u64>,
     pub seat: String,
     pub template: String,
     pub summary: String,
@@ -70,7 +71,7 @@ impl Store {
     }
 
     pub fn scout(&mut self, req: Inquiry) -> Outcome<(Binding, Obligation)> {
-        let parent = self.eligible(&req)?;
+        let (parent, task) = self.eligible(&req)?;
         let cwd = parent.item.snapshot.cwd.ok_or_else(|| {
             Fault::new(
                 Class::Policy,
@@ -124,7 +125,7 @@ impl Store {
         )?;
         self.stamp(&req.formation, &req.seat, binding.id, req.parent)?;
         let marked = self.marked(&req.formation, &req.seat)?;
-        let obligation = self.queue(
+        let mut obligation = self.queue(
             Task {
                 formation: req.formation,
                 seat: req.seat,
@@ -137,6 +138,10 @@ impl Store {
             None,
             Some(Dispatch::Binding(req.parent)),
         )?;
+        obligation.investigation = Some(task);
+        self.ledger
+            .obligations
+            .insert(obligation.id, obligation.clone());
         Ok((marked, obligation))
     }
 
@@ -187,26 +192,6 @@ impl Store {
             .is_some_and(|item| item.survey)
     }
 
-    pub(crate) fn blocking(&self, formation: &str, seat: &str) -> bool {
-        let Some(form) = self.ledger.formations.get(formation) else {
-            return false;
-        };
-        let Some(id) = form.seats.get(seat).and_then(|slot| slot.current) else {
-            return false;
-        };
-        self.owed(formation, id)
-    }
-
-    pub(crate) fn owed(&self, formation: &str, sponsor: u64) -> bool {
-        self.sponsored(formation, Some(sponsor)).iter().any(|seat| {
-            self.ledger.obligations.values().any(|ob| {
-                ob.formation == formation
-                    && ob.seat == *seat
-                    && matches!(ob.state, State::Pending | State::Blocked)
-            })
-        })
-    }
-
     pub(crate) fn owner(&self, formation: &str, binding: u64) -> Option<String> {
         let form = self.ledger.formations.get(formation)?;
         form.seats.iter().find_map(|(name, slot)| {
@@ -217,7 +202,7 @@ impl Store {
         })
     }
 
-    fn eligible(&self, req: &Inquiry) -> Outcome<Holder> {
+    fn eligible(&self, req: &Inquiry) -> Outcome<(Holder, u64)> {
         let form = self.opened(&req.formation)?;
         if !form.assist {
             return Err(Fault::new(Class::Policy, "assist is disabled"));
@@ -227,12 +212,34 @@ impl Store {
             .iter()
             .find_map(|(name, slot)| Holder::find(name, slot, req.parent))
             .ok_or_else(|| Fault::new(Class::Policy, "assist requires an active heavy author"))?;
-        if !parent.qualified() || !self.tasked(&req.formation, &parent.name) {
+        if !parent.qualified() {
             return Err(Fault::new(
                 Class::Policy,
                 "assist requires an active heavy author",
             ));
         }
+        let mut tasks =
+            self.ledger.obligations.values().filter(|ob| {
+                ob.formation == req.formation && ob.seat == parent.name && authoring(ob)
+            });
+        let task = if let Some(id) = req.obligation {
+            tasks.find(|ob| ob.id == id)
+        } else {
+            let first = tasks.next();
+            if tasks.next().is_some() {
+                return Err(Fault::new(
+                    Class::Policy,
+                    "multiple open author obligations; select --parent-obligation",
+                ));
+            }
+            first
+        }
+        .ok_or_else(|| {
+            Fault::new(
+                Class::Policy,
+                "assist requires an open Implement on the active heavy author seat",
+            )
+        })?;
         let count = self
             .sponsored(&req.formation, Some(req.parent))
             .iter()
@@ -241,7 +248,7 @@ impl Store {
         if count >= 2 {
             return Err(Fault::new(Class::Policy, "assist allows two light scouts"));
         }
-        Ok(parent)
+        Ok((parent, task.id))
     }
 
     fn waiting(&self, formation: &str, seat: &str) -> bool {
@@ -249,13 +256,6 @@ impl Store {
             .obligations
             .values()
             .any(|ob| ob.formation == formation && ob.seat == *seat && open(ob))
-    }
-
-    fn tasked(&self, formation: &str, seat: &str) -> bool {
-        self.ledger
-            .obligations
-            .values()
-            .any(|ob| ob.formation == formation && ob.seat == seat && authoring(ob))
     }
 
     fn sponsored(&self, formation: &str, parent: Option<u64>) -> Vec<String> {

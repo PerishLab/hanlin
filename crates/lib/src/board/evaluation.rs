@@ -186,7 +186,7 @@ pub(crate) fn subject<'a>(form: &'a Formation, ob: &Obligation, id: u64) -> Opti
 }
 
 pub(crate) fn original<'a>(book: &'a Ledger, mut ob: &'a Obligation) -> &'a Obligation {
-    while let Some(parent) = ob.against.and_then(|id| book.obligations.get(&id)) {
+    while let Some(parent) = ob.parent().and_then(|id| book.obligations.get(&id)) {
         if parent.formation != ob.formation || parent.id >= ob.id {
             break;
         }

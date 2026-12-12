@@ -3,7 +3,9 @@ mod tally;
 
 use crate::board::evaluation::{original, subject};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Assessment, Classification, Dispatch, Duty, Ledger, Obligation, Observation};
+use crate::model::{
+    Assessment, Classification, Dispatch, Duty, Ledger, Obligation, Observation, State,
+};
 use crate::store::Store;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +43,7 @@ pub struct Sample {
     pub obligation: u64,
     pub seat: String,
     pub duty: Duty,
+    pub state: State,
     pub binding: Option<u64>,
     pub dispatcher: Option<Dispatch>,
     pub band: Option<Band>,
@@ -218,6 +221,7 @@ impl Sample {
             obligation: ob.id,
             seat: ob.seat.clone(),
             duty: ob.duty,
+            state: ob.state,
             dispatcher: ob.dispatcher,
             binding: None,
             band: None,

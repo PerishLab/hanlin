@@ -24,6 +24,7 @@ pub struct Request {
     pub manual: bool,
     pub assist: bool,
     pub parent: Option<u64>,
+    pub obligation: Option<u64>,
 }
 
 pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {

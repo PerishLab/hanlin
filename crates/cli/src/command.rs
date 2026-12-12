@@ -124,6 +124,11 @@ pub enum Command {
         responsibility: bool,
         #[arg(
             long,
+            help = "Trace a single original Implement and tally its linked receipts"
+        )]
+        original: Option<u64>,
+        #[arg(
+            long,
             help = "Inclusive lower bound: epoch milliseconds, 10-digit epoch seconds, RFC3339 YYYY-MM-DDTHH:MM:SSZ, or YYYY-MM-DD UTC"
         )]
         since: Option<String>,
@@ -255,6 +260,12 @@ pub enum Command {
             help = "Active depth-1 heavy author binding authorizing this scout"
         )]
         binding: Option<u64>,
+        #[arg(
+            long = "parent-obligation",
+            requires = "assist",
+            help = "Open Implement obligation on the parent binding's seat; required when several are open"
+        )]
+        obligation: Option<u64>,
     },
     Skill {
         #[command(subcommand)]

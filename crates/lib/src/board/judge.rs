@@ -5,6 +5,7 @@ use crate::store::Store;
 use std::collections::BTreeSet;
 
 struct Target {
+    id: u64,
     form: String,
     seat: String,
     state: State,
@@ -13,15 +14,11 @@ struct Target {
 
 impl Store {
     fn stalled(&self, item: &Target) -> bool {
-        if self.blocking(&item.form, &item.seat) {
-            return true;
-        }
-        item.against.is_some_and(|id| {
-            self.ledger
-                .obligations
-                .get(&id)
-                .is_some_and(|ob| self.blocking(&ob.formation, &ob.seat))
-        })
+        [Some(item.id), item.against]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.ledger.obligations.get(&id))
+            .any(|task| self.blocking(task))
     }
 }
 
@@ -69,7 +66,7 @@ impl Store {
                 self.impartial(&item.form, target, (bid, &worker))?;
             }
         }
-        if req.approved && self.stalled(&item) {
+        if self.stalled(&item) {
             return Err(Fault::new(
                 Class::Policy,
                 "open scout blocks parent settlement",
@@ -131,6 +128,7 @@ impl Store {
             .get(&id)
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
         Ok(Target {
+            id,
             form: ob.formation.clone(),
             seat: ob.seat.clone(),
             state: ob.state,

@@ -28,9 +28,22 @@ impl Responsibility {
                 number(span.elapsed)
             ));
             lines.push(format!(
-                "    assisting_obligations={:?} assisting_posts={:?} routine_reviews={:?} root_resume_posts={:?} root_reassignment=unknown root_correction=unknown root_takeover=unknown",
-                chain.assistants, chain.assistance, chain.reviews, chain.actions.resumes
+                "    first_result={} final_result={} open_obligations={:?}",
+                state(chain.initial),
+                state(chain.last),
+                chain.pending
             ));
+            lines.push(format!(
+                "    assisting_obligations={:?} assisting_posts={:?} routine_reviews={:?} root_resume_posts={:?} root_reassignment=unknown root_correction={} root_takeover=unknown",
+                chain.assistants, chain.assistance, chain.reviews, chain.actions.resumes,
+                chain.actions.correction.map_or("unknown".to_owned(), |flag| flag.to_string())
+            ));
+            for step in &chain.continuations {
+                lines.push(format!(
+                    "    continuation=#{} predecessor=#{} correction={}",
+                    step.obligation, step.predecessor, step.correction
+                ));
+            }
             for ob in &chain.obligations {
                 obligation(lines, ob, "    ");
             }
@@ -59,6 +72,12 @@ fn obligation(lines: &mut Vec<String>, ob: &Entry, indent: &str) {
         ob.id, ob.seat, format::duty(ob.duty), format::state(ob.state), ob.open,
         number(ob.against), number(ob.active), number(ob.submission)
     ));
+    if let Some(parent) = ob.investigation {
+        lines.push(format!("{indent}  investigation_of=#{parent}"));
+    }
+    if let Some(binding) = ob.judge {
+        lines.push(format!("{indent}  judgment_binding=#{binding}"));
+    }
     for attempt in &ob.attempts {
         let events: Vec<_> = attempt
             .observations
@@ -125,4 +144,8 @@ fn event(event: Option<&Event>) -> String {
 
 fn number(value: Option<u64>) -> String {
     value.map_or_else(|| "unknown".to_owned(), |n| n.to_string())
+}
+
+fn state(value: Option<crate::model::State>) -> &'static str {
+    value.map_or("unknown", format::state)
 }

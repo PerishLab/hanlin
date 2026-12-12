@@ -18,12 +18,8 @@ pub struct Quality {
     pub mean: Option<f64>,
 }
 
-pub fn tally(
-    book: &Ledger,
-    probe: &Probe,
-    selected: Option<&BTreeSet<String>>,
-    hits: &BTreeSet<u64>,
-) -> Quality {
+pub(super) fn tally(gate: Gate<'_>) -> Quality {
+    let book = gate.book;
     let mut trees: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for ob in book.obligations.values() {
         if let Some(id) = root(book, ob.id) {
@@ -31,30 +27,28 @@ pub fn tally(
         }
     }
     let mut quality = Quality::default();
-    let gate = Gate {
-        book,
-        probe,
-        selected,
-        hits,
-    };
     for (id, members) in trees {
         let Some(apex) = book.obligations.get(&id) else {
             continue;
         };
-        if !keep(&gate, apex, &members) {
+        if gate
+            .original
+            .map_or_else(|| !keep(&gate, apex, &members), |want| want != id)
+        {
             continue;
         }
-        record(&mut quality, book, &members);
+        record(&mut quality, book, apex, &members);
     }
     finish(&mut quality);
     quality
 }
 
-struct Gate<'a> {
-    book: &'a Ledger,
-    probe: &'a Probe,
-    selected: Option<&'a BTreeSet<String>>,
-    hits: &'a BTreeSet<u64>,
+pub(super) struct Gate<'a> {
+    pub book: &'a Ledger,
+    pub probe: &'a Probe,
+    pub selected: Option<&'a BTreeSet<String>>,
+    pub hits: &'a BTreeSet<u64>,
+    pub original: Option<u64>,
 }
 
 pub fn root(book: &Ledger, mut id: u64) -> Option<u64> {
@@ -64,7 +58,7 @@ pub fn root(book: &Ledger, mut id: u64) -> Option<u64> {
             return None;
         }
         let ob = book.obligations.get(&id)?;
-        match ob.against.and_then(|next| book.obligations.get(&next)) {
+        match ob.parent().and_then(|next| book.obligations.get(&next)) {
             Some(next) if next.formation == ob.formation => id = next.id,
             Some(_) => return None,
             _ => return (ob.duty == Duty::Implement).then_some(ob.id),
@@ -108,33 +102,54 @@ fn keep(gate: &Gate, apex: &Obligation, members: &[u64]) -> bool {
     true
 }
 
-fn record(quality: &mut Quality, book: &Ledger, members: &[u64]) {
-    let mut attempts: Vec<&Obligation> = members
+fn record(quality: &mut Quality, book: &Ledger, root: &Obligation, members: &[u64]) {
+    let members: Vec<_> = members
         .iter()
         .filter_map(|id| book.obligations.get(id))
+        .collect();
+    let attempts: Vec<_> = members
+        .iter()
+        .copied()
         .filter(|ob| matches!(ob.duty, Duty::Implement | Duty::Repair))
         .collect();
-    attempts.sort_by_key(|ob| ob.id);
-    let Some(last) = attempts.last() else {
-        return;
-    };
-    let open = members
-        .iter()
-        .filter_map(|id| book.obligations.get(id))
-        .any(pending);
-    if open || !matches!(last.state, State::Approved | State::Rejected) {
+    if members.iter().any(|ob| pending(ob)) {
         return;
     }
     let repairs = attempts.iter().filter(|ob| ob.duty == Duty::Repair).count() as u64;
+    let continuation = attempts.iter().find(|ob| ob.continuation.is_some());
+    let (last, first_pass) = if let Some(next) = continuation {
+        let (leaves, _) = crate::board::deliveries(root, &members);
+        if leaves.len() != 1 {
+            return;
+        }
+        (
+            leaves.first().and_then(|id| book.obligations.get(id)),
+            root.state == State::Approved
+                && !attempts
+                    .iter()
+                    .any(|ob| ob.id < next.id && ob.duty == Duty::Repair),
+        )
+    } else {
+        (
+            attempts.last().copied(),
+            repairs == 0
+                && attempts
+                    .last()
+                    .is_some_and(|ob| ob.state == State::Approved),
+        )
+    };
+    let Some(last) = last.filter(|ob| matches!(ob.state, State::Approved | State::Rejected)) else {
+        return;
+    };
     quality.settled = quality.settled.saturating_add(1);
     quality.repairs = quality.repairs.saturating_add(repairs);
     if last.state == State::Approved {
         quality.approved = quality.approved.saturating_add(1);
-        if repairs == 0 {
-            quality.clean = quality.clean.saturating_add(1);
-        }
     } else {
         quality.rejected = quality.rejected.saturating_add(1);
+    }
+    if first_pass {
+        quality.clean = quality.clean.saturating_add(1);
     }
 }
 

@@ -36,7 +36,12 @@ pub struct Counts {
     pub unknown: usize,
 }
 
-pub(super) fn project(book: &Ledger, form: &Formation, probe: &Probe) -> Responsibility {
+pub(super) fn project(
+    book: &Ledger,
+    form: &Formation,
+    probe: &Probe,
+    original: Option<u64>,
+) -> Responsibility {
     let evidence = Evidence::new(book, form);
     let mut roots = BTreeMap::new();
     let mut groups: BTreeMap<u64, Vec<&Obligation>> = BTreeMap::new();
@@ -49,7 +54,7 @@ pub(super) fn project(book: &Ledger, form: &Formation, probe: &Probe) -> Respons
         .values()
         .filter(|ob| ob.formation == form.id)
     {
-        let root = match ob.against {
+        let root = match ob.parent() {
             Some(parent) => roots.get(&parent).copied(),
             None => (ob.duty == Duty::Implement).then_some(ob.id),
         };
@@ -58,7 +63,7 @@ pub(super) fn project(book: &Ledger, form: &Formation, probe: &Probe) -> Respons
             groups.entry(root).or_default().push(ob);
             continue;
         }
-        if enroll(ob, probe, &mut undated) {
+        if original.is_none() && enroll(ob, probe, &mut undated) {
             let fact = evidence.obligation(ob);
             linked.extend(fact.posts.iter().map(|post| post.sequence));
             other.push(fact);
@@ -69,7 +74,7 @@ pub(super) fn project(book: &Ledger, form: &Formation, probe: &Probe) -> Respons
     let mut counts = Counts::default();
     for members in groups.into_values() {
         let root = members[0];
-        if !enroll(root, probe, &mut undated) {
+        if original.is_some_and(|id| root.id != id) || !enroll(root, probe, &mut undated) {
             continue;
         }
         let chain = chain::build(&evidence, root, &members);
@@ -100,6 +105,7 @@ pub(super) fn project(book: &Ledger, form: &Formation, probe: &Probe) -> Respons
         signals: evidence
             .posts
             .values()
+            .filter(|_| original.is_none())
             .filter(|post| !linked.contains(&post.sequence))
             .filter(|post| {
                 post.author == "coordinator"
