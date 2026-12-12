@@ -1,5 +1,6 @@
 use super::prompt::reminder;
 use super::{Runner, Worker};
+use crate::adaptor::Exhaustion;
 use crate::error::Outcome;
 use crate::model::{Delivery, Obligation, Observation, State, Usage};
 use crate::store::Store;
@@ -11,7 +12,7 @@ impl Runner {
         seat: &str,
         binding: u64,
         usage: Option<Usage>,
-        limited: Option<String>,
+        limited: Option<Exhaustion>,
     ) -> Outcome<()> {
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
@@ -149,7 +150,7 @@ impl Store {
         mut item: Observation,
         observed: SystemTime,
         continuing: bool,
-    ) -> Outcome<()> {
+    ) -> Outcome<Observation> {
         if matches!(item.delivery, Delivery::Started | Delivery::Completed) {
             let turn = self
                 .ledger()
@@ -167,7 +168,6 @@ impl Store {
                 item.obligation = prior.obligation;
             }
         }
-        self.record(item, observed, continuing)?;
-        Ok(())
+        self.record(item, observed, continuing)
     }
 }

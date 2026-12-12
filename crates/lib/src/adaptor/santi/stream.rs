@@ -259,7 +259,7 @@ impl Client {
             Event::Accepted(d) => Event::Accepted(self.redact(d)),
             Event::Started(d) => Event::Started(self.redact(d)),
             Event::Completed(u) => Event::Completed(u),
-            Event::Exhausted(u, d) => Event::Exhausted(u, self.redact(d)),
+            event @ Event::Exhausted(..) => event,
             Event::Unknown(d) => Event::Unknown(self.redact(d)),
             Event::Failed(d) => Event::Failed(self.redact(d)),
             Event::Limited(d) => Event::Limited(self.redact(d)),

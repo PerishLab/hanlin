@@ -1,12 +1,12 @@
 mod profile;
 
-use super::Config;
+use super::{Config, Runner};
 use crate::engine::distinct::verifier;
 use crate::engine::{Profile, Request};
 use crate::error::{Fault, Outcome};
 use crate::model::{
-    Activity, Binding, Delivery, Lifecycle, Observation, Seat, Snapshot, State, Status, Tier,
-    Vendor,
+    Activity, Binding, Delivery, Duty, Lifecycle, Obligation, Observation, Seat, Snapshot, State,
+    Status, Tier, Vendor,
 };
 use crate::store::Store;
 use crate::template::sanitize;
@@ -156,7 +156,75 @@ fn freeze(
     Ok(())
 }
 
+impl Runner {
+    pub(super) fn admit(
+        &mut self,
+        ob: &Obligation,
+        binding: &Binding,
+        dispatch: bool,
+    ) -> Outcome<bool> {
+        let cwd = self.cfg.cwd.clone();
+        let profile = Profile {
+            formation: &ob.formation,
+            seat: &ob.seat,
+            template: &binding.snapshot.template,
+            tier: Some(binding.snapshot.tier),
+            cwd: &cwd,
+        };
+        let mut moved = false;
+        let open = self.update(|store, form| {
+            moved = store.screen(&profile, binding, Some(ob))?;
+            if dispatch && !moved {
+                store.flight(form, &ob.seat, (binding.id, ob.id))?;
+                store.probe(
+                    (form, &ob.seat, binding.id),
+                    &binding.snapshot,
+                    crate::engine::quota::now(),
+                );
+            }
+            Ok(())
+        })?;
+        Ok(open && !moved)
+    }
+}
+
 impl Store {
+    pub(super) fn screen(
+        &mut self,
+        profile: &Profile<'_>,
+        binding: &Binding,
+        work: Option<&Obligation>,
+    ) -> Outcome<bool> {
+        let Some(cause) = self.cooldown(
+            &binding.snapshot,
+            crate::engine::quota::now(),
+            Some(binding.id),
+        ) else {
+            return Ok(false);
+        };
+        if work.is_some_and(|ob| {
+            matches!(ob.duty, Duty::Implement | Duty::Repair)
+                && self.ledger.observations.iter().any(|prior| {
+                    prior.obligation == Some(ob.id)
+                        && matches!(
+                            prior.delivery,
+                            Delivery::Queued | Delivery::Started | Delivery::Completed
+                        )
+                })
+        }) {
+            return Err(crate::engine::quota::blocked(&format!(
+                "{cause}; reconcile the author's previously dispatched work before rebinding"
+            )));
+        }
+        let slot = self.slot(profile.formation, profile.seat)?.clone();
+        let mut req = assignment(self, profile, profile.seat, &slot);
+        req.template.clone_from(&binding.snapshot.template);
+        req.tier = Some(binding.snapshot.tier);
+        req.cwd.clone_from(&binding.snapshot.cwd);
+        self.substitute(req, binding, cause)?;
+        Ok(true)
+    }
+
     fn realign(
         &mut self,
         cfg: &Profile<'_>,
@@ -222,6 +290,7 @@ impl Store {
             activity: Activity::Unknown,
             outstanding: BTreeSet::new(),
             snapshot,
+            constraint: None,
         });
         Ok(id)
     }

@@ -48,7 +48,7 @@ impl Ledger {
             .collect();
         let facts = Facts {
             observations: self.observations(form, &mut mark),
-            bindings: bindings(form, &mut mark),
+            bindings: bindings(self, form, &mut mark),
             repairs: self.repairs(&work, &mut mark),
             blocks: blocks(&work, &mut mark),
         };
@@ -87,14 +87,19 @@ impl Ledger {
         self.observations
             .iter()
             .filter(|obs| obs.id > floor && obs.formation == form.id && obs.seat != OBSERVER)
+            .filter(|obs| crate::view::abnormal(obs.delivery))
+            .inspect(|obs| {
+                mark.observation = mark.observation.max(obs.id);
+            })
             .filter(|obs| {
-                matches!(
-                    obs.delivery,
-                    Delivery::Failed | Delivery::Unknown | Delivery::Limited | Delivery::Auth
-                )
+                obs.delivery != Delivery::Limited
+                    || !self.supply.iter().any(|event| {
+                        event.kind == crate::model::Disposition::Rerouted
+                            && event.previous == Some(obs.binding)
+                            && event.observation == Some(obs.id)
+                    })
             })
             .map(|obs| {
-                mark.observation = mark.observation.max(obs.id);
                 json!({"evidence": format!("Observation #{}", obs.id), "seat": obs.seat,
                 "binding": format!("Binding #{}", obs.binding), "obligation": obs.obligation,
                 "delivery": obs.delivery, "detail": excerpt(&obs.detail)})
@@ -103,11 +108,18 @@ impl Ledger {
     }
 }
 
-fn bindings(form: &Formation, mark: &mut Watermark) -> Vec<Value> {
+fn bindings(ledger: &Ledger, form: &Formation, mark: &mut Watermark) -> Vec<Value> {
     let mut facts = Vec::new();
     for slot in form.seats.values().filter(|slot| !observer(slot)) {
         for pair in slot.history.windows(2) {
-            if pair[0].lifecycle == Lifecycle::Revoked && mark.bindings.insert(pair[1].id) {
+            if pair[0].lifecycle == Lifecycle::Revoked
+                && mark.bindings.insert(pair[1].id)
+                && !ledger.supply.iter().any(|event| {
+                    event.kind == crate::model::Disposition::Rerouted
+                        && event.previous == Some(pair[0].id)
+                        && event.binding == pair[1].id
+                })
+            {
                 facts.push(replacement(&slot.name, pair));
             }
         }
@@ -215,4 +227,101 @@ fn block(id: u64, reason: Option<&str>) -> Value {
 
 fn excerpt(text: &str) -> String {
     text.chars().take(2000).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Request;
+    use crate::model::{Observation, Tier};
+    use crate::store::Store;
+    use crate::template::Spec;
+
+    fn sample(seat: &str, binding: u64, delivery: Delivery) -> Observation {
+        Observation {
+            id: 0,
+            formation: "f".to_owned(),
+            seat: seat.to_owned(),
+            binding,
+            obligation: None,
+            delivery,
+            detail: "sample".to_owned(),
+            usage: None,
+            elapsed: None,
+            at: None,
+        }
+    }
+
+    fn bind(store: &mut Store, seat: &str, worker: &str) -> u64 {
+        store
+            .bind(Request {
+                formation: "f".to_owned(),
+                seat: seat.to_owned(),
+                worker: worker.to_owned(),
+                role: None,
+                template: "tpl".to_owned(),
+                tier: Some(Tier::Standard),
+                pin: None,
+                entry: "resident".to_owned(),
+                confirmed: None,
+                session: None,
+                cwd: None,
+                distinct: false,
+            })
+            .expect("binding")
+            .id
+    }
+
+    #[test]
+    fn selective() {
+        let dir = tempfile::tempdir().expect("ledger directory");
+        Store::mutate(dir.path(), |store| {
+            let candidate = serde_json::from_value(json!({
+                "vendor": "codex", "model": "gpt-6.2-sol", "healthy": true
+            }))
+            .expect("candidate");
+            store.define(Spec {
+                name: "tpl".to_owned(),
+                summary: String::new(),
+                tier: Some(Tier::Standard),
+                supply: vec![candidate],
+                policy: None,
+                charter: None,
+            })?;
+            store.create(
+                "f",
+                "goal",
+                vec![("author".to_owned(), "author".to_owned())],
+            )?;
+            let old = bind(store, "author", "old");
+            let replaced = store.observe(sample("author", old, Delivery::Limited))?;
+            store.revoke("f", "author")?;
+            let next = bind(store, "author", "next");
+            store.redirect(("f", "author", next), old, Some(replaced.id));
+            let form = &store.ledger.formations["f"];
+            assert!(store.ledger.gather(form, 0, 0).is_none());
+
+            let failed = store.observe(sample("author", old, Delivery::Limited))?;
+            let unknown = store.observe(sample("author", next, Delivery::Unknown))?;
+            let form = &store.ledger.formations["f"];
+            let delta = store.ledger.gather(form, 0, 0).expect("real anomalies");
+            let observations = delta.facts["observations"]
+                .as_array()
+                .expect("observations");
+            let ids: Vec<_> = observations.iter().map(|obs| &obs["evidence"]).collect();
+            assert_eq!(
+                ids,
+                [
+                    &json!(format!("Observation #{}", failed.id)),
+                    &json!(format!("Observation #{}", unknown.id))
+                ]
+            );
+            assert_eq!(delta.facts["replaced_bindings"], json!([]));
+            store.open("f")?.observer.watermark = delta.mark;
+            let form = &store.ledger.formations["f"];
+            assert!(store.ledger.gather(form, 0, 0).is_none());
+            Ok(())
+        })
+        .expect("observer scan");
+    }
 }

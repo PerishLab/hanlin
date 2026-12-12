@@ -91,9 +91,15 @@ impl Runner {
         }
         self.authorize(ob, b)
             .or_else(|err| self.refuse(ob, b.id, err))?;
-        if !self.workers.contains_key(seat)
-            && let Err(err) = self.connect(Some(snap), b, seat)
-        {
+        let cold = !self.workers.contains_key(seat);
+        if cold {
+            match self.admit(ob, b, false) {
+                Ok(true) => {}
+                Ok(false) => return Ok(()),
+                Err(err) => return self.refuse(ob, b.id, err),
+            }
+        }
+        if cold && let Err(err) = self.connect(Some(snap), b, seat) {
             return self.abort(seat, b.id, (Some(ob.id), err));
         }
         let origin = match (ob.duty, ob.against) {
@@ -117,7 +123,12 @@ impl Runner {
                 post.sequence, post.author, post.body
             ));
         }
-        match self.update(|s, form| s.flight(form, seat, (b.id, ob.id))) {
+        let ready = if cold {
+            self.admit(ob, b, true)
+        } else {
+            self.update(|s, form| s.flight(form, seat, (b.id, ob.id)))
+        };
+        match ready {
             Ok(true) => {}
             Ok(false) => return Ok(()),
             Err(err) => return self.refuse(ob, b.id, err),
@@ -159,11 +170,18 @@ impl Runner {
                 .workers
                 .get(seat)
                 .is_some_and(|w| w.binding == item.binding && w.session.busy());
+        let passed = self
+            .workers
+            .get(seat)
+            .is_some_and(|w| w.binding == item.binding && w.session.productive());
         self.update(|s, form| {
             if let Some(seq) = post {
                 s.deliver(form, seat, seq)?;
             }
-            s.turn(item, observed, continuing)?;
+            let item = s.turn(item, observed, continuing)?;
+            if item.delivery == Delivery::Completed && !continuing {
+                s.conclude(&item, passed);
+            }
             Ok(())
         })?;
         Ok(())

@@ -4,6 +4,7 @@ mod idle;
 mod job;
 mod quota;
 mod revoke;
+mod subscription;
 
 use serde_json::Value;
 use std::fs;
