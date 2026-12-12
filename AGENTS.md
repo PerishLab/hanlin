@@ -20,6 +20,14 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 四厂商测得字段：`santi` 汇总相关 `thinking` 轮次的 `input`/`cached`/`cache_write`/`output`/`reasoning`，显式 `total`/`total_tokens` 优先否则 `input+output`；`codex`/`grok`/`agy` 经共用 meter 识别 `inputTokens`、`cachedReadTokens`/`cacheReadInputTokens`、`cacheWriteTokens`/`cacheCreationInputTokens`、`outputTokens`、`reasoning` 与 `totalTokens`。`codex` 在 `turn/completed` 的 `/params/turn/usage` 或 `/params/usage` 上回退。任一轮均无用量字段则为 `None`/`unreported`。
 
+### 多编队用量
+
+运行 `hanlin --json usage --formation FIRST --formation SECOND` 读取显式编队集合。重复 ID 只计一次，任一 ID 未知则拒绝。多编队使用单一账本快照，时间边界含端点，时间按观察的 `at`，厂商与档位按历史 Binding。缺少筛选所需证据的完成回合另记排除数。单次 `--formation` 及其 `--responsibility` 沿用原口径。
+
+原始 token 合计只覆盖各字段有报告的完成回合。可比 input 和 output 分别汇总完整输入与输出。已包含的缓存和推理不再加一次，计算未缓存输入和非推理输出时只扣除可证的子集。原始 `total` 独立展示。Codex 默认缓存读写包含于输入、推理包含于输出。其它布局缺证时保持未知，可由匹配费率规则显式声明 `input_includes_cached`、`input_includes_cache_write` 和 `output_includes_reasoning`。按字段列出覆盖回合数，缺报或矛盾字段不补零。费率规则仅标识订阅、计量计费或无费率，多编队汇总不估算金额或节省额。
+
+缺报回合可按编队、席位、Binding 和观测 ID 定位。回执没有上游原因时显示未知，失败观测独立计数。用量按厂商、职责、关联义务的当前交付状态和派发证据汇总。交接要求同义务已有旧 Binding 证据，重试要求同 Binding 先前有未成功观察并重新派发，提醒要求直接回执。忙时追加只展示关联观测，混合或缺少回合证据的用量归入无法归因。证据不包含请求正文或持久会话标识。
+
 ### Usage responsibility
 
 `hanlin usage --formation conv-vectors13 --responsibility` 查看文本证据。用 `hanlin --json usage --formation lineage-1212-1417 --responsibility --since 2026-12-12 --until 2026-12-13` 查看带入组窗口的 JSON。窗口按原 Implement 的创建时间入组，边界含端点。给定窗口时缺少创建时间的义务列入 `unknown_enrollment`，其余入组责任读到当前账本，包含窗口之后的回执与裁决。现有 usage、first_pass 和 vendor/tier 的统计范围各沿用原口径。

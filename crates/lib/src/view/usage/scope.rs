@@ -1,5 +1,6 @@
 use super::rates::Card;
-use crate::model::{Ledger, Observation, Snapshot, Tier, Vendor};
+use crate::model::{Ledger, Obligation, Observation, Snapshot, Tier, Vendor};
+use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, Default)]
@@ -59,6 +60,15 @@ pub fn stamp(ledger: &Ledger, obs: &Observation) -> Option<u64> {
     let oid = obs.obligation?;
     let started = ledger.obligations.get(&oid)?.timing.as_ref()?.started?;
     millis(started)
+}
+
+pub fn covers(probe: &Probe, selected: Option<&BTreeSet<String>>, formation: &str) -> bool {
+    selected.map_or_else(|| probe.covers(formation), |ids| ids.contains(formation))
+}
+
+pub fn obligation<'a>(book: &'a Ledger, obs: &Observation) -> Option<&'a Obligation> {
+    let ob = book.obligations.get(&obs.obligation?)?;
+    (ob.formation == obs.formation && ob.seat == obs.seat).then_some(ob)
 }
 
 pub fn millis(at: SystemTime) -> Option<u64> {

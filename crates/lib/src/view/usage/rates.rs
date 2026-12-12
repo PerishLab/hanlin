@@ -36,8 +36,9 @@ pub struct Rule {
     written: Option<f64>,
     output: Option<f64>,
     reasoning: Option<f64>,
-    absorb: bool,
-    carve: bool,
+    pub(super) absorb: Option<bool>,
+    pub(super) writes: Option<bool>,
+    pub(super) carve: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +74,8 @@ struct Row {
     reasoning: Option<f64>,
     #[serde(rename = "input_includes_cached")]
     absorb: Option<bool>,
+    #[serde(rename = "input_includes_cache_write")]
+    writes: Option<bool>,
     #[serde(rename = "output_includes_reasoning")]
     carve: Option<bool>,
 }
@@ -180,8 +183,9 @@ impl Row {
             written: self.written,
             output: self.output,
             reasoning: self.reasoning,
-            absorb: self.absorb.unwrap_or(true),
-            carve: self.carve.unwrap_or(false),
+            absorb: self.absorb,
+            writes: self.writes,
+            carve: self.carve,
         }
     }
 }
@@ -200,12 +204,12 @@ fn price(rule: &Rule, usage: &Usage) -> f64 {
     let written = usage.written.unwrap_or(0);
     let output = usage.output.unwrap_or(0);
     let reasoning = usage.reasoning.unwrap_or(0);
-    let uncached = if rule.absorb {
+    let uncached = if rule.absorb.unwrap_or(true) {
         input.saturating_sub(cached)
     } else {
         input
     };
-    let regular = if rule.carve {
+    let regular = if rule.carve.unwrap_or(false) {
         output.saturating_sub(reasoning)
     } else {
         output

@@ -20,7 +20,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub use usage::responsibility;
-pub use usage::{Billing, Card, Probe, Report, instant};
+pub use usage::{Accounting, Billing, Card, Probe, Report, instant};
 
 pub struct Waiter<'a> {
     pub home: &'a Path,

@@ -111,8 +111,11 @@ pub enum Command {
         after_long_help = crate::usage::HELP
     )]
     Usage {
-        #[arg(long, help = "Limit aggregation to one formation")]
-        formation: Option<String>,
+        #[arg(
+            long,
+            help = "Select a formation; repeat for a reconciliation of the selected set"
+        )]
+        formation: Vec<String>,
         #[arg(
             long,
             requires = "formation",

@@ -98,6 +98,26 @@ fn aggregate() {
     assert!(scoped.get("by_seat").is_some());
     assert!(scoped.get("by_formation").is_none());
     assert!(scoped.get("responsibility").is_none());
+    assert!(scoped.get("reconciliation").is_none());
+    let lock = h.home.join("ledger.lock");
+    fs::remove_file(&lock).expect("remove fixture lock");
+    let selected = h.run("usage|--formation|beta|--formation|alpha|--formation|alpha");
+    assert!(!lock.exists());
+    assert_eq!(selected["completed"], 3);
+    assert_eq!(selected["tokens"], all["tokens"]);
+    assert_eq!(
+        selected["reconciliation"]["selected_formations"],
+        serde_json::json!(["alpha", "beta"])
+    );
+    assert_eq!(
+        selected["reconciliation"]["by_seat"]["alpha"]["author"]["completed"],
+        2
+    );
+    assert_eq!(
+        selected["reconciliation"]["by_seat"]["beta"]["author"]["unreported"],
+        1
+    );
+    assert_eq!(selected, h.run("usage|--formation|alpha|--formation|beta"));
     let evidence = h.run("usage|--formation|alpha|--responsibility");
     assert_eq!(evidence["completed"], scoped["completed"]);
     assert_eq!(evidence["responsibility"]["enrolled"], 1);
@@ -105,6 +125,18 @@ fn aggregate() {
     assert_eq!(evidence["responsibility"]["chains"][0]["original"], oid1);
     assert!(evidence["responsibility"]["chains"][0]["delivery"].is_null());
     h.deny("usage|--responsibility", "--formation");
+    h.deny(
+        "usage|--formation|beta|--formation|alpha|--responsibility",
+        "exactly one",
+    );
+    h.deny(
+        "usage|--formation|alpha|--formation|ghost",
+        "unknown formation: ghost",
+    );
+    h.deny(
+        "usage|--formation|alpha|--formation|beta|--since|20|--until|10",
+        "since must be at or before until",
+    );
     h.deny(
         "usage|--formation|alpha|--responsibility|--since|20|--until|10",
         "since must be at or before until",
