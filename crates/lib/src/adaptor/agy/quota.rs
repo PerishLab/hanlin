@@ -1,3 +1,4 @@
+use super::Exhaustion;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use tempfile::NamedTempFile;
@@ -35,7 +36,7 @@ impl Log {
         };
     }
 
-    pub(super) fn exhausted(&mut self) -> Option<String> {
+    pub(super) fn read(&mut self) -> Option<Option<Exhaustion>> {
         let file = self.file.as_file_mut();
         file.seek(SeekFrom::Start(self.from.take()?)).ok()?;
         let mut log = String::new();
@@ -43,18 +44,20 @@ impl Log {
         if log.len() as u64 > CAP {
             return None;
         }
-        let (complete, _) = log.rsplit_once('\n')?;
+        if log.is_empty() {
+            return Some(None);
+        }
+        let (complete, tail) = log.rsplit_once('\n')?;
         let mut notices = complete.lines().filter_map(notice);
-        let first = notices.next()?;
+        let Some(first) = notices.next() else {
+            return tail.is_empty().then_some(None);
+        };
         let delay = if notices.all(|other| other == first) {
             first
         } else {
             None
         };
-        let reset = delay.map_or_else(|| "unknown".to_owned(), |ms| ms.to_string());
-        Some(format!(
-            "agy ACP server log (HTTP 429, scope=individual, reset_after_ms={reset}): {INDIVIDUAL}"
-        ))
+        Some(Some(Exhaustion { delay }))
     }
 }
 

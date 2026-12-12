@@ -1,6 +1,7 @@
+use super::supply::Offer;
 use super::{Link, Request, Supply, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Binding, Lifecycle, Seat, Snapshot, Tier, Vendor};
+use crate::model::{Activity, Binding, Constraint, Disposition, Lifecycle, Seat, Tier, Vendor};
 use crate::store::Store;
 use crate::template::{advance, exhausted};
 use std::collections::BTreeSet;
@@ -31,12 +32,43 @@ impl Store {
         self.guard(&req.formation, &req.seat, &req.worker)?;
         let offer = self.select(
             &req,
-            slot.supply(),
+            failed
+                .constraint
+                .as_ref()
+                .map_or(slot.supply(), Supply::from),
             (&avoid, Some(&failed.snapshot.lineage())),
             (tier, form.distinct),
         )?;
         self.revoke(&req.formation, &req.seat)?;
-        self.install(req, tier, offer)
+        self.install(req, offer, failed.constraint.clone())
+    }
+
+    pub(crate) fn substitute(
+        &mut self,
+        req: Request,
+        binding: &Binding,
+        cause: String,
+    ) -> Outcome<()> {
+        self.holder(&req.formation, &req.seat, binding.id)?;
+        let form = self.opened(&req.formation)?;
+        let slot = &form.seats[&req.seat];
+        let tier = binding.snapshot.tier;
+        let strict = !super::observer(slot) && form.distinct;
+        let avoid = self.contrast(&req.formation, &req.seat, strict);
+        self.guard(&req.formation, &req.seat, &req.worker)?;
+        let supply = binding
+            .constraint
+            .as_ref()
+            .map_or(slot.supply(), Supply::from);
+        let mut offer = self.select(&req, supply, (&avoid, None), (tier, strict))?;
+        if !offer.skipped.contains(&cause) {
+            offer.skipped.push(cause);
+        }
+        self.revoke(&req.formation, &req.seat)?;
+        let (formation, seat) = (req.formation.clone(), req.seat.clone());
+        let next = self.install(req, offer, binding.constraint.clone())?;
+        self.redirect((&formation, &seat, next.id), binding.id, None);
+        Ok(())
     }
 
     pub(super) fn enroll(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
@@ -45,7 +77,8 @@ impl Store {
             .seats
             .get(&req.seat)
             .ok_or_else(|| missing("seat", &req.seat))?;
-        let supply = Supply::prefer(vendor, req.pin.as_ref()).fallback(slot.supply());
+        let explicit = Supply::prefer(vendor, req.pin.as_ref());
+        let supply = explicit.fallback(slot.supply());
         let strict = !super::observer(slot) && (req.distinct || form.distinct);
         let avoid = self.contrast(&req.formation, &req.seat, strict);
         if let Some(cur) = slot.current
@@ -92,17 +125,24 @@ impl Store {
         let tier = req.tier.or(slot.tier).unwrap_or(Tier::Standard);
         self.guard(&req.formation, &req.seat, &req.worker)?;
         let offer = self.select(&req, supply, (&avoid, None), (tier, strict))?;
+        let constraint = explicit.constraint();
         self.setdistinct(&req.formation, req.distinct)?;
-        self.install(req, tier, offer)
+        self.install(req, offer, constraint)
     }
 
     fn install(
         &mut self,
         req: Request,
-        tier: Tier,
-        offer: (Snapshot, Option<usize>),
+        offer: Offer,
+        constraint: Option<Constraint>,
     ) -> Outcome<Binding> {
-        let (snapshot, next) = offer;
+        let Offer {
+            snapshot,
+            next,
+            skipped,
+            at,
+        } = offer;
+        let tier = snapshot.tier;
         if req.seat != crate::model::OBSERVER
             && let Some(next) = next
             && let Some(tpl) = self.ledger.templates.get_mut(&req.template)
@@ -121,10 +161,32 @@ impl Store {
             activity: Activity::Idle,
             outstanding: BTreeSet::new(),
             snapshot,
+            constraint,
         };
         slot.tier = Some(tier);
         slot.current = Some(id);
         slot.history.push(binding.clone());
+        let target = (&*req.formation, &*req.seat, id);
+        if !skipped.is_empty() {
+            for cause in skipped {
+                self.audit(target, at, Disposition::Skipped, cause);
+            }
+            self.audit(
+                target,
+                at,
+                Disposition::Selected,
+                format!(
+                    "{}:{} in template {} tier {}",
+                    binding.snapshot.vendor.tag(),
+                    binding.snapshot.model,
+                    req.template,
+                    tier.tag()
+                ),
+            );
+        }
+        if let Some(detail) = self.claim(target, &binding.snapshot, at) {
+            self.audit(target, at, Disposition::Reserved, detail);
+        }
         Ok(binding)
     }
 

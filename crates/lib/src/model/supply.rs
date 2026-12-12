@@ -5,6 +5,13 @@ use std::path::PathBuf;
 
 pub type Pin = (Vendor, String, Option<String>);
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Constraint {
+    Vendor(Vendor),
+    Pin(Pin),
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Vendor {
@@ -131,4 +138,58 @@ impl Snapshot {
     pub fn lineage(&self) -> String {
         lineage(self.vendor, &self.model)
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Quota {
+    pub evidence: u64,
+    #[serde(rename = "retry_at")]
+    pub retry: u64,
+    #[serde(rename = "provider_reset")]
+    pub reset: bool,
+    pub strikes: u8,
+    pub trial: Option<Trial>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Trial {
+    pub formation: String,
+    pub seat: String,
+    pub binding: u64,
+    pub evidence: u64,
+    #[serde(rename = "reserved_until")]
+    pub until: u64,
+    pub started: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Disposition {
+    Selected,
+    Skipped,
+    Exhausted,
+    #[serde(rename = "trial_reserved")]
+    Reserved,
+    #[serde(rename = "trial_started")]
+    Probing,
+    #[serde(rename = "trial_inconclusive")]
+    Inconclusive,
+    Recovered,
+    Rerouted,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Audit {
+    pub id: u64,
+    pub formation: String,
+    pub seat: String,
+    pub binding: u64,
+    pub at: u64,
+    pub kind: Disposition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "previous_binding")]
+    pub previous: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation: Option<u64>,
+    pub detail: String,
 }

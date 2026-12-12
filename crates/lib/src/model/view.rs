@@ -1,4 +1,4 @@
-use super::{Binding, Caller, Obligation, Observation, Origin, Post, Status};
+use super::{Audit, Binding, Caller, Obligation, Observation, Origin, Post, Status};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -28,6 +28,9 @@ pub struct View {
     pub awaiting: Vec<u64>,
     pub closable: bool,
     pub unknowns: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "supply_events")]
+    pub supply: Vec<Audit>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

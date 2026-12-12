@@ -54,6 +54,8 @@ Post、委托、回复、验收与阻塞理由等协作输入的正文每项最�
 
 Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强制单叶 session。Concord 独占 Git worktree、Claims、Boundaries 与 Issue 执行；Plumb 和 Ectropy 独占仓库与构建门禁；Runseal 独占外部凭据。Hanlin 只传递不透明 scope path，不建影子 clone、第二份 Issue ledger 或环境凭据库。
 
+同一账本收到可信的 agy ACP 个人额度耗尽证据后，后续派发按请求模型与本机配置目录上下文跨编队、跨模板避让。候补仍须满足原 Tier、模板健康、显式 vendor 或 pin 及 distinct 约束。`seat bind` 的临时约束随本次 Binding 保存，不覆盖 Seat 的部署配置。没有合格候选时报告阻塞及重试依据。到上游预计重置时间后，按需仅允许一次并发试用，确认恢复后再回到轮询。缺少可靠时间时按 5 至 60 分钟的本地退避策略安排试用。通过 `hanlin status --formation <ID> --json` 的 `supply_events` 追溯选择、跳过与恢复。
+
 ### Tier calibration
 
 Template 区分任务领域，Tier 表示任务所需能力，Role 表示本次职责。同一模板的同档席位共用候选池，不按职责分池，也不通过候选顺序预设作者与复核分工。需要异源复核时使用 `--distinct`。该档无合格供给时显式报缺，保持任务所需档位不变。

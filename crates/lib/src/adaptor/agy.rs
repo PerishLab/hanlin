@@ -2,7 +2,7 @@ mod quota;
 
 use super::rpc::{self, Frame, Spawn, Stderr, launch, reader, send, watch};
 use super::trace::{Evidence, Trace};
-use super::{Boot, Event, failure};
+use super::{Boot, Event, Exhaustion, failure};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy, Vendor};
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ pub struct Agy {
     ready: Option<Event>,
     handoff: BTreeSet<u64>,
     log: Option<quota::Log>,
+    productive: bool,
     trace: Trace,
     policy: Policy,
 }
@@ -68,6 +69,7 @@ impl Agy {
             ready: None,
             handoff: BTreeSet::new(),
             log,
+            productive: false,
             trace: Trace::default(),
             policy: boot.policy,
         };
@@ -93,6 +95,7 @@ impl Agy {
         let params = json!({"sessionId": self.session, "prompt": prompt});
         let body =
             json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": params});
+        self.productive = false;
         if let Some(log) = &mut self.log {
             log.begin(self.active.is_some());
         }
@@ -114,6 +117,10 @@ impl Agy {
             }
         }
         None
+    }
+
+    pub(super) fn productive(&self) -> bool {
+        self.productive
     }
 
     pub fn evidence(&mut self) -> Evidence {
@@ -190,7 +197,13 @@ impl Agy {
             return ev;
         }
         let Some(id) = msg.get("id").and_then(Value::as_u64) else {
-            self.trace.acp(&msg);
+            if msg
+                .pointer("/params/sessionId")
+                .and_then(Value::as_str)
+                .is_none_or(|session| session == self.session)
+            {
+                self.trace.acp(&msg);
+            }
             return msg
                 .get("method")
                 .and_then(Value::as_str)
@@ -217,8 +230,13 @@ impl Agy {
             .log
             .as_mut()
             .filter(|_| result["stopReason"] == "end_turn")
-            .and_then(quota::Log::exhausted);
-        let done = match quota {
+            .and_then(quota::Log::read);
+        self.productive = quota == Some(None)
+            && (self.trace.responded()
+                || usage
+                    .as_ref()
+                    .is_some_and(|usage| usage.output.is_some_and(|tokens| tokens > 0)));
+        let done = match quota.flatten() {
             Some(quota) => Event::Exhausted(usage, quota),
             None => Event::Completed(usage),
         };

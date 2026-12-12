@@ -95,6 +95,10 @@ impl Trace {
         self.last = Some(self.turn.clone());
     }
 
+    pub(super) fn responded(&self) -> bool {
+        !self.turn.trim().is_empty()
+    }
+
     pub fn acp(&mut self, msg: &Value) {
         if msg.get("method").and_then(Value::as_str) == Some("session/update") {
             let Some(update) = msg.pointer("/params/update") else {

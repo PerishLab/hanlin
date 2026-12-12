@@ -1,7 +1,7 @@
 mod detail;
 mod entry;
 mod format;
-mod hash;
+pub(crate) mod hash;
 pub mod mount;
 mod root;
 mod text;
@@ -172,6 +172,13 @@ impl Store {
             awaiting,
             closable,
             unknowns,
+            supply: self
+                .ledger
+                .supply
+                .iter()
+                .filter(|event| event.formation == formation)
+                .cloned()
+                .collect(),
         })
     }
 
@@ -201,7 +208,7 @@ fn submitted(ob: &Obligation) -> bool {
     ob.state == State::Submitted && matches!(ob.duty, Duty::Implement | Duty::Repair)
 }
 
-fn abnormal(delivery: Delivery) -> bool {
+pub(crate) fn abnormal(delivery: Delivery) -> bool {
     matches!(
         delivery,
         Delivery::Unknown | Delivery::Failed | Delivery::Limited | Delivery::Auth

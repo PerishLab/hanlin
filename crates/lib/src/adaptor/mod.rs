@@ -38,12 +38,29 @@ pub enum Event {
     Accepted(String),
     Started(String),
     Completed(Option<Usage>),
-    Exhausted(Option<Usage>, String),
+    Exhausted(Option<Usage>, Exhaustion),
     Unknown(String),
     Failed(String),
     Limited(String),
     Auth(String),
     Closed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Exhaustion {
+    pub(crate) delay: Option<u64>,
+}
+
+impl std::fmt::Display for Exhaustion {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reset = self
+            .delay
+            .map_or_else(|| "unknown".to_owned(), |ms| ms.to_string());
+        write!(
+            output,
+            "agy ACP server log (HTTP 429, scope=individual, reset_after_ms={reset}): Individual quota reached."
+        )
+    }
 }
 
 pub enum Session {
@@ -74,6 +91,10 @@ impl Session {
             Self::Grok(s) => (&s.session, s.confirmed.as_deref()),
             Self::Santi(s) => (&s.strand, s.confirmed.as_deref()),
         }
+    }
+
+    pub(crate) fn productive(&self) -> bool {
+        matches!(self, Self::Agy(session) if session.productive())
     }
 
     pub fn busy(&self) -> bool {

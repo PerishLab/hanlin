@@ -1,7 +1,8 @@
 use super::guard::{matches, pinned};
+use super::quota;
 use super::{Pin, Profile, Request, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Lifecycle, Seat, Snapshot, Template, Tier, Vendor, lineage};
+use crate::model::{Candidate, Constraint, Lifecycle, Seat, Snapshot, Template, Tier, Vendor};
 use crate::store::Store;
 use crate::template::{cursor, exhausted, rules, sanitize};
 
@@ -18,6 +19,21 @@ impl<'a> Supply<'a> {
             Self::Pin(pin)
         } else {
             vendor.map_or(Self::Any, Self::Vendor)
+        }
+    }
+
+    pub(super) fn from(constraint: &'a Constraint) -> Self {
+        match constraint {
+            Constraint::Vendor(vendor) => Self::Vendor(*vendor),
+            Constraint::Pin(pin) => Self::Pin(pin),
+        }
+    }
+
+    pub(super) fn constraint(self) -> Option<Constraint> {
+        match self {
+            Self::Any => None,
+            Self::Vendor(vendor) => Some(Constraint::Vendor(vendor)),
+            Self::Pin(pin) => Some(Constraint::Pin(pin.clone())),
         }
     }
 
@@ -84,6 +100,13 @@ impl Seat {
     }
 }
 
+pub(super) struct Offer {
+    pub snapshot: Snapshot,
+    pub next: Option<usize>,
+    pub skipped: Vec<String>,
+    pub at: u64,
+}
+
 impl Store {
     pub fn available(&self, spec: &Profile<'_>, supply: Supply<'_>) -> Outcome<()> {
         let slot = self
@@ -141,55 +164,72 @@ impl Store {
         supply: Supply<'_>,
         lineages: (&[String], Option<&str>),
         opt: (Tier, bool),
-    ) -> Outcome<(Snapshot, Option<usize>)> {
+    ) -> Outcome<Offer> {
         let (tier, strict) = opt;
         let (avoid, excluded) = lineages;
         let tpl = self.pool(&req.template, tier)?;
         let pool = tpl.pool(tier);
-        if let Supply::Pin((vendor, model, _)) = supply {
-            let cand = pool
-                .iter()
-                .find(|cand| supply.allows(cand))
-                .ok_or_else(|| supply.unavailable(&req.template))?;
-            let key = lineage(*vendor, model);
-            if excluded == Some(key.as_str()) || (strict && avoid.contains(&key)) {
-                return Err(exhausted(&req.template));
-            }
-            let snap = snapshot(req, tpl, tier, cand);
-            self.reserve(req, &snap)?;
-            return Ok((snap, None));
-        }
+        let pin = matches!(supply, Supply::Pin(_));
         if supply.restricted() && !pool.iter().any(|cand| supply.allows(cand)) {
             return Err(supply.unavailable(&req.template));
         }
         let total = pool.len();
-        let start = cursor(tpl, tier) % total;
+        let start = if pin { 0 } else { cursor(tpl, tier) % total };
+        let at = quota::now();
+        let mut skipped = Vec::new();
         let mut captured = None;
-        for blocked in rules(avoid, strict) {
-            for offset in 0..total {
-                let idx = (start + offset) % total;
-                let cand = &pool[idx];
-                if !supply.allows(cand) {
-                    continue;
-                }
-                let key = cand.lineage();
-                if excluded == Some(key.as_str()) || blocked.contains(&key) {
-                    continue;
-                }
-                let snap = snapshot(req, tpl, tier, cand);
-                match self.reserve(req, &snap) {
-                    Ok(()) => return Ok((snap, Some((idx + 1) % total))),
-                    Err(fault) => captured = captured.or(Some(fault)),
+        for blocked in rules(if pin && !strict { &[] } else { avoid }, strict) {
+            let options = (0..total)
+                .map(|offset| (start + offset) % total)
+                .filter(|idx| {
+                    let cand = &pool[*idx];
+                    let key = cand.lineage();
+                    supply.allows(cand) && excluded != Some(key.as_str()) && !blocked.contains(&key)
+                });
+            for idx in options {
+                let snap = snapshot(req, tpl, tier, &pool[idx]);
+                let Err(fault) = self.assess(req, &snap, at) else {
+                    return Ok(Offer {
+                        snapshot: snap,
+                        next: (!pin).then_some((idx + 1) % total),
+                        skipped,
+                        at,
+                    });
+                };
+                match quota::reason(&fault) {
+                    Some(cause) if !skipped.iter().any(|known| known == cause) => {
+                        skipped.push(cause.to_owned())
+                    }
+                    Some(_) => (),
+                    None => captured = captured.or(Some(fault)),
                 }
             }
+        }
+        if !skipped.is_empty() {
+            return Err(quota::blocked(&skipped.join("; ")));
         }
         if let Some(fault) = captured {
             return Err(fault);
         }
-        if strict && !avoid.is_empty() {
+        if (strict && !avoid.is_empty()) || (pin && excluded.is_some()) {
             return Err(exhausted(&tpl.name));
         }
         Err(supply.unavailable(&tpl.name))
+    }
+
+    fn assess(&self, req: &Request, snap: &Snapshot, at: u64) -> Outcome<()> {
+        if let Some(cause) = self.cooldown(snap, at, None) {
+            return Err(quota::blocked(&cause));
+        }
+        self.reserve(req, snap)
+            .map_err(|fault| match quota::reason(&fault) {
+                Some(cause) => quota::blocked(&format!(
+                    "{}:{} has no eligible distinct verifier: {cause}",
+                    snap.vendor.tag(),
+                    snap.model
+                )),
+                None => fault,
+            })
     }
 
     pub(super) fn pool(&self, template: &str, tier: Tier) -> Outcome<&Template> {
@@ -208,7 +248,7 @@ impl Store {
     }
 }
 
-fn snapshot(req: &Request, tpl: &Template, tier: Tier, cand: &Candidate) -> Snapshot {
+pub(super) fn snapshot(req: &Request, tpl: &Template, tier: Tier, cand: &Candidate) -> Snapshot {
     let vendor = cand.vendor;
     Snapshot {
         template: req.template.clone(),
@@ -225,7 +265,7 @@ fn snapshot(req: &Request, tpl: &Template, tier: Tier, cand: &Candidate) -> Snap
     }
 }
 
-fn label(raw: &str, vendor: Vendor) -> String {
+pub(super) fn label(raw: &str, vendor: Vendor) -> String {
     if raw == "resident" || raw == "default" || raw.trim().is_empty() {
         return match vendor {
             Vendor::Agy => "agy-acp",

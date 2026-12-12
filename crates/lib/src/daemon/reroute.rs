@@ -1,7 +1,8 @@
 use super::provision::assignment;
 use super::step::failure;
 use super::{Config, Runner, git};
-use crate::engine::{Profile, verifier};
+use crate::adaptor::Exhaustion;
+use crate::engine::{Profile, quota, verifier};
 use crate::error::{Fault, Outcome};
 use crate::model::{Delivery, Duty, Obligation, Observation, Seat, State, epoch};
 use crate::store::Store;
@@ -51,22 +52,22 @@ impl Runner {
         &mut self,
         completed: Observation,
         obligation: Option<u64>,
-        detail: String,
+        evidence: Exhaustion,
     ) -> Outcome<()> {
         let item = self.note(
             &completed.seat,
             completed.binding,
             obligation,
-            (Delivery::Limited, detail),
+            (Delivery::Limited, evidence.to_string()),
         );
-        self.stop(item, true, Some(completed))
+        self.stop(item, true, Some((completed, evidence)))
     }
 
     fn stop(
         &mut self,
         mut item: Observation,
         runtime: bool,
-        completed: Option<Observation>,
+        completed: Option<(Observation, Exhaustion)>,
     ) -> Outcome<()> {
         let (seat, binding, obligation) = (item.seat.clone(), item.binding, item.obligation);
         let mut pristine = false;
@@ -90,12 +91,12 @@ impl Runner {
             if s.closed(&cfg.formation) {
                 return Ok(false);
             }
-            if let Some(completed) = completed {
+            if let Some((completed, _)) = completed.as_ref() {
                 let observed = SystemTime::now();
-                s.turn(completed, observed, false)?;
+                s.turn(completed.clone(), observed, false)?;
                 item.at = epoch(observed);
             }
-            switched = retire(s, cfg, item, recovery)?;
+            switched = retire(s, cfg, (item, completed.map(|(_, proof)| proof)), recovery)?;
             Ok(true)
         })?;
         if !open {
@@ -116,12 +117,20 @@ impl Runner {
 fn retire(
     store: &mut Store,
     cfg: &Config,
-    mut item: Observation,
+    incident: (Observation, Option<Exhaustion>),
     recovery: Recovery,
 ) -> Outcome<bool> {
-    let _ = store.stale(&item.formation, &item.seat, item.binding);
+    let (mut item, evidence) = incident;
+    let current = store
+        .stale(&item.formation, &item.seat, item.binding)
+        .is_ok();
     item.obligation = store.unsettled(item.obligation);
     let item = store.observe(item)?;
+    if let Some(evidence) = evidence.filter(|_| current) {
+        store.deplete(&item, evidence);
+    } else {
+        store.conclude(&item, false);
+    }
     if matches!(recovery, Recovery::Local) || !recoverable(item.delivery) {
         return Ok(false);
     }
@@ -134,12 +143,42 @@ fn retire(
     let profile = Profile {
         formation: &cfg.formation,
         seat: &item.seat,
-        template: &cfg.template,
-        tier: Some(cfg.tier),
+        template: &failed.snapshot.template,
+        tier: Some(failed.snapshot.tier),
         cwd: &cfg.cwd,
     };
-    let req = assignment(store, &profile, &item.seat, &slot);
-    Ok(store.reroute(req, failed).is_ok())
+    let mut req = assignment(store, &profile, &item.seat, &slot);
+    req.template.clone_from(&failed.snapshot.template);
+    req.tier = Some(failed.snapshot.tier);
+    req.cwd.clone_from(&failed.snapshot.cwd);
+    match store.reroute(req, failed) {
+        Ok(next) => {
+            if evidence.is_some() {
+                store.redirect(
+                    (&item.formation, &item.seat, next.id),
+                    item.binding,
+                    Some(item.id),
+                );
+            }
+            Ok(true)
+        }
+        Err(err) => {
+            let reason = quota::reason(&err).map(str::to_owned).or_else(|| {
+                evidence.and_then(|_| store.cooldown(&failed.snapshot, quota::now(), None))
+            });
+            if let Some(reason) = reason
+                && let Some(obs) = store
+                    .ledger
+                    .observations
+                    .last_mut()
+                    .filter(|obs| obs.id == item.id)
+            {
+                obs.detail
+                    .push_str(&format!(" No eligible fallback: {reason}."));
+            }
+            Ok(false)
+        }
+    }
 }
 
 fn eligible<'a>(store: &'a Store, item: &Observation, recovery: Recovery) -> Option<&'a Seat> {
@@ -163,8 +202,14 @@ fn eligible<'a>(store: &'a Store, item: &Observation, recovery: Recovery) -> Opt
     let allowed = match (ob.duty, ob.artifact.as_ref(), recovery) {
         (Duty::Verify, _, _) => verifier(slot),
         (Duty::Implement, None, Recovery::Pristine) if slot.role == "author" => {
-            slot.history.iter().all(|b| b.id == item.binding)
-                && form.sequence == 0
+            slot.history.iter().all(|b| {
+                b.id == item.binding
+                    || store.ledger.supply.iter().any(|event| {
+                        event.kind == crate::model::Disposition::Rerouted
+                            && event.previous == Some(b.id)
+                            && event.observation.is_none()
+                    })
+            }) && form.sequence == 0
                 && !store
                     .ledger
                     .posts

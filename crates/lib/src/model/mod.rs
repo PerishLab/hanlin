@@ -19,7 +19,8 @@ pub use view::{Inbox, Slot, View};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-pub use supply::{Pin, Snapshot, Template, Vendor, lineage};
+pub use supply::{Audit, Constraint, Disposition, Pin, Snapshot, Template, Vendor, lineage};
+pub use supply::{Quota, Trial};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -94,6 +95,8 @@ pub struct Binding {
     #[serde(default, rename = "inflight")]
     pub outstanding: BTreeSet<u64>,
     pub snapshot: Snapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraint: Option<Constraint>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -285,4 +288,9 @@ pub struct Ledger {
     pub observations: Vec<Observation>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, BTreeMap<String, BTreeMap<u64, String>>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub quotas: BTreeMap<String, Quota>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "supply_events")]
+    pub supply: Vec<Audit>,
 }

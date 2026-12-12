@@ -2,9 +2,9 @@ mod delta;
 
 use super::step::failure;
 use super::{Runner, Worker};
-use crate::adaptor::Event;
+use crate::adaptor::{Event, Exhaustion};
 use crate::board::key;
-use crate::engine::Request;
+use crate::engine::{Profile, Request};
 use crate::error::Outcome;
 use crate::model::{Delivery, Lifecycle, OBSERVER, Usage, epoch};
 use crate::store::Store;
@@ -31,9 +31,24 @@ impl Runner {
         let Some(delta) = delta else {
             return Ok(());
         };
+        let hot = self.workers.get(OBSERVER).map(|w| w.binding);
         let binding = Store::mutate(&self.cfg.home, |s| {
             if s.closed(form) {
                 return Ok(None);
+            }
+            let config = &s.opened(form)?.observer;
+            if let Some(binding) = config.flight.filter(|binding| Some(*binding) != hot) {
+                let item = self.note(
+                    OBSERVER,
+                    binding,
+                    None,
+                    (
+                        Delivery::Unknown,
+                        "daemon restarted while observer turn in flight".to_owned(),
+                    ),
+                );
+                let item = s.observe(item)?;
+                s.conclude(&item, false);
             }
             let tier = s.opened(form)?.observer.tier;
             let worker = format!("observer-{}", s.allocate());
@@ -52,10 +67,26 @@ impl Runner {
                 distinct: false,
             };
             let binding = s.monitor(req);
-            let config = &mut s.open(form)?.observer;
-            config.wake = Some(now);
-            match binding {
-                Ok(binding) => Ok(Some(binding)),
+            s.open(form)?.observer.wake = Some(now);
+            s.open(form)?.observer.flight = None;
+            let prepared = binding.and_then(|binding| {
+                if Some(binding.id) == hot {
+                    return Ok(Some(binding));
+                }
+                let profile = Profile {
+                    formation: form,
+                    seat: OBSERVER,
+                    template: &self.cfg.template,
+                    tier: Some(tier),
+                    cwd: &self.cfg.cwd,
+                };
+                if !s.screen(&profile, &binding, None)? {
+                    return Ok(Some(binding));
+                }
+                Ok(s.slot(form, OBSERVER)?.history.last().cloned())
+            });
+            match prepared {
+                Ok(binding) => Ok(binding),
                 Err(err) => {
                     eprintln!("observer enrollment: {err}");
                     Ok(None)
@@ -72,20 +103,40 @@ impl Runner {
         {
             self.cancel()?;
         }
-        if !self.workers.contains_key(OBSERVER)
-            && let Err(err) = self.connect(None, &binding, OBSERVER)
-        {
-            return self.fault(binding.id, failure(&err));
-        }
+        let cold = !self.workers.contains_key(OBSERVER);
+        let cwd = self.cfg.cwd.clone();
+        let mut moved = false;
         let text = self.notice(binding.id, now, &delta.facts);
         if !self.update(|s, form| {
             s.verify(form, OBSERVER, binding.id)?;
+            if cold {
+                let profile = Profile {
+                    formation: form,
+                    seat: OBSERVER,
+                    template: &binding.snapshot.template,
+                    tier: Some(binding.snapshot.tier),
+                    cwd: &cwd,
+                };
+                moved = s.screen(&profile, &binding, None)?;
+                if moved {
+                    return Ok(());
+                }
+                s.probe(
+                    (form, OBSERVER, binding.id),
+                    &binding.snapshot,
+                    crate::engine::quota::now(),
+                );
+            }
             let config = &mut s.open(form)?.observer;
             config.watermark = delta.mark;
             config.flight = Some(binding.id);
             Ok(())
-        })? {
+        })? || moved
+        {
             return Ok(());
+        }
+        if cold && let Err(err) = self.connect(None, &binding, OBSERVER) {
+            return self.fault(binding.id, failure(&err));
         }
         let Some(worker) = self.workers.get_mut(OBSERVER) else {
             return Ok(());
@@ -115,7 +166,7 @@ impl Runner {
         &mut self,
         binding: u64,
         usage: Option<Usage>,
-        limit: Option<String>,
+        limit: Option<Exhaustion>,
     ) -> Outcome<()> {
         let mut item = self.note(
             OBSERVER,
@@ -124,15 +175,31 @@ impl Runner {
             (Delivery::Completed, "observer turn completed".to_owned()),
         );
         item.usage = usage.and_then(Usage::present);
-        let limit =
-            limit.map(|detail| self.note(OBSERVER, binding, None, (Delivery::Limited, detail)));
-        let exhausted = limit.is_some();
+        let limited = limit.map(|evidence| {
+            (
+                self.note(
+                    OBSERVER,
+                    binding,
+                    None,
+                    (Delivery::Limited, evidence.to_string()),
+                ),
+                evidence,
+            )
+        });
+        let exhausted = limited.is_some();
+        let passed = self
+            .workers
+            .get(OBSERVER)
+            .is_some_and(|worker| worker.binding == binding && worker.session.productive());
         self.update(|s, form| {
             if current(s, form, binding) {
-                s.observe(item)?;
-                if let Some(limit) = limit {
-                    s.observe(limit)?;
+                let completed = s.observe(item)?;
+                if let Some((limited, evidence)) = limited {
+                    let limited = s.observe(limited)?;
+                    s.deplete(&limited, evidence);
                     s.stale(form, OBSERVER, binding)?;
+                } else {
+                    s.conclude(&completed, passed);
                 }
                 s.open(form)?.observer.flight = None;
             }
@@ -151,7 +218,13 @@ impl Runner {
             if !current(s, form, binding) {
                 return Ok(());
             }
-            s.observe(item)?;
+            let item = s.observe(item)?;
+            if matches!(
+                delivery,
+                Delivery::Failed | Delivery::Unknown | Delivery::Limited | Delivery::Auth
+            ) {
+                s.conclude(&item, false);
+            }
             Ok(())
         })?;
         Ok(())
@@ -164,8 +237,16 @@ impl Runner {
     }
 
     fn cancel(&mut self) -> Outcome<()> {
+        let pending = self.observing.is_some();
         let worker = self.detach();
         if let Some(worker) = worker {
+            if pending {
+                self.receipt(
+                    worker.binding,
+                    Delivery::Unknown,
+                    "observer turn did not finish".to_owned(),
+                )?;
+            }
             self.retire(worker.binding)?;
         }
         Ok(())

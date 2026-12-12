@@ -1,4 +1,4 @@
-use super::{Request, missing};
+use super::{Request, missing, quota};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Tier};
 use crate::store::Store;
@@ -69,20 +69,45 @@ impl Store {
         self.authors(formation, &vseat, &mut avoid);
         self.roles(form, &vseat, false, &mut avoid);
         let tier = slot.review.unwrap_or(snap.tier);
-        if !tpl
-            .pool(tier)
-            .iter()
-            .any(|c| slot.supply().allows(c) && !avoid.contains(&c.lineage()))
-        {
-            return Err(exhausted(&tpl.name));
-        }
         let current = slot
             .current
             .and_then(|id| slot.history.iter().find(|b| b.id == id));
-        if let Some(binding) = current.filter(|b| kept(b, snap, tier)) {
+        let kept = current.filter(|b| kept(b, snap, tier));
+        if let Some(binding) = kept {
             self.compatible((formation, &vseat), &binding.snapshot, &avoid)?;
         }
-        Ok(())
+        let at = quota::now();
+        let mut reasons = Vec::new();
+        for cand in tpl.pool(tier) {
+            if !slot.supply().allows(cand) || avoid.contains(&cand.lineage()) {
+                continue;
+            }
+            if kept.is_some_and(|b| {
+                b.session.is_some()
+                    && super::guard::matches(
+                        cand,
+                        b.snapshot.vendor,
+                        &b.snapshot.model,
+                        b.snapshot.effort.as_deref(),
+                    )
+            }) {
+                return Ok(());
+            }
+            let mut candidate = snap.clone();
+            candidate.vendor = cand.vendor;
+            candidate.model.clone_from(&cand.model);
+            candidate.entry = super::supply::label("resident", cand.vendor);
+            let own =
+                kept.filter(|b| b.snapshot.vendor == cand.vendor && b.snapshot.model == cand.model);
+            match self.cooldown(&candidate, at, own.map(|b| b.id)) {
+                None => return Ok(()),
+                Some(cause) => reasons.push(cause),
+            }
+        }
+        if reasons.is_empty() {
+            return Err(exhausted(&tpl.name));
+        }
+        Err(quota::blocked(&reasons.join("; ")))
     }
 
     fn compatible(&self, target: (&str, &str), snap: &Snapshot, avoid: &[String]) -> Outcome<()> {
