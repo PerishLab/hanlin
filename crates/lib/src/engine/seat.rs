@@ -4,7 +4,7 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Activity, Binding, Constraint, Disposition, Lifecycle, Seat, Tier, Vendor};
 use crate::store::Store;
 use crate::template::{advance, exhausted};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Store {
     pub fn bind(&mut self, req: Request) -> Outcome<Binding> {
@@ -130,7 +130,7 @@ impl Store {
         self.install(req, offer, constraint)
     }
 
-    fn install(
+    pub(super) fn install(
         &mut self,
         req: Request,
         offer: Offer,
@@ -160,6 +160,7 @@ impl Store {
             lifecycle: Lifecycle::Active,
             activity: Activity::Idle,
             outstanding: BTreeSet::new(),
+            flights: BTreeMap::new(),
             snapshot,
             constraint,
             depth: 1,
@@ -209,8 +210,11 @@ impl Store {
         let snap = item.snapshot.clone();
         self.membership(&snap)?;
         self.independence(formation, pair.1, (pair.0, &worker))?;
+        let fence = self.ledger.counter;
         let slot = self.holder(formation, seat, pair.0)?;
-        entry(slot, pair.0)?.outstanding.insert(pair.1);
+        let item = entry(slot, pair.0)?;
+        item.outstanding.insert(pair.1);
+        item.flights.insert(pair.1, fence);
         Ok(())
     }
 
@@ -222,7 +226,6 @@ impl Store {
             let item = entry(slot, binding)?;
             item.lifecycle = Lifecycle::Released;
             item.activity = Activity::Idle;
-            item.outstanding.clear();
             item.clone()
         };
         self.gather(formation, out.id)?;
@@ -250,7 +253,6 @@ impl Store {
             let item = entry(slot, cur)?;
             item.lifecycle = Lifecycle::Revoked;
             item.activity = Activity::Unknown;
-            item.outstanding.clear();
             Some(item.clone())
         };
         if let Some(item) = &out {

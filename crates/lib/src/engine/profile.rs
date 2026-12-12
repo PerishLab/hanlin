@@ -1,9 +1,9 @@
-use crate::engine::{Profile, paired};
+use super::{Profile, paired};
 use crate::model::{Duty, Obligation, Seat, Snapshot, State, Tier};
 use crate::store::Store;
 use std::path::PathBuf;
 
-pub(super) fn required(
+pub(crate) fn required(
     store: &Store,
     cfg: &Profile<'_>,
     seat: &str,

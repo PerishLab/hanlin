@@ -222,6 +222,7 @@ impl Store {
         for item in &mut slot.history {
             if binding.is_none_or(|bid| item.id == bid) {
                 item.outstanding.remove(&oid);
+                item.flights.remove(&oid);
             }
         }
     }

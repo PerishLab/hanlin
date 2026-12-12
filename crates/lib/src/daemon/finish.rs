@@ -106,6 +106,9 @@ impl Runner {
         } else {
             reminder(&ctx, ob, asked)
         };
+        if !self.claim(seat, (binding, ob.id))? {
+            return Ok(());
+        }
         let sent = self.workers.get_mut(seat).map(|w| w.session.send(&text));
         match sent {
             Some(Ok(delivery)) => {
@@ -117,7 +120,7 @@ impl Runner {
                 );
                 self.ackdispatch(seat, None, item)
             }
-            Some(Err(err)) => self.abort(seat, binding, (Some(ob.id), err)),
+            Some(Err(err)) => self.uncertain(seat, binding, Some(ob.id), err),
             None => Ok(()),
         }
     }

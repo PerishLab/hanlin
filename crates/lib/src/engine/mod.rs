@@ -2,13 +2,16 @@ pub mod assist;
 pub(crate) mod distinct;
 mod guard;
 pub(crate) mod observer;
+pub(crate) mod profile;
 pub(crate) mod quota;
+mod reassign;
 mod seat;
 mod supply;
 
 pub use distinct::{designation, paired, reserved, verifier};
 
 pub use observer::observer;
+pub use reassign::Reassign;
 pub use supply::Supply;
 
 use crate::error::{Class, Fault, Outcome};

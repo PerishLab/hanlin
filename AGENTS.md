@@ -90,6 +90,16 @@ Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强�
 
 同一账本收到可信的 agy ACP 个人额度耗尽证据后，后续派发按请求模型与本机配置目录上下文跨编队、跨模板避让。候补仍须满足原 Tier、模板健康、显式 vendor 或 pin 及 distinct 约束。`seat bind` 的临时约束随本次 Binding 保存，不覆盖 Seat 的部署配置。没有合格候选时报告阻塞及重试依据。到上游预计重置时间后，按需仅允许一次并发试用，确认恢复后再回到轮询。缺少可靠时间时按 5 至 60 分钟的本地退避策略安排试用。通过 `hanlin status --formation <ID> --json` 的 `supply_events` 追溯选择、跳过与恢复。
 
+### 显式改派
+
+读取 `status` 确认原义务和当前 Binding。用 `obligation reassign --obligation ID --binding ID --vendor VENDOR --preview` 或 `--pin VENDOR:MODEL[@EFFORT]` 预览。预览给出实际候选、原限制及最近送达、工作目录和确认凭据，保持账本只读。确认前核对旧回执、工作区和已交材料。协调者用相同参数将 `--preview` 改为 `--confirm TOKEN`，原子替换 Binding 并在席位配置固定该候选，守护进程重启后继续采用。守护进程停机时由协调者按原配置恢复 `serve`。
+
+需改派的义务必须仍待结，且同席无其他未结义务。旧 Binding、工作树、履职状态或候选发生变化时须重做预览。送达未知或旧轮次仍在途时拒绝改派，先回读后端及工作区证据。复核保留原产物、档位、角色和异源要求。确认不另建义务，不更改全局模板。重复确认返回原回执，`status` 的 `reassignments` 可查历史。被替换 Binding 的迟到写入仍按原绑定规则拒绝。
+
+在途派发只接受其登记之后的同义务终止回执。旧账本缺少可对应的派发证据时保持未知。Git 工作树检查覆盖分支、HEAD、暂存状态和 Git 可见的变更内容，确认以当次取样为准。
+
+Scout Binding 拒绝显式改派。父 Binding 有未结调研时，先结清调研或由协调者用 `formation assist --takeover` 接管，再预览父义务的改派。
+
 ### Tier calibration
 
 Template 区分任务领域，Tier 表示任务所需能力，Role 表示本次职责。同一模板的同档席位共用候选池，不按职责分池，也不通过候选顺序预设作者与复核分工。需要异源复核时使用 `--distinct`。该档无合格供给时显式报缺，保持任务所需档位不变。

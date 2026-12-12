@@ -141,9 +141,16 @@ fn quiet() {
         "--body",
         "updated",
     ]);
-    thread::sleep(Duration::from_millis(330));
+    thread::sleep(Duration::from_millis(1100));
     let mut after = status();
     after["revision"] = before["revision"].clone();
+    assert_eq!(before["progress"].as_array().expect("progress").len(), 1);
+    for key in ["obligation_age_secs", "observation_age_secs"] {
+        let initial = &before["progress"][0][key];
+        let current = &mut after["progress"][0][key];
+        assert!(current.as_u64().expect("age") > initial.as_u64().expect("initial age"));
+        *current = initial.clone();
+    }
     assert_eq!(after, before);
     assert_eq!(count(), 1);
 

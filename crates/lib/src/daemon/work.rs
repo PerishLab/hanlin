@@ -146,7 +146,7 @@ impl Runner {
         let ready = if cold {
             self.admit(ob, b, true)
         } else {
-            self.update(|s, form| s.flight(form, seat, (b.id, ob.id)))
+            self.claim(seat, (b.id, ob.id))
         };
         match ready {
             Ok(true) => {}
@@ -169,7 +169,7 @@ impl Runner {
                 let item = self.note(seat, b.id, Some(ob.id), (delivery, "dispatched".to_owned()));
                 self.ackdispatch(seat, receipts.into_iter().chain(reference), item)
             }
-            Err(err) => self.abort(seat, b.id, (Some(ob.id), err)),
+            Err(err) => self.uncertain(seat, b.id, Some(ob.id), err),
         }
     }
 

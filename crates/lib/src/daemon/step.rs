@@ -21,6 +21,18 @@ pub struct Frame {
 }
 
 impl Runner {
+    pub(super) fn claim(&mut self, seat: &str, pair: (u64, u64)) -> Outcome<bool> {
+        let mut claimed = false;
+        self.update(|s, form| {
+            if s.dispatchable(form, seat, pair) {
+                s.flight(form, seat, pair)?;
+                claimed = true;
+            }
+            Ok(())
+        })?;
+        Ok(claimed)
+    }
+
     pub(super) fn closed(&mut self) -> Outcome<bool> {
         let closed = Store::query(&self.cfg.home, |s| Ok(s.closed(&self.cfg.formation)))?;
         if closed {
@@ -245,6 +257,13 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
 }
 
 impl Store {
+    pub(super) fn dispatchable(&self, formation: &str, seat: &str, pair: (u64, u64)) -> bool {
+        self.verify(formation, seat, pair.0).is_ok()
+            && self.ledger.obligations.get(&pair.1).is_some_and(|ob| {
+                ob.formation == formation && ob.seat == seat && ob.state == State::Pending
+            })
+    }
+
     pub(super) fn closed(&self, formation: &str) -> bool {
         self.ledger
             .formations

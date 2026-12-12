@@ -2,6 +2,7 @@ mod evaluation;
 mod material;
 mod observer;
 mod origin;
+mod reassignment;
 mod supply;
 mod usage;
 mod view;
@@ -17,6 +18,7 @@ pub use observer::{OBSERVER, Observer, SCOPE};
 pub const SCOUT: &str = "HANLIN_SCOUT";
 pub(crate) use observer::{Timeout, Watermark, epoch};
 pub use origin::Origin;
+pub use reassignment::{Plan, Reassignment};
 pub use view::{Attribution, Inbox, Progress, Receipt, Slot, View};
 
 use serde::{Deserialize, Serialize};
@@ -97,6 +99,8 @@ pub struct Binding {
     pub activity: Activity,
     #[serde(default, rename = "inflight")]
     pub outstanding: BTreeSet<u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) flights: BTreeMap<u64, u64>,
     pub snapshot: Snapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraint: Option<Constraint>,
@@ -322,4 +326,6 @@ pub struct Ledger {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "supply_events")]
     pub supply: Vec<Audit>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reassignments: BTreeMap<String, Reassignment>,
 }

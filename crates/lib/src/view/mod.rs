@@ -79,9 +79,13 @@ impl Store {
             Delivery::Started | Delivery::Queued if active => {
                 if let Some(oid) = pending {
                     entry.outstanding.insert(oid);
+                    entry.flights.entry(oid).or_insert(id);
                 }
             }
-            Delivery::Completed if !continuing => entry.outstanding.clear(),
+            Delivery::Completed if !continuing => {
+                entry.outstanding.clear();
+                entry.flights.clear();
+            }
             _ => {}
         }
         if active && item.delivery == Delivery::Started {
@@ -158,6 +162,14 @@ impl Store {
             .filter(|o| self.unresolved(form, o))
             .cloned()
             .collect();
+        let mut reassignments: Vec<_> = self
+            .ledger
+            .reassignments
+            .values()
+            .filter(|receipt| receipt.plan.formation == formation)
+            .cloned()
+            .collect();
+        reassignments.sort_by_key(|receipt| receipt.binding);
         Ok(View {
             revision: self.ledger.revision,
             formation: form.id.clone(),
@@ -182,6 +194,7 @@ impl Store {
                 .filter(|event| event.formation == formation)
                 .cloned()
                 .collect(),
+            reassignments,
         })
     }
 

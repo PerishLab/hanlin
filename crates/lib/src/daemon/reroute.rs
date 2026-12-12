@@ -53,6 +53,21 @@ impl Runner {
         self.freeze(seat, binding, (obligation, failure(&err)), true)
     }
 
+    pub(super) fn uncertain(
+        &mut self,
+        seat: &str,
+        binding: u64,
+        obligation: Option<u64>,
+        err: Fault,
+    ) -> Outcome<()> {
+        self.freeze(
+            seat,
+            binding,
+            (obligation, (Delivery::Unknown, err.to_string())),
+            false,
+        )
+    }
+
     pub(super) fn freeze(
         &mut self,
         seat: &str,
