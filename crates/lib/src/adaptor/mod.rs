@@ -22,6 +22,18 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 pub use trace::Evidence;
 
+fn layer(depth: &str) -> Outcome<()> {
+    if depth == "1" {
+        return Ok(());
+    }
+    Err(Fault::new(
+        Class::Policy,
+        format!(
+            "adaptor rejects depth {depth}; only depth 1 sessions are opened through the ordinary entry point"
+        ),
+    ))
+}
+
 pub struct Boot {
     pub vendor: Vendor,
     pub model: String,
@@ -72,11 +84,22 @@ pub enum Session {
 
 impl Session {
     pub fn connect(boot: Boot) -> Outcome<Self> {
+        if let Some(depth) = boot.env.get("HANLIN_DEPTH") {
+            layer(depth)?;
+        }
+        Self::open(boot, "1")
+    }
+
+    pub(crate) fn scout(boot: Boot) -> Outcome<Self> {
+        Self::open(boot, "2")
+    }
+
+    fn open(boot: Boot, depth: &'static str) -> Outcome<Self> {
         match boot.vendor {
-            Vendor::Agy => Ok(Self::Agy(Agy::connect(boot)?)),
-            Vendor::Codex => Ok(Self::Codex(Box::new(Codex::connect(boot)?))),
-            Vendor::Grok => Ok(Self::Grok(Grok::connect(boot)?)),
-            Vendor::Santi => Ok(Self::Santi(Santi::connect(boot)?)),
+            Vendor::Agy => Ok(Self::Agy(Agy::connect(boot, depth)?)),
+            Vendor::Codex => Ok(Self::Codex(Box::new(Codex::connect(boot, depth)?))),
+            Vendor::Grok => Ok(Self::Grok(Grok::connect(boot, depth)?)),
+            Vendor::Santi => Ok(Self::Santi(Santi::connect(boot, depth)?)),
             other => Err(Fault::new(
                 Class::Policy,
                 format!("adaptor not implemented for {other:?}"),

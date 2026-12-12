@@ -3,12 +3,35 @@ use crate::model::{Duty, Obligation, Post};
 use crate::template::GUIDANCE;
 use std::path::Path;
 
+pub(super) const SCOUT: &str = "Your duty is read-only investigation for the parent Hanlin seat. Use existing tools to locate and read evidence in the assigned scope, including source, history and materials. Look for counterevidence. Do not edit business files, run operations with side effects, publish externally, use vendor swarms or subagents, or delegate. Report supporting evidence, findings and gaps to the parent through your own Hanlin obligation.";
+
 pub struct Envelope<'a> {
     pub exe: &'a Path,
     pub home: &'a Path,
     pub formation: &'a str,
     pub seat: &'a str,
     pub binding: u64,
+}
+
+impl Envelope<'_> {
+    pub(super) fn inquiry(&self, ob: &Obligation) -> String {
+        let cli = format!(
+            "{} --home {} --json",
+            self.exe.display(),
+            self.home.display()
+        );
+        format!(
+            "{SCOUT}\n\nScout investigation #{} for seat `{}` (binding `{}`):\n- Task: {}\n\nRead referenced board posts via `{cli} read --formation {} --sequence <REF>` and materials via `{cli} material read --formation {} --reference <NAME[@REV]>`.\n\nReturn a concise UTF-8 result (at most 1024 bytes) to the parent using `{cli} obligation submit --obligation {} --binding {} --artifact \"<evidence-findings-and-gaps>\"`.",
+            ob.id,
+            self.seat,
+            self.binding,
+            ob.summary,
+            self.formation,
+            self.formation,
+            ob.id,
+            self.binding
+        )
+    }
 }
 
 pub struct Origin<'a> {
@@ -21,6 +44,7 @@ pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Optio
     let mut text = format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
          Never invoke vendor-native swarm or subagent tools. Route further delegation through @coordinator.\n\
+         When formation assist is enabled, an active depth-1 heavy author may open at most two unsettled read-only light scouts with `commission --assist --binding <id> --tier light --caller none --no-origin`. Use `--template scout --summary <investigation>`. The scout inherits the parent binding working directory and returns evidence to the parent board. Scout read-only behavior relies on adherence to the investigation instructions.\n\
          Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).\n\
          Read `[[material:NAME]]` or `[[material:NAME@REV]]` with `material read --formation {formation} --reference NAME[@REV]`. Use `material --help` to publish long text and cite it in short updates.\n\
          {GUIDANCE}",

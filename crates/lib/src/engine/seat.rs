@@ -162,6 +162,9 @@ impl Store {
             outstanding: BTreeSet::new(),
             snapshot,
             constraint,
+            depth: 1,
+            sponsor: None,
+            survey: false,
         };
         slot.tier = Some(tier);
         slot.current = Some(id);
@@ -213,33 +216,50 @@ impl Store {
 
     pub fn release(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {
         super::observer::ordinary(seat, None)?;
-        let slot = self.holder(formation, seat, binding)?;
-        slot.current = None;
-        let item = entry(slot, binding)?;
-        item.lifecycle = Lifecycle::Released;
-        item.activity = Activity::Idle;
-        item.outstanding.clear();
-        Ok(item.clone())
+        let out = {
+            let slot = self.holder(formation, seat, binding)?;
+            slot.current = None;
+            let item = entry(slot, binding)?;
+            item.lifecycle = Lifecycle::Released;
+            item.activity = Activity::Idle;
+            item.outstanding.clear();
+            item.clone()
+        };
+        self.gather(formation, out.id)?;
+        Ok(out)
     }
 
     pub fn stale(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {
-        let slot = self.holder(formation, seat, binding)?;
-        let item = entry(slot, binding)?;
-        item.lifecycle = Lifecycle::Stale;
-        item.activity = Activity::Unknown;
-        Ok(item.clone())
+        let out = {
+            let slot = self.holder(formation, seat, binding)?;
+            let item = entry(slot, binding)?;
+            item.lifecycle = Lifecycle::Stale;
+            item.activity = Activity::Unknown;
+            item.clone()
+        };
+        self.gather(formation, out.id)?;
+        Ok(out)
     }
 
     pub fn revoke(&mut self, formation: &str, seat: &str) -> Outcome<Option<Binding>> {
-        let slot = self.slot(formation, seat)?;
-        let Some(cur) = slot.current.take() else {
-            return Ok(None);
+        let out = {
+            let slot = self.slot(formation, seat)?;
+            let Some(cur) = slot.current.take() else {
+                return Ok(None);
+            };
+            let item = entry(slot, cur)?;
+            item.lifecycle = Lifecycle::Revoked;
+            item.activity = Activity::Unknown;
+            item.outstanding.clear();
+            Some(item.clone())
         };
-        let item = entry(slot, cur)?;
-        item.lifecycle = Lifecycle::Revoked;
-        item.activity = Activity::Unknown;
-        item.outstanding.clear();
-        Ok(Some(item.clone()))
+        if let Some(item) = &out {
+            if item.survey {
+                self.cancel(formation, seat);
+            }
+            self.gather(formation, item.id)?;
+        }
+        Ok(out)
     }
 
     fn holder(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<&mut Seat> {

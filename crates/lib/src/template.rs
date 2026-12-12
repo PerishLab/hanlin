@@ -218,5 +218,7 @@ pub(crate) fn rules(avoid: &[String], distinct: bool) -> Vec<&[String]> {
 }
 
 pub fn reserved(key: &str) -> bool {
-    key.eq_ignore_ascii_case("HANLIN_DEPTH") || key.eq_ignore_ascii_case(crate::model::SCOPE)
+    key.eq_ignore_ascii_case("HANLIN_DEPTH")
+        || key.eq_ignore_ascii_case(crate::model::SCOPE)
+        || key.eq_ignore_ascii_case(crate::model::SCOUT)
 }

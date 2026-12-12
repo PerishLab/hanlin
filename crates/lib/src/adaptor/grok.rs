@@ -25,12 +25,13 @@ pub struct Grok {
 }
 
 impl Grok {
-    pub fn connect(boot: Boot) -> Outcome<Self> {
+    pub fn connect(boot: Boot, depth: &'static str) -> Outcome<Self> {
         let spec = Spawn {
             cwd: &boot.cwd,
             policy: boot.policy,
             effort: boot.effort.as_deref(),
             env: &boot.env,
+            depth,
         };
         let mut child = launch("HANLIN_MOCK_GROK", "grok", args(boot.policy), spec)?;
         let stdin = child

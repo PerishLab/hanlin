@@ -5,12 +5,14 @@ use crate::process::{Boot, attach, binary, log, resolve, spawn, validcwd, verify
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
+use hanlin::engine::assist::Inquiry;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::material;
 use hanlin::model::{Duty, Tier, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
 use setup::{Request, prepare, setup};
+use std::env;
 use std::path::Path;
 
 struct Host<'a> {
@@ -77,11 +79,13 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             origin,
             skip,
             manual,
+            assist,
+            binding,
         } => render(
             &host.commission(Request {
                 boot: Boot {
                     formation,
-                    cwd,
+                    cwd: cwd.unwrap_or_default(),
                     template,
                     tier: level(tier),
                     idle,
@@ -101,6 +105,8 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                 origin,
                 skip,
                 manual,
+                assist,
+                parent: binding,
             })?,
             pretty,
         ),
@@ -131,6 +137,9 @@ impl Host<'_> {
     }
 
     fn commission(&self, mut req: Request) -> Outcome<View> {
+        if req.assist {
+            return self.inquiry(&req);
+        }
         standalone()?;
         material::preflight(self.home, &req.boot.formation, &req.goal)?;
         material::preflight(self.home, &req.boot.formation, &req.summary)?;
@@ -179,4 +188,56 @@ impl Host<'_> {
         }
         Ok(view)
     }
+
+    fn inquiry(&self, req: &Request) -> Outcome<View> {
+        let parent = req.parent.ok_or_else(|| {
+            Fault::new(
+                Class::Input,
+                "assist requires --binding of the heavy author",
+            )
+        })?;
+        match env::var("HANLIN_DEPTH") {
+            Ok(raw) if raw.trim() == "1" => {}
+            Ok(raw) => {
+                return Err(Fault::new(
+                    Class::Policy,
+                    format!("assist requires depth 1, found {raw}"),
+                ));
+            }
+            Err(_) => {
+                return Err(Fault::new(Class::Policy, "assist requires depth 1"));
+            }
+        }
+        if !narrow(req) {
+            return Err(Fault::new(
+                Class::Policy,
+                "assist opens only a light scout with --caller none --no-origin",
+            ));
+        }
+        material::preflight(self.home, &req.boot.formation, &req.summary)?;
+        let cwd = (!req.boot.cwd.as_os_str().is_empty())
+            .then(|| resolve(&req.boot.cwd))
+            .transpose()?;
+        Store::mutate(self.home, |s| {
+            s.scout(Inquiry {
+                formation: req.boot.formation.clone(),
+                parent,
+                seat: req.seat.clone(),
+                template: req.boot.template.clone(),
+                summary: req.summary.clone(),
+                cwd,
+            })?;
+            s.inspect(&req.boot.formation)
+        })
+    }
+}
+
+fn narrow(req: &Request) -> bool {
+    if req.boot.tier != Tier::Light {
+        return false;
+    }
+    if req.verify || req.distinct {
+        return false;
+    }
+    req.caller == "none" && req.skip
 }

@@ -15,6 +15,20 @@ enum Recovery {
 }
 
 impl Runner {
+    pub(super) fn accept(
+        &mut self,
+        seat: &str,
+        binding: u64,
+        pair: (Delivery, String),
+    ) -> Outcome<()> {
+        let ob = self
+            .workers
+            .get(seat)
+            .and_then(|w| w.outstanding.keys().next().copied());
+        let item = self.note(seat, binding, ob, pair);
+        self.ackdispatch(seat, None, item)
+    }
+
     pub(super) fn refuse(&mut self, ob: &Obligation, binding: u64, err: Fault) -> Outcome<()> {
         self.freeze(
             &ob.seat,
@@ -23,6 +37,9 @@ impl Runner {
             false,
         )?;
         self.notify();
+        if Store::query(&self.cfg.home, |s| Ok(s.noted(&ob.formation, binding)))? {
+            return Ok(());
+        }
         Err(err)
     }
 

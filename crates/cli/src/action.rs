@@ -82,6 +82,17 @@ pub enum Team {
         #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]
         origin: Vec<String>,
     },
+    #[command(about = "Enable the read-only scout experiment, or adopt one scout")]
+    Assist {
+        #[arg(long)]
+        id: String,
+        #[arg(long, action = ArgAction::SetTrue)]
+        enable: bool,
+        #[arg(long, action = ArgAction::SetTrue)]
+        disable: bool,
+        #[arg(long = "takeover")]
+        adopt: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]

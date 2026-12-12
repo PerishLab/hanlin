@@ -51,6 +51,12 @@ impl Store {
         match edition.binding {
             Some(binding) => {
                 self.verify(&edition.formation, &edition.author, binding)?;
+                if self.noted(&edition.formation, binding) {
+                    return Err(Fault::new(
+                        Class::Policy,
+                        "readonly scout cannot write material",
+                    ));
+                }
             }
             None if edition.author == "coordinator" => {}
             None => {

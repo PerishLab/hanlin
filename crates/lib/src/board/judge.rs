@@ -11,6 +11,20 @@ struct Target {
     against: Option<u64>,
 }
 
+impl Store {
+    fn stalled(&self, item: &Target) -> bool {
+        if self.blocking(&item.form, &item.seat) {
+            return true;
+        }
+        item.against.is_some_and(|id| {
+            self.ledger
+                .obligations
+                .get(&id)
+                .is_some_and(|ob| self.blocking(&ob.formation, &ob.seat))
+        })
+    }
+}
+
 struct Carry {
     limit: usize,
     post: Option<u64>,
@@ -47,10 +61,19 @@ impl Store {
             let _ = self.origin(&item.form, target)?;
         }
         if let Some(bid) = req.binding {
+            if self.noted(&item.form, bid) {
+                return Err(Fault::new(Class::Policy, "readonly scout cannot judge"));
+            }
             let worker = self.verify(&item.form, &item.seat, bid)?;
             if let Some(target) = item.against {
                 self.impartial(&item.form, target, (bid, &worker))?;
             }
+        }
+        if req.approved && self.stalled(&item) {
+            return Err(Fault::new(
+                Class::Policy,
+                "open scout blocks parent settlement",
+            ));
         }
         let artifact = item
             .against

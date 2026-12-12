@@ -16,16 +16,50 @@ impl Store {
         if ob.state != State::Pending {
             return Err(Fault::new(Class::Conflict, "obligation is not pending"));
         }
+        if self.noted(&ob.formation, req.binding)
+            && self
+                .ledger
+                .formations
+                .get(&ob.formation)
+                .and_then(|form| form.seats.get(&ob.seat))
+                .and_then(|slot| slot.current)
+                != Some(req.binding)
+        {
+            return Err(Fault::new(
+                Class::Policy,
+                "readonly scout cannot submit another seat",
+            ));
+        }
         let worker = self.verify(&ob.formation, &ob.seat, req.binding)?;
-        ob.post = match req.post {
-            Some(post) => Some(post),
-            None if ob.duty == Duty::Decide => Some(self.answer(&ob, &req)?),
-            None => ob.post,
-        };
-        ob.state = State::Submitted;
-        ob.artifact = Some(req.artifact);
+        let survey = self.noted(&ob.formation, req.binding);
+        if !survey && self.owed(&ob.formation, req.binding) {
+            return Err(Fault::new(
+                Class::Policy,
+                "open scout blocks parent settlement",
+            ));
+        }
+        ob.artifact = Some(req.artifact.clone());
         ob.author = Some(req.binding);
         ob.worker = Some(worker);
+        if survey {
+            if req.post.is_some() {
+                return Err(Fault::new(
+                    Class::Policy,
+                    "scout evidence creates its own handoff post",
+                ));
+            }
+            self.investigation(&ob, req.binding)?;
+            ob.post = Some(crate::engine::assist::handoff(self, &ob, req.binding)?);
+            ob.state = State::Approved;
+            ob.verdict = Some("scout evidence delivered to parent".to_owned());
+        } else {
+            ob.post = match req.post {
+                Some(post) => Some(post),
+                None if ob.duty == Duty::Decide => Some(self.answer(&ob, &req)?),
+                None => ob.post,
+            };
+            ob.state = State::Submitted;
+        }
         self.ledger.obligations.insert(ob.id, ob.clone());
         self.retire(&ob.formation, &ob.seat, Some(req.binding), ob.id);
         Ok(ob)

@@ -19,7 +19,8 @@ impl Runner {
         };
         let ids: Vec<u64> = w.outstanding.keys().copied().collect();
         let busy = w.session.busy();
-        let (pending, reset) = Store::query(&self.cfg.home, |s| {
+        let scout = w.scout;
+        let (pending, reset, owed) = Store::query(&self.cfg.home, |s| {
             let reset: Vec<_> = ids
                 .iter()
                 .copied()
@@ -32,7 +33,7 @@ impl Runner {
                     let asked = appealed(s, w, &ob);
                     (ob, asked)
                 });
-            Ok((pending, reset))
+            Ok((pending, reset, s.owed(&self.cfg.formation, binding)))
         })?;
         if limited.is_none() {
             for id in reset {
@@ -61,11 +62,17 @@ impl Runner {
             return self.exhaust(item, obligation, detail);
         }
         self.ackdispatch(seat, None, item)?;
-        if busy {
+        if busy || owed {
             return Ok(());
         }
         match pending {
             Some((ob, asked)) => self.remind(seat, binding, (&ob, asked)),
+            None if scout => {
+                if let Some(mut worker) = self.workers.remove(seat) {
+                    worker.session.shutdown();
+                }
+                Ok(())
+            }
             None => Ok(()),
         }
     }
@@ -93,7 +100,12 @@ impl Runner {
                 true,
             );
         }
-        let text = reminder(&self.ctx(seat, binding), ob, asked);
+        let ctx = self.ctx(seat, binding);
+        let text = if self.workers[seat].scout {
+            ctx.inquiry(ob)
+        } else {
+            reminder(&ctx, ob, asked)
+        };
         let sent = self.workers.get_mut(seat).map(|w| w.session.send(&text));
         match sent {
             Some(Ok(delivery)) => {

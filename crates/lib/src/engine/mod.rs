@@ -1,3 +1,4 @@
+pub mod assist;
 pub(crate) mod distinct;
 mod guard;
 pub(crate) mod observer;
@@ -111,6 +112,7 @@ impl Store {
             distinct: false,
             repairs: allowance(),
             observer: Default::default(),
+            assist: false,
         };
         self.ledger
             .formations
@@ -133,6 +135,7 @@ impl Store {
     }
 
     pub fn close(&mut self, formation: &str) -> Outcome<Formation> {
+        self.reap(formation)?;
         let open = self
             .ledger
             .obligations

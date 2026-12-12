@@ -30,11 +30,11 @@ pub struct Santi {
 }
 
 impl Santi {
-    pub fn connect(boot: Boot) -> Outcome<Self> {
+    pub fn connect(boot: Boot, depth: &'static str) -> Outcome<Self> {
         let cfg = config::resolve(&boot.cwd, &boot.env);
         let client = Client::new(cfg);
         let (strand, confirmed) = client.open(&boot)?;
-        client.environ(&strand, &boot.cwd, &boot.env)?;
+        client.environ(&strand, &boot.cwd, &boot.env, depth)?;
         let (ctx, crx) = mpsc::channel();
         let (etx, erx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
