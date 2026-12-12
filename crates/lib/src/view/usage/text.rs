@@ -56,6 +56,9 @@ impl Report {
                 map.iter().map(|(k, s)| (k.as_str(), s)),
             );
         }
+        if let Some(responsibility) = &self.responsibility {
+            responsibility.render(&mut out);
+        }
         out.join("\n")
     }
 }

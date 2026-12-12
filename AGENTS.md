@@ -20,6 +20,16 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 四厂商测得字段：`santi` 汇总相关 `thinking` 轮次的 `input`/`cached`/`cache_write`/`output`/`reasoning`，显式 `total`/`total_tokens` 优先否则 `input+output`；`codex`/`grok`/`agy` 经共用 meter 识别 `inputTokens`、`cachedReadTokens`/`cacheReadInputTokens`、`cacheWriteTokens`/`cacheCreationInputTokens`、`outputTokens`、`reasoning` 与 `totalTokens`。`codex` 在 `turn/completed` 的 `/params/turn/usage` 或 `/params/usage` 上回退。任一轮均无用量字段则为 `None`/`unreported`。
 
+### Usage responsibility
+
+`hanlin usage --formation conv-vectors13 --responsibility` 查看文本证据。用 `hanlin --json usage --formation lineage-1212-1417 --responsibility --since 2026-12-12 --until 2026-12-13` 查看带入组窗口的 JSON。窗口按原 Implement 的创建时间入组，边界含端点。给定窗口时缺少创建时间的义务列入 `unknown_enrollment`，其余入组责任读到当前账本，包含窗口之后的回执与裁决。现有 usage、first_pass 和 vendor/tier 的统计范围各沿用原口径。
+
+`enrolled` 是按原 Implement ID 计的分母。`counts` 每项义务只进一类。合链仅用同编队的 `against`，相同产物、相同席位和相近时间均不构成关系。原委托及其显式 Repair 路径上只有唯一终点且必要义务已裁决时，才可据交卷 Binding 认定最终交付。平行修复终点、单有批准但缺交卷证据等情况保留 `unknown`。未结义务与执行失败分别展示，保留已经处置的历史状态。
+
+`first_binding` 依赖原席位的 Binding 序列及直接关联的观察或交卷。`observed_binding_transfers_at_least` 是原义务上有直接证据的不同 Binding 数减一（下限为零），可包含启动失败，实际开工看 `started` 回执。逐 Binding 展示派发、提醒、忙时追加、失败与迟到观察。`active_binding` 仅表示查询时席位持有人。辅助按显式子席工作或恢复记录取证，正式 Verify 单列。协调者署名可证明根席发帖，根席主持的恢复可由 `resume` 关联。自然人身份、根席手工改派、纠偏、代做和实际裁决者缺少结构化证据时保持未知。自动改派仅凭与原义务观察相连的 supply 记录归属。
+
+调度与开工分别取原义务最早被记录的对应观察，缺失的时间保持未知。裁决时点未持久化，已结链用已裁决责任的最晚创建时点给出可证下界。正文、产物、裁决理由及会话标识不进入责任投影。没有责任关联的板信号以全编队背景单列，空证据列表表示未观察到相应事实。辅助与介入次数本身不给出绩效判断。
+
 ### Core objects
 
 - **Formation**：有界协作单元，定义目标、席位、委派拓扑、完成权威、自动修复上限 `--repairs`（默认 `1`）、可选严格异构模型血统验证 `--distinct`，以及可选上游 Caller 回调和不可变 Origin。Origin 由 runtime、instance namespace、native session ID 组成；回调包含 vendor、target、mention cursor、settlement digest、error，并可含 Codex instance 与防重送 watermarks。

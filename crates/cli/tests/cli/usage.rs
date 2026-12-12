@@ -32,6 +32,7 @@ fn help() {
     assert!(stdout.contains("--vendor"), "{stdout}");
     assert!(stdout.contains("--tier"), "{stdout}");
     assert!(stdout.contains("--rates"), "{stdout}");
+    assert!(stdout.contains("--responsibility"), "{stdout}");
     assert!(stdout.contains("token"), "{stdout}");
     assert!(stdout.contains("rates.toml"), "{stdout}");
 }
@@ -96,15 +97,35 @@ fn aggregate() {
     assert_eq!(scoped["reported"], 1);
     assert!(scoped.get("by_seat").is_some());
     assert!(scoped.get("by_formation").is_none());
+    assert!(scoped.get("responsibility").is_none());
+    let evidence = h.run("usage|--formation|alpha|--responsibility");
+    assert_eq!(evidence["completed"], scoped["completed"]);
+    assert_eq!(evidence["responsibility"]["enrolled"], 1);
+    assert_eq!(evidence["responsibility"]["counts"]["unsettled"], 1);
+    assert_eq!(evidence["responsibility"]["chains"][0]["original"], oid1);
+    assert!(evidence["responsibility"]["chains"][0]["delivery"].is_null());
+    h.deny("usage|--responsibility", "--formation");
+    h.deny(
+        "usage|--formation|alpha|--responsibility|--since|20|--until|10",
+        "since must be at or before until",
+    );
     let text = h
         .command()
-        .args(["--home", s(&h.home), "usage", "--formation", "beta"])
+        .args([
+            "--home",
+            s(&h.home),
+            "usage",
+            "--formation",
+            "beta",
+            "--responsibility",
+        ])
         .output()
         .expect("text");
     assert!(text.status.success());
     let body = String::from_utf8_lossy(&text.stdout);
     assert!(body.contains("unreported"), "{body}");
     assert!(body.contains("by_seat"), "{body}");
+    assert!(body.contains("other_obligations"), "{body}");
     assert_eq!(fs::read(&ledger).expect("after"), before);
     let after = serde_json::from_slice::<Value>(&before).expect("j2");
     assert_eq!(after["revision"], rev);

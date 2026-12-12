@@ -1,5 +1,6 @@
 mod quality;
 mod rates;
+pub mod responsibility;
 mod scope;
 mod tally;
 mod text;
@@ -73,6 +74,8 @@ pub struct Report {
     pub seats: Option<BTreeMap<String, Stats>>,
     #[serde(rename = "deliveries")]
     pub quality: Quality,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub responsibility: Option<responsibility::Responsibility>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub costs: BTreeMap<String, f64>,
     #[serde(rename = "priced_turns")]
@@ -100,6 +103,26 @@ impl Store {
             return Err(Fault::new(Class::Missing, "unknown formation"));
         }
         Ok(tally(&self.ledger, &probe))
+    }
+
+    pub fn trace(&self, probe: Probe) -> Outcome<Report> {
+        let Some(formation) = probe.formation.as_deref() else {
+            return Err(Fault::new(
+                Class::Input,
+                "responsibility requires a formation",
+            ));
+        };
+        if matches!((probe.since, probe.until), (Some(since), Some(until)) if since > until) {
+            return Err(Fault::new(Class::Input, "since must be at or before until"));
+        }
+        let form = self
+            .ledger
+            .formations
+            .get(formation)
+            .ok_or_else(|| Fault::new(Class::Missing, "unknown formation"))?;
+        let mut report = tally(&self.ledger, &probe);
+        report.responsibility = Some(responsibility::project(&self.ledger, form, &probe));
+        Ok(report)
     }
 }
 
@@ -150,6 +173,7 @@ fn blank(probe: &Probe) -> Report {
         formations: probe.formation.is_none().then(BTreeMap::new),
         seats: probe.formation.is_some().then(BTreeMap::new),
         quality: Quality::default(),
+        responsibility: None,
         costs: BTreeMap::new(),
         priced: 0,
         subscribed: 0,
