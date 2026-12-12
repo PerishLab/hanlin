@@ -101,14 +101,15 @@ impl Runner {
             );
         }
         let ctx = self.ctx(seat, binding);
-        let text = if self.workers[seat].scout {
+        let mut text = if self.workers[seat].scout {
             ctx.inquiry(ob)
         } else {
             reminder(&ctx, ob, asked)
         };
-        if !self.claim(seat, (binding, ob.id))? {
+        let Some(context) = self.claim(seat, (binding, ob.id))? else {
             return Ok(());
-        }
+        };
+        context.append(&mut text);
         let sent = self.workers.get_mut(seat).map(|w| w.session.send(&text));
         match sent {
             Some(Ok(delivery)) => {

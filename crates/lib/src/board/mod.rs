@@ -202,6 +202,8 @@ impl Store {
             judged: None,
             blocks: Default::default(),
             relief: None,
+            basis: None,
+            attempts: Vec::new(),
         };
         self.ledger.obligations.insert(id, item.clone());
         Ok(item)

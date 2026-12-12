@@ -1,3 +1,8 @@
+#[path = "material/authority.rs"]
+mod authority;
+#[cfg(unix)]
+#[path = "material/decision.rs"]
+mod decision;
 #[cfg(unix)]
 #[path = "material/delivery.rs"]
 mod delivery;
@@ -26,7 +31,9 @@ impl Env {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
+        let binary = std::env::var_os("HANLIN_TEST_MATERIAL_BIN")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_hanlin").into());
+        let mut cmd = Command::new(binary);
         cmd.args(["--json", "--home"])
             .arg(&self.home)
             .args(args)

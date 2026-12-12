@@ -1,3 +1,4 @@
+use super::prompt::Brief;
 use super::{Config, Runner};
 use crate::engine::distinct::verifier;
 use crate::engine::profile::required;
@@ -160,7 +161,7 @@ impl Runner {
         ob: &Obligation,
         binding: &Binding,
         dispatch: bool,
-    ) -> Outcome<bool> {
+    ) -> Outcome<Option<Brief>> {
         let cwd = self.cfg.cwd.clone();
         let profile = Profile {
             formation: &ob.formation,
@@ -169,24 +170,27 @@ impl Runner {
             tier: Some(binding.snapshot.tier),
             cwd: &cwd,
         };
-        let mut moved = false;
-        let open = self.update(|store, form| {
-            if !store.dispatchable(form, &ob.seat, (binding.id, ob.id)) {
-                moved = true;
-                return Ok(());
-            }
-            moved = store.screen(&profile, binding, Some(ob))?;
-            if dispatch && !moved {
-                store.flight(form, &ob.seat, (binding.id, ob.id))?;
-                store.probe(
-                    (form, &ob.seat, binding.id),
-                    &binding.snapshot,
-                    crate::engine::quota::now(),
-                );
+        let mut context = None;
+        self.update(|store, form| {
+            let pair = (binding.id, ob.id);
+            if store.dispatchable(form, &ob.seat, pair)
+                && !store.screen(&profile, binding, Some(ob))?
+            {
+                context = Some(if dispatch {
+                    let context = store.register(form, &ob.seat, pair)?;
+                    store.probe(
+                        (form, &ob.seat, binding.id),
+                        &binding.snapshot,
+                        crate::engine::quota::now(),
+                    );
+                    context
+                } else {
+                    Brief::default()
+                });
             }
             Ok(())
         })?;
-        Ok(open && !moved)
+        Ok(context)
     }
 }
 

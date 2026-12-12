@@ -1,3 +1,7 @@
+mod decision;
+
+pub(super) use decision::Brief;
+
 use super::git;
 use crate::model::{Duty, Obligation, Post};
 use crate::template::GUIDANCE;

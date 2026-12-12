@@ -1,5 +1,5 @@
 use super::Dispatcher;
-use crate::action::{Edit, Materials};
+use crate::action::{Decisions, Edit, Materials};
 use hanlin::adaptor::caller::standalone;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::material::Edition;
@@ -8,6 +8,7 @@ use std::io;
 impl Dispatcher {
     pub(super) fn material(&self, action: Materials) -> Outcome<String> {
         match action {
+            Materials::Decision { action } => self.decision(action),
             Materials::List { formation } => self.query(|s| s.materials(&formation)),
             Materials::Read {
                 formation,
@@ -15,6 +16,24 @@ impl Dispatcher {
             } => self.query(|s| s.material(&formation, &reference)),
             Materials::Create(edit) => self.revise(edit, None),
             Materials::Update { edit, base } => self.revise(edit, Some(base)),
+        }
+    }
+
+    fn decision(&self, action: Decisions) -> Outcome<String> {
+        match action {
+            Decisions::Show { formation } => self.query(|s| s.decision(&formation)),
+            Decisions::Set {
+                formation,
+                reference,
+                base,
+            } => {
+                standalone()?;
+                self.mutate(|s| s.designate(&formation, base, Some(&reference)))
+            }
+            Decisions::Clear { formation, base } => {
+                standalone()?;
+                self.mutate(|s| s.designate(&formation, base, None))
+            }
         }
     }
 

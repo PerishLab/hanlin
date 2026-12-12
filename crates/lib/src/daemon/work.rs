@@ -92,8 +92,8 @@ impl Runner {
         let cold = !self.workers.contains_key(seat);
         if cold {
             match self.admit(ob, b, false) {
-                Ok(true) => {}
-                Ok(false) => return Ok(()),
+                Ok(Some(_)) => {}
+                Ok(None) => return Ok(()),
                 Err(err) => return self.refuse(ob, b.id, err),
             }
         }
@@ -147,11 +147,12 @@ impl Runner {
         } else {
             self.claim(seat, (b.id, ob.id))
         };
-        match ready {
-            Ok(true) => {}
-            Ok(false) => return Ok(()),
+        let context = match ready {
+            Ok(Some(context)) => context,
+            Ok(None) => return Ok(()),
             Err(err) => return self.refuse(ob, b.id, err),
-        }
+        };
+        context.append(&mut text);
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };

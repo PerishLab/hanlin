@@ -56,12 +56,13 @@ impl Runner {
                 .update(|s, form| s.deliver(form, seat, post.sequence))
                 .map(|_| ());
         }
-        let text = nudge(&self.ctx(seat, bid), post, decide);
+        let mut text = nudge(&self.ctx(seat, bid), post, decide);
         let obligation = decide.or_else(|| resume.map(|ob| ob.id));
         if let Some(oid) = obligation {
-            if !self.claim(seat, (bid, oid))? {
+            let Some(context) = self.claim(seat, (bid, oid))? else {
                 return Ok(());
-            }
+            };
+            context.append(&mut text);
         } else if self.closed()? {
             return Ok(());
         }

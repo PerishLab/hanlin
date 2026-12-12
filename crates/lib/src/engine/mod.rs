@@ -117,6 +117,7 @@ impl Store {
             observer: Default::default(),
             settlement: None,
             assist: false,
+            decision: Default::default(),
         };
         self.ledger
             .formations

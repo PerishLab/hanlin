@@ -82,13 +82,17 @@ impl Dispatcher {
                 binding,
                 artifact,
                 post,
+                basis,
             } => self.mutate(|s| {
-                s.submit(Submit {
-                    obligation,
-                    binding,
-                    artifact,
-                    post,
-                })
+                s.file(
+                    Submit {
+                        obligation,
+                        binding,
+                        artifact,
+                        post,
+                    },
+                    &basis,
+                )
             }),
             Work::Relieve {
                 obligation,
