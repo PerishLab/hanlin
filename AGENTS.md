@@ -48,6 +48,12 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 - **Obligation**：针对 Post 或 artifact、由目标 Seat 承担的实现、修复、独立验证或决策责任，驱动按需唤醒。
 - **Observation**：adaptor 报告的送达或执行事实（`queued`、`accepted`、`started`、`completed`、`unknown`、`failed`、`limited`、`auth`），与 Hanlin 记录的责任和审查判定分离。首次写入子进程管道记为 `queued`，Binding 处于 Waiting。后端确认执行后才记录 `started`、将 Binding 置为 Running 并开始计时。Turn 可附原生 `usage`、`elapsed_ms` 与墙钟 `at`；未报告字段保持 `null`，兼容旧账本。费率表只在 `usage` 查询时估值。
 
+### 接替进度
+
+`hanlin status --formation ID` 与旁观席增量共用 `progress`。协调者收到旁观提醒时，回调也附带发送时的进度快照。每项进度含义务状态、当前席位和绑定、交卷绑定、最新直接回执及其时间，以及当前与已被接替的最新失败。未关联义务的失败仅作为席位证据，回执的 `obligation` 为 `null`。缺少消费回执时，活动标记、排队和接收仅支持 `execution: unknown`。记录 ID 确定账本顺序，`at` 表示观察墙钟，单位为 epoch 毫秒。
+
+未结义务分别显示从创建和从当前绑定最近回执起的秒数。缺少可用时间时显示 `null`。旁观席按当前绑定的回执计时，并附提醒依据。初次分派尚无回执时，可提示义务自创建以来仍待处理。接替席无回执时保留进度未知。已被接替的失败只作为历史展示。旁观席用持久水位去重当前异常，仍受冷却时间限制。闭队后可查历史进度，旁观席停止唤醒和发帖。
+
 ### 履职评价
 
 `hanlin obligation evaluations --formation ID` 按原委托、实际义务和历史 Binding 展示评价。手动派发记录协调者，自动晋升 Verify 记录编队复核规则并由协调者评价。需回复 Post 及裁决发出的 Repair 记录实际派发 Binding 或协调者。派发绑定必须仍有效，且不能自评。接替者不能继承前任的评价或评价权。仅观察到辅助发帖时，不建立履职样本。

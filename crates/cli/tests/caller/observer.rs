@@ -29,6 +29,11 @@ for raw in sys.stdin:
     method = message["method"]
     if method != "session/prompt":
         replies = {"initialize": {"protocolVersion": 1}, "session/new": {"sessionId": "resident"}}
+        if method == "session/load":
+            replies[method] = {"sessionId": message["params"]["sessionId"]}
+            if observer:
+                with path.open("a", encoding="utf-8") as out:
+                    print(f'load {message["params"]["sessionId"]}', file=out)
         print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
                           "result": replies.get(method, {})}), flush=True)
         continue
@@ -150,6 +155,12 @@ fn friction() {
             .count(),
         1
     );
+    assert!(env.events().iter().any(|event| {
+        event["body"]
+            .as_str()
+            .unwrap()
+            .contains("Current obligation progress from the ledger")
+    }));
     assert!(
         store
             .ledger()
@@ -172,7 +183,8 @@ fn timeout() {
     assert_eq!(history.lines().collect::<Vec<_>>(), ["boot", "turn"]);
     let data: serde_json::Value =
         serde_json::from_slice(&fs::read(env.p("work/delta.json")).unwrap()).unwrap();
-    assert!(data["unsettled"][0]["unsettled_seconds"].as_u64().unwrap() >= 1);
+    assert!(data["timeouts"][0]["seconds"].as_u64().unwrap() >= 1);
+    assert!(data["progress"][0]["obligation_age_secs"].as_u64().unwrap() >= 1);
     assert!(data["observations"].as_array().unwrap().is_empty());
 }
 
