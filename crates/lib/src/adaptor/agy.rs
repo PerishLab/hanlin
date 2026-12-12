@@ -30,12 +30,13 @@ pub struct Agy {
 }
 
 impl Agy {
-    pub fn connect(boot: Boot) -> Outcome<Self> {
+    pub fn connect(boot: Boot, depth: &'static str) -> Outcome<Self> {
         let spec = Spawn {
             cwd: &boot.cwd,
             policy: boot.policy,
             effort: boot.effort.as_deref(),
             env: &boot.env,
+            depth,
         };
         let log = quota::Log::new();
         let mut argv: Vec<_> = args(boot.policy).iter().map(OsStr::new).collect();

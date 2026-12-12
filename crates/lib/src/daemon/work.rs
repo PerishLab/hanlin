@@ -1,10 +1,10 @@
 use super::prompt::{Envelope, Origin, brief, nudge, primer};
-use super::step::{Frame, fresh};
+use super::step::Frame;
 use super::{Runner, Worker, git};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Binding, Delivery, Duty, OBSERVER, Obligation, Observation, Post, SCOPE};
+use crate::model::{Binding, Delivery, Duty, OBSERVER, Obligation, Observation, SCOPE, SCOUT};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Instant, SystemTime};
@@ -43,15 +43,6 @@ impl Runner {
         }
     }
 
-    fn accept(&mut self, seat: &str, binding: u64, pair: (Delivery, String)) -> Outcome<()> {
-        let ob = self
-            .workers
-            .get(seat)
-            .and_then(|w| w.outstanding.keys().next().copied());
-        let item = self.note(seat, binding, ob, pair);
-        self.ackdispatch(seat, None, item)
-    }
-
     fn halt(&mut self, seat: &str, pair: (Delivery, String)) -> Outcome<()> {
         let Some((binding, ids)) = self
             .workers
@@ -76,16 +67,26 @@ impl Runner {
         if self.halted.contains(&(ob.id, b.id)) || self.staled.contains(&b.id) {
             return Ok(());
         }
+        if b.snapshot.entry == "closed" || b.depth != if b.survey { 2 } else { 1 } {
+            return Ok(());
+        }
         let seat = ob.seat.as_str();
         if self.workers.get(seat).is_some_and(|w| w.binding != b.id)
             && let Some(mut old) = self.workers.remove(seat)
         {
             old.session.shutdown();
         }
-        let idle = self
-            .workers
-            .get(seat)
-            .is_none_or(|w| !w.session.busy() && !w.outstanding.contains_key(&ob.id));
+        let resume = ob.resume.filter(|seq| {
+            snap.recipients
+                .get(seq)
+                .is_none_or(|parent| *parent == b.id)
+        });
+        let idle = self.workers.get(seat).is_none_or(|w| {
+            !w.session.busy()
+                && w.outstanding
+                    .get(&ob.id)
+                    .is_none_or(|sent| resume.is_some_and(|seq| seq > *sent))
+        });
         if !idle {
             return Ok(());
         }
@@ -116,12 +117,31 @@ impl Runner {
             cwd: c.as_deref(),
         });
         let ctx = self.ctx(seat, b.id);
-        let mut text = brief(&ctx, ob, pass);
-        if let Some(post) = snap.posts.iter().find(|p| ob.resume == Some(p.sequence)) {
+        let mut text = if b.survey {
+            ctx.inquiry(ob)
+        } else {
+            brief(&ctx, ob, pass)
+        };
+        if let Some(post) = snap.posts.iter().find(|p| resume == Some(p.sequence)) {
             text.push_str(&format!(
                 "\n\nResume this obligation following board post #{} from `{}`:\n{}",
                 post.sequence, post.author, post.body
             ));
+        }
+        let mut receipts = Vec::new();
+        if !b.survey {
+            let delivered = snap.delivered.get(seat);
+            for post in &snap.posts {
+                let received = resume == Some(post.sequence)
+                    || delivered.is_some_and(|posts| posts.contains(&post.sequence));
+                if !received
+                    && post.id > ob.id
+                    && snap.recipients.get(&post.sequence) == Some(&b.id)
+                {
+                    text.push_str(&format!("\n\n{}", nudge(&ctx, post, None)));
+                    receipts.push(post.sequence);
+                }
+            }
         }
         let ready = if cold {
             self.admit(ob, b, true)
@@ -143,10 +163,11 @@ impl Runner {
             Ok(delivery) => {
                 w.outstanding.insert(ob.id, snap.latest);
                 w.watermark = w.watermark.max(snap.latest);
-                let reference = ob.resume.or(ob.post);
+                let reference = resume.or(ob.post);
                 w.steered.extend(reference);
+                w.steered.extend(receipts.iter().copied());
                 let item = self.note(seat, b.id, Some(ob.id), (delivery, "dispatched".to_owned()));
-                self.ackdispatch(seat, reference, item)
+                self.ackdispatch(seat, receipts.into_iter().chain(reference), item)
             }
             Err(err) => self.abort(seat, b.id, (Some(ob.id), err)),
         }
@@ -155,7 +176,7 @@ impl Runner {
     pub(super) fn ackdispatch(
         &mut self,
         seat: &str,
-        post: Option<u64>,
+        posts: impl IntoIterator<Item = u64>,
         item: Observation,
     ) -> Outcome<()> {
         let observed = SystemTime::now();
@@ -175,7 +196,7 @@ impl Runner {
             .get(seat)
             .is_some_and(|w| w.binding == item.binding && w.session.productive());
         self.update(|s, form| {
-            if let Some(seq) = post {
+            for seq in posts {
                 s.deliver(form, seat, seq)?;
             }
             let item = s.turn(item, observed, continuing)?;
@@ -195,7 +216,10 @@ impl Runner {
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| self.cfg.cwd.clone());
         let mut env = b.snapshot.env.clone();
-        let guide = if seat == OBSERVER {
+        let guide = if b.survey {
+            env.insert(SCOUT.to_owned(), b.id.to_string());
+            super::prompt::SCOUT.to_owned()
+        } else if seat == OBSERVER {
             env.insert(SCOPE.to_owned(), b.id.to_string());
             super::observer::charter().to_owned()
         } else {
@@ -206,7 +230,7 @@ impl Runner {
                 b.snapshot.charter.as_deref(),
             )
         };
-        let mut session = Session::connect(Boot {
+        let boot = Boot {
             vendor: b.snapshot.vendor,
             model: b.snapshot.model.clone(),
             effort: b.snapshot.effort.clone(),
@@ -215,7 +239,12 @@ impl Runner {
             resume: b.session.clone(),
             policy: b.snapshot.policy,
             env,
-        })?;
+        };
+        let mut session = if b.survey {
+            Session::scout(boot)?
+        } else {
+            Session::connect(boot)?
+        };
         let (sid, conf) = session.identity();
         let info = Link {
             formation: self.cfg.formation.clone(),
@@ -246,71 +275,9 @@ impl Runner {
                 steered,
                 watermark: snap.map_or(0, |s| s.latest),
                 clock: None,
+                scout: b.survey,
             },
         );
         Ok(())
-    }
-
-    pub(super) fn push(&mut self, seat: &str, post: &Post, pending: &[Obligation]) -> Outcome<()> {
-        if pending
-            .iter()
-            .any(|ob| ob.seat == seat && ob.resume == Some(post.sequence))
-        {
-            return Ok(());
-        }
-        let Some((bid, busy)) = self
-            .workers
-            .get(seat)
-            .filter(|w| fresh(post, &w.seat, w.watermark, &w.steered))
-            .map(|w| (w.binding, w.session.busy()))
-        else {
-            return Ok(());
-        };
-        if !busy {
-            if !post.reply {
-                if let Some(w) = self.workers.get_mut(seat) {
-                    w.watermark = w.watermark.max(post.sequence);
-                    w.steered.insert(post.sequence);
-                }
-                self.update(|s, form| s.deliver(form, seat, post.sequence))?;
-            }
-            return Ok(());
-        }
-        let decide = post.reply.then(|| {
-            pending
-                .iter()
-                .find(|o| o.seat == seat && o.duty == Duty::Decide && o.post == Some(post.sequence))
-                .map(|o| o.id)
-        });
-        let decide = decide.flatten();
-        if post.reply && decide.is_none() {
-            if let Some(w) = self.workers.get_mut(seat) {
-                w.steered.insert(post.sequence);
-            }
-            return self
-                .update(|s, form| s.deliver(form, seat, post.sequence))
-                .map(|_| ());
-        }
-        let text = nudge(&self.ctx(seat, bid), post, decide);
-        if let Some(oid) = decide {
-            self.update(|s, form| s.flight(form, seat, (bid, oid)))?;
-        } else if self.closed()? {
-            return Ok(());
-        }
-        let Some(w) = self.workers.get_mut(seat) else {
-            return Ok(());
-        };
-        let fallback = decide.or_else(|| w.outstanding.keys().next().copied());
-        match w.session.send(&text) {
-            Ok(delivery) => {
-                w.steered.insert(post.sequence);
-                if let Some(oid) = decide {
-                    w.outstanding.insert(oid, post.sequence);
-                }
-                let item = self.note(seat, bid, decide, (delivery, "busy_append".to_owned()));
-                self.ackdispatch(seat, Some(post.sequence), item)
-            }
-            Err(err) => self.abort(seat, bid, (fallback, err)),
-        }
     }
 }

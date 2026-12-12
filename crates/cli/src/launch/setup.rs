@@ -22,6 +22,8 @@ pub struct Request {
     pub origin: Vec<String>,
     pub skip: bool,
     pub manual: bool,
+    pub assist: bool,
+    pub parent: Option<u64>,
 }
 
 pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {

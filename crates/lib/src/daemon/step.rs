@@ -13,6 +13,7 @@ pub struct Frame {
     pub held: bool,
     pub pending: Vec<Obligation>,
     pub posts: Vec<Post>,
+    pub(super) recipients: BTreeMap<u64, u64>,
     pub bindings: BTreeMap<String, Binding>,
     pub currents: BTreeMap<String, Option<u64>>,
     pub delivered: BTreeMap<String, BTreeSet<u64>>,
@@ -173,6 +174,10 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         .cloned()
         .collect();
     let latest = posts.last().map_or(0, |p| p.sequence);
+    let recipients = posts
+        .iter()
+        .filter_map(|post| store.recipient(post).map(|parent| (post.sequence, parent)))
+        .collect();
     let mut bindings = BTreeMap::new();
     let mut currents = BTreeMap::new();
     let mut delivered = BTreeMap::new();
@@ -190,6 +195,7 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         held,
         pending,
         posts,
+        recipients,
         bindings,
         currents,
         delivered,
@@ -207,6 +213,7 @@ fn empty() -> Frame {
         held: false,
         pending: Vec::new(),
         posts: Vec::new(),
+        recipients: BTreeMap::new(),
         bindings: BTreeMap::new(),
         currents: BTreeMap::new(),
         delivered: BTreeMap::new(),

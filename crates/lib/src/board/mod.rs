@@ -54,11 +54,20 @@ pub struct Review {
 
 impl Store {
     pub fn publish(&mut self, draft: Draft) -> Outcome<Post> {
+        if draft
+            .binding
+            .is_some_and(|id| self.noted(&draft.formation, id))
+        {
+            return Err(Fault::new(
+                Class::Policy,
+                "scout must return evidence through its obligation",
+            ));
+        }
         self.collaboration(&draft.formation, &draft.body)?;
         self.append(draft)
     }
 
-    fn append(&mut self, draft: Draft) -> Outcome<Post> {
+    pub(crate) fn append(&mut self, draft: Draft) -> Outcome<Post> {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
@@ -131,7 +140,7 @@ impl Store {
         self.queue(task, window, Some(Dispatch::Promotion))
     }
 
-    fn queue(
+    pub(crate) fn queue(
         &mut self,
         task: Task,
         window: Option<Window>,

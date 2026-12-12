@@ -3,8 +3,9 @@ use crate::action::Work;
 use crate::parse::kind;
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::{Block, Submit, Task};
-use hanlin::error::Outcome;
+use hanlin::error::{Class, Fault, Outcome};
 use hanlin::material;
+use std::env;
 
 impl Dispatcher {
     pub(super) fn work(&self, action: Work) -> Outcome<String> {
@@ -19,6 +20,7 @@ impl Dispatcher {
                 artifact,
                 against,
             } => {
+                deeper()?;
                 material::preflight(&self.dir, &formation, &summary)?;
                 if let Some(text) = &artifact {
                     material::preflight(&self.dir, &formation, text)?;
@@ -65,7 +67,10 @@ impl Dispatcher {
                     post,
                 })
             }),
-            Work::Judge(judgment) => self.judgment(judgment),
+            Work::Judge(judgment) => {
+                deeper()?;
+                self.judgment(judgment)
+            }
             Work::Evaluations {
                 formation,
                 original,
@@ -73,5 +78,21 @@ impl Dispatcher {
                 until,
             } => self.evaluations(formation, original, since, until),
         }
+    }
+}
+
+fn deeper() -> Outcome<()> {
+    match env::var("HANLIN_DEPTH") {
+        Ok(raw) => {
+            let text = raw.trim();
+            if text.is_empty() || text == "0" || text == "1" {
+                return Ok(());
+            }
+            Err(Fault::new(
+                Class::Policy,
+                "readonly scout cannot assign or judge",
+            ))
+        }
+        Err(_) => Ok(()),
     }
 }

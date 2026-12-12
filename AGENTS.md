@@ -52,7 +52,7 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 ## Invariants
 
-协调者在用户确立目标、授权及边界后，负责拆分、选模版、跟进和整合；仅目标改变、权限扩张或边界取舍未决时升级给用户。只允许一层委派：worker 继承 `HANLIN_DEPTH=1`，只有根协调者可运行 `commission` 或 `seat bind`；worker 通过 `@coordinator` 请求支持。执行活动、责任归属、artifact 审查是三个独立状态维度，不得合并成单一完成状态。
+协调者在用户确立目标、授权及边界后，负责拆分、选模版、跟进和整合；仅目标改变、权限扩张或边界取舍未决时升级给用户。默认只允许一层委派：worker 继承 `HANLIN_DEPTH=1`，只有根协调者可运行 `commission` 或 `seat bind`；worker 通过 `@coordinator` 请求支持。编队开关 `formation assist` 默认关闭。根协调者显式 `--enable` 后，持有活跃 Implement 责任的 depth 1、`heavy`、`author` 绑定可以用 `commission --assist --binding <id> --tier light --caller none --no-origin --template scout --summary <调查任务>` 同时打开最多两个未结 `light` scout。`standard`、`light`、`leader`、复核席、Observer、过期绑定和 scout 都不能开。serve 由有效 Binding 赋予 scout depth 2，普通 RPC 和 Santi 启动拒绝自行指定非法深度。scout 继承父 Binding 的工作目录，经常规模型适配器使用既有工具自主定位、阅读并查找反证。调查指令禁止改写业务文件、执行有副作用的操作、对外发布、调用厂商 swarm 或转派。工作区的只读行为依赖模型遵从指令。Hanlin 核验实际 Binding 并限制子席仅以自己的责任交证，禁止扩大权限、写材料、代父交卷或裁定。子席证据直接发帖回父席，根协调者可观察。未结 scout 挡住父席结清。父绑定释放、撤销、失效、换绑或编队关闭时收拢 scout。根协调者可用 `formation assist --takeover <seat>` 接管在途 scout。迟到回执不能改父产物，未知送达不重放。父席决定是否采纳并接受独立复核。模拟对照用于核对流程和计量，真实使用的收益仍待验证。执行活动、责任归属、artifact 审查是三个独立状态维度，不得合并成单一完成状态。
 
 ### Tier selection
 

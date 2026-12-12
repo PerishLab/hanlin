@@ -175,8 +175,12 @@ pub enum Command {
         formation: String,
         #[arg(long, help = hanlin::material::HELP)]
         goal: String,
-        #[arg(long)]
-        cwd: PathBuf,
+        #[arg(
+            long,
+            required_unless_present = "assist",
+            help = "Working directory. An assist inherits its parent binding cwd."
+        )]
+        cwd: Option<PathBuf>,
         #[arg(long)]
         template: String,
         #[arg(long, value_enum)]
@@ -192,13 +196,14 @@ pub enum Command {
         #[arg(
             long,
             value_enum,
-            conflicts_with = "pin",
+            conflicts_with_all = ["pin", "assist"],
             help = "Restrict the seat to this vendor"
         )]
         vendor: Option<Runtime>,
         #[arg(
             long,
             value_name = "vendor:model[@effort]",
+            conflicts_with = "assist",
             help = "Pin the seat to an exact candidate (for santi use santi:<provider>/<family>/<scenario>[@effort])"
         )]
         pin: Option<String>,
@@ -236,6 +241,17 @@ pub enum Command {
             help = "Skip automatic background hanlin serve launch"
         )]
         manual: bool,
+        #[arg(
+            long,
+            help = "Open one light scout for investigation. Requires an active depth-1 heavy author binding, formation assist, --tier light, --caller none and --no-origin. The model receives read-only instructions and keeps its investigation tools."
+        )]
+        assist: bool,
+        #[arg(
+            long,
+            requires = "assist",
+            help = "Active depth-1 heavy author binding authorizing this scout"
+        )]
+        binding: Option<u64>,
     },
     Skill {
         #[command(subcommand)]

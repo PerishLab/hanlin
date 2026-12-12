@@ -1,3 +1,4 @@
+mod assist;
 mod evaluation;
 mod material;
 mod observer;
@@ -203,6 +204,12 @@ impl Dispatcher {
                 let source = origin(&parts)?;
                 self.query(|s| Ok(s.formations(source.as_ref())))
             }
+            Team::Assist {
+                id,
+                enable,
+                disable,
+                adopt,
+            } => self.assist(id, enable, disable, adopt),
         }
     }
 

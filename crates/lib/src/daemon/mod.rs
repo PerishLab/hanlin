@@ -1,5 +1,6 @@
 mod finish;
 mod git;
+mod mention;
 mod notify;
 mod observer;
 pub mod prompt;
@@ -43,6 +44,7 @@ struct Worker {
     steered: BTreeSet<u64>,
     watermark: u64,
     clock: Option<Instant>,
+    scout: bool,
 }
 
 struct Runner {
@@ -238,7 +240,7 @@ impl Runner {
         let seats: Vec<String> = self.workers.keys().cloned().collect();
         for seat in seats.into_iter().filter(|seat| seat != OBSERVER) {
             for post in &snap.posts {
-                self.push(&seat, post, &snap.pending)?;
+                self.push(&seat, post, &snap)?;
             }
         }
         let stalled = !self.staled.is_empty()
@@ -263,6 +265,9 @@ impl Runner {
         Store::query(&self.cfg.home, |s| {
             s.opened(&self.cfg.formation)?;
             s.membership(&b.snapshot)?;
+            if b.survey {
+                s.investigation(ob, b.id)?;
+            }
             if ob.duty == Duty::Verify {
                 s.independence(&self.cfg.formation, ob.id, (b.id, &b.worker))?;
             }
@@ -296,7 +301,7 @@ impl Runner {
         for (seat, b) in snap
             .bindings
             .iter()
-            .filter(|(seat, _)| seat.as_str() != OBSERVER)
+            .filter(|(seat, b)| seat.as_str() != OBSERVER && (b.depth == 1 || b.survey))
         {
             let live = self.workers.get(seat).is_some_and(|w| w.binding == b.id);
             if !live && (b.activity == Activity::Running || crate::view::outstanding(b)) {

@@ -11,6 +11,7 @@ pub struct Spawn<'a> {
     pub policy: Policy,
     pub effort: Option<&'a str>,
     pub env: &'a BTreeMap<String, String>,
+    pub depth: &'static str,
 }
 
 pub(crate) fn python() -> &'static str {
@@ -53,7 +54,7 @@ pub fn launch(
     };
     cmd.args(args)
         .current_dir(spec.cwd)
-        .env("HANLIN_DEPTH", "1")
+        .env("HANLIN_DEPTH", spec.depth)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

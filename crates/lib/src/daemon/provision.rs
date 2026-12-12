@@ -202,6 +202,9 @@ impl Store {
         ) else {
             return Ok(false);
         };
+        if binding.survey {
+            return Err(crate::engine::quota::blocked(&cause));
+        }
         if work.is_some_and(|ob| {
             matches!(ob.duty, Duty::Implement | Duty::Repair)
                 && self.ledger.observations.iter().any(|prior| {
@@ -242,6 +245,9 @@ impl Store {
         let Some(mut slot) = self.opened(cfg.formation)?.seats.get(seat).cloned() else {
             return Ok(());
         };
+        if slot.role == "scout" {
+            return Ok(());
+        }
         let want = verifier(&slot).then(|| required(self, cfg, seat, &slot));
         if let Some(binding) = drifted(&slot, want) {
             self.release(cfg.formation, seat, binding)?;
@@ -291,6 +297,9 @@ impl Store {
             outstanding: BTreeSet::new(),
             snapshot,
             constraint: None,
+            depth: 1,
+            sponsor: None,
+            survey: false,
         });
         Ok(id)
     }

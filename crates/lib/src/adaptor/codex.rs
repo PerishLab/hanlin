@@ -39,7 +39,7 @@ pub struct Codex {
 }
 
 impl Codex {
-    pub fn connect(boot: Boot) -> Outcome<Self> {
+    pub fn connect(boot: Boot, depth: &'static str) -> Outcome<Self> {
         let mut args = ARGS.to_vec();
         let opt = boot
             .effort
@@ -53,6 +53,7 @@ impl Codex {
             policy: boot.policy,
             effort: boot.effort.as_deref(),
             env: &boot.env,
+            depth,
         };
         let mut child = launch("HANLIN_MOCK_CODEX", "codex", &args, spec)?;
         let stdin = child

@@ -14,6 +14,7 @@ pub use usage::Usage;
 pub use window::{Timing, Window};
 
 pub use observer::{OBSERVER, Observer, SCOPE};
+pub const SCOUT: &str = "HANLIN_SCOUT";
 pub(crate) use observer::{Watermark, epoch};
 pub use origin::Origin;
 pub use view::{Inbox, Slot, View};
@@ -99,6 +100,12 @@ pub struct Binding {
     pub snapshot: Snapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraint: Option<Constraint>,
+    #[serde(default = "layer", skip_serializing_if = "layered")]
+    pub depth: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sponsor: Option<u64>,
+    #[serde(default, skip_serializing_if = "idle")]
+    pub survey: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -173,6 +180,20 @@ pub struct Formation {
     pub repairs: usize,
     #[serde(default)]
     pub observer: Observer,
+    #[serde(default, skip_serializing_if = "idle")]
+    pub assist: bool,
+}
+
+fn layer() -> u8 {
+    1
+}
+
+fn layered(depth: &u8) -> bool {
+    *depth == 1
+}
+
+fn idle(flag: &bool) -> bool {
+    !*flag
 }
 
 pub fn allowance() -> usize {

@@ -95,6 +95,7 @@ impl Client {
         strand: &str,
         cwd: &Path,
         extra: &BTreeMap<String, String>,
+        depth: &str,
     ) -> Outcome<()> {
         for (key, val) in extra {
             if secret(key) {
@@ -102,7 +103,7 @@ impl Client {
             }
             self.setenv(strand, key, val)?;
         }
-        self.setenv(strand, "HANLIN_DEPTH", "1")?;
+        self.setenv(strand, "HANLIN_DEPTH", depth)?;
         let dir = cwd.display().to_string();
         self.setenv(strand, "HANLIN_CWD", &dir)?;
         Ok(())

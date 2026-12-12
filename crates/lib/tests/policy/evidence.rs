@@ -1,6 +1,8 @@
 use crate::{boot, event, lockenv};
-use hanlin::adaptor::{Event, Evidence, Session};
+use hanlin::adaptor::{Boot, Event, Evidence, Session};
+use hanlin::error::Class;
 use hanlin::model::{Policy, Vendor};
+use std::collections::BTreeMap;
 use std::fs;
 use tempfile::tempdir;
 
@@ -145,5 +147,38 @@ fn capture() {
         std::env::remove_var("HANLIN_MOCK_CODEX");
         std::env::remove_var("HANLIN_MOCK_GROK");
         std::env::remove_var("HANLIN_EV_MODE");
+    }
+}
+
+#[test]
+fn layers() {
+    let dir = tempdir().expect("temp");
+    for vendor in [Vendor::Agy, Vendor::Codex, Vendor::Grok, Vendor::Santi] {
+        for depth in ["0", "2", "3", "-1", "invalid", ""] {
+            let mut env = BTreeMap::new();
+            env.insert("HANLIN_DEPTH".to_owned(), depth.to_owned());
+            if vendor == Vendor::Santi {
+                env.insert("SANTI_BASE_URL".to_owned(), "http://127.0.0.1:9".to_owned());
+            }
+            let err = match Session::connect(Boot {
+                vendor,
+                model: "m".to_owned(),
+                effort: None,
+                cwd: dir.path().to_path_buf(),
+                primer: String::new(),
+                resume: None,
+                policy: Policy::Autonomous,
+                env,
+            }) {
+                Err(err) => err,
+                Ok(_) => panic!("opened {vendor:?} depth {depth}"),
+            };
+            assert_eq!(err.class, Class::Policy, "{vendor:?} {depth}");
+            assert!(
+                err.detail.contains("only depth 1 sessions are opened"),
+                "{}",
+                err.detail
+            );
+        }
     }
 }
