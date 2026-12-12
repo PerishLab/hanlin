@@ -3,6 +3,7 @@ mod idle;
 #[cfg(windows)]
 mod job;
 mod quota;
+mod reassign;
 mod revoke;
 mod subscription;
 

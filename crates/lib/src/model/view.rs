@@ -1,5 +1,6 @@
 use super::{
-    Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, State, Status,
+    Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, Reassignment, State,
+    Status,
 };
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,8 @@ pub struct View {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "supply_events")]
     pub supply: Vec<Audit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reassignments: Vec<Reassignment>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

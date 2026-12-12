@@ -51,25 +51,28 @@ impl Runner {
                 .map(|_| ());
         }
         let text = nudge(&self.ctx(seat, bid), post, decide);
-        if let Some(oid) = decide {
-            self.update(|s, form| s.flight(form, seat, (bid, oid)))?;
+        let obligation = decide.or_else(|| resume.map(|ob| ob.id));
+        if let Some(oid) = obligation {
+            if !self.claim(seat, (bid, oid))? {
+                return Ok(());
+            }
         } else if self.closed()? {
             return Ok(());
         }
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
-        let fallback = decide.or_else(|| w.outstanding.keys().next().copied());
+        let fallback = obligation.or_else(|| w.outstanding.keys().next().copied());
         match w.session.send(&text) {
             Ok(delivery) => {
                 w.steered.insert(post.sequence);
-                if let Some(oid) = decide.or_else(|| resume.map(|ob| ob.id)) {
+                if let Some(oid) = obligation {
                     w.outstanding.insert(oid, post.sequence);
                 }
                 let item = self.note(seat, bid, decide, (delivery, "busy_append".to_owned()));
                 self.ackdispatch(seat, Some(post.sequence), item)
             }
-            Err(err) => self.abort(seat, bid, (fallback, err)),
+            Err(err) => self.uncertain(seat, bid, fallback, err),
         }
     }
 }

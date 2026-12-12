@@ -1,7 +1,6 @@
-mod profile;
-
 use super::{Config, Runner};
 use crate::engine::distinct::verifier;
+use crate::engine::profile::required;
 use crate::engine::{Profile, Request};
 use crate::error::{Fault, Outcome};
 use crate::model::{
@@ -10,7 +9,6 @@ use crate::model::{
 };
 use crate::store::Store;
 use crate::template::sanitize;
-use profile::required;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -173,6 +171,10 @@ impl Runner {
         };
         let mut moved = false;
         let open = self.update(|store, form| {
+            if !store.dispatchable(form, &ob.seat, (binding.id, ob.id)) {
+                moved = true;
+                return Ok(());
+            }
             moved = store.screen(&profile, binding, Some(ob))?;
             if dispatch && !moved {
                 store.flight(form, &ob.seat, (binding.id, ob.id))?;
@@ -295,6 +297,7 @@ impl Store {
             lifecycle: Lifecycle::Stale,
             activity: Activity::Unknown,
             outstanding: BTreeSet::new(),
+            flights: Default::default(),
             snapshot,
             constraint: None,
             depth: 1,

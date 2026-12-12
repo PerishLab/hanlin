@@ -1,10 +1,12 @@
 use super::Dispatcher;
-use crate::action::Work;
-use crate::parse::kind;
+use crate::action::{Handoff, Work};
+use crate::parse::{kind, pair, runtime};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::{Block, Submit, Task};
+use hanlin::engine::Reassign;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::material;
+use hanlin::model::Constraint;
 use std::env;
 
 impl Dispatcher {
@@ -41,6 +43,7 @@ impl Dispatcher {
                     )
                 })
             }
+            Work::Reassign(change) => self.reassign(change),
             Work::Block {
                 obligation,
                 binding,
@@ -77,6 +80,25 @@ impl Dispatcher {
                 since,
                 until,
             } => self.evaluations(formation, original, since, until),
+        }
+    }
+
+    fn reassign(&self, change: Handoff) -> Outcome<String> {
+        let supply = match (change.vendor, change.pin.as_deref()) {
+            (Some(vendor), None) => Constraint::Vendor(runtime(vendor)),
+            (None, Some(pin)) => Constraint::Pin(pair(pin)?),
+            _ => return Err(Fault::new(Class::Input, "specify one of --vendor or --pin")),
+        };
+        let request = Reassign {
+            obligation: change.obligation,
+            binding: change.binding,
+            supply,
+        };
+        if let Some(token) = change.confirm {
+            standalone()?;
+            self.mutate(|s| s.reassign(&request, &token))
+        } else {
+            self.query(|s| s.preview(&request))
         }
     }
 }

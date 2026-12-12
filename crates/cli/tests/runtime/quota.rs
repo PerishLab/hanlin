@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::fs;
 use std::process::Command;
 
-const AGY: &str = r#"import json, os, pathlib, sys
+pub(super) const AGY: &str = r#"import json, os, pathlib, sys
 mode = os.environ["HANLIN_MOCK_MODE"]
 args = sys.argv[1:]
 log = pathlib.Path(args[args.index("--log-file") + 1]) if "--log-file" in args else pathlib.Path("../agy.log")

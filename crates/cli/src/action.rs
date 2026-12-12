@@ -222,6 +222,11 @@ pub enum Work {
         against: Option<u64>,
     },
     #[command(
+        about = "Preview or confirm a durable supply change on the same pending obligation",
+        after_long_help = "Inspect the preview and reconcile prior work before confirming. The seat keeps the exact reported candidate across serve restarts. Use status to read the applied receipt. If serve is stopped, resume it with the existing configuration."
+    )]
+    Reassign(Handoff),
+    #[command(
         about = "Pause a pending obligation while awaiting a board reply, keeping the worker session hot"
     )]
     Block {
@@ -257,6 +262,44 @@ pub enum Work {
         #[arg(long, help = "Inclusive upper bound on original obligation creation")]
         until: Option<String>,
     },
+}
+
+#[derive(Args)]
+pub struct Handoff {
+    #[arg(long)]
+    pub obligation: u64,
+    #[arg(
+        long,
+        help = "Expected current binding, or latest binding of a vacant seat"
+    )]
+    pub binding: u64,
+    #[arg(
+        long,
+        value_enum,
+        required_unless_present = "pin",
+        conflicts_with = "pin"
+    )]
+    pub vendor: Option<Runtime>,
+    #[arg(
+        long,
+        value_name = "vendor:model[@effort]",
+        required_unless_present = "vendor"
+    )]
+    pub pin: Option<String>,
+    #[arg(
+        long,
+        required_unless_present = "confirm",
+        conflicts_with = "confirm",
+        help = "Read the exact candidate and confirmation without changing the ledger"
+    )]
+    pub preview: bool,
+    #[arg(
+        long,
+        value_name = "TOKEN",
+        required_unless_present = "preview",
+        help = "Confirm the matching preview as coordinator"
+    )]
+    pub confirm: Option<String>,
 }
 
 #[derive(Args)]
