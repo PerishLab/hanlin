@@ -1,3 +1,11 @@
+mod closure;
+mod lab;
+mod object;
+mod race;
+mod refusal;
+mod reminder;
+mod repair;
+mod sibling;
 mod snapshot;
 use hanlin::board::{Draft, Submit, Task};
 use hanlin::daemon::lift;

@@ -249,6 +249,19 @@ pub enum Work {
         #[arg(long)]
         post: Option<u64>,
     },
+    #[command(
+        about = "Close a failed review or an answered duplicate reminder after checking substitute evidence"
+    )]
+    Relieve {
+        #[arg(long)]
+        obligation: u64,
+        #[arg(long)]
+        substitute: u64,
+        #[arg(long, help = hanlin::material::HELP)]
+        reason: String,
+        #[arg(long)]
+        key: String,
+    },
     #[command(about = "Judge a delivery or record a dispatcher's evidence-backed evaluation")]
     Judge(Judgment),
     #[command(about = "Read evaluation samples, evidence and independent counts")]

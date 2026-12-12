@@ -90,6 +90,12 @@ fn obligation(lines: &mut Vec<String>, ob: &Entry, indent: &str) {
             reroute.audit, reroute.previous, reroute.next, reroute.observation, reroute.at
         ));
     }
+    if let Some(relief) = &ob.basis {
+        lines.push(format!(
+            "{indent}  relief=#{} substitute=#{} formation={} reason={:?}",
+            relief.id, relief.substitute, relief.formation, relief.reason
+        ));
+    }
 }
 
 fn post(post: &Signal) -> String {

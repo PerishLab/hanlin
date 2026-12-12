@@ -238,6 +238,7 @@ pub enum State {
     Approved,
     Rejected,
     Canceled,
+    Relieved,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -270,6 +271,26 @@ pub struct Obligation {
     pub(crate) judged: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) blocks: BTreeMap<u64, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relief: Option<u64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Relief {
+    pub id: u64,
+    pub formation: String,
+    pub obligation: u64,
+    pub substitute: u64,
+    #[serde(
+        default,
+        rename = "substitute_formation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub other: String,
+    pub reason: String,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -319,6 +340,8 @@ pub struct Ledger {
     pub observations: Vec<Observation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assessments: Vec<Assessment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reliefs: Vec<Relief>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, BTreeMap<String, BTreeMap<u64, String>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

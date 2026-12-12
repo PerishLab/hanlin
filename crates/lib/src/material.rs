@@ -1,5 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Material, Revision};
+use crate::model::{Ledger, Material, Revision};
 use crate::store::Store;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -144,6 +144,53 @@ impl Store {
 
     fn history(&self, formation: &str, name: &str) -> Option<&BTreeMap<u64, String>> {
         self.ledger.materials.get(formation)?.get(name)
+    }
+}
+
+impl Ledger {
+    pub(crate) fn stable<'a>(&'a self, formation: &str, text: &str) -> Outcome<Vec<&'a str>> {
+        self.walk(formation, text, true)
+    }
+
+    fn walk<'a>(&'a self, formation: &str, text: &str, fixed: bool) -> Outcome<Vec<&'a str>> {
+        let mut rest = text;
+        let mut found = Vec::new();
+        while let Some((_, tail)) = rest.split_once(PREFIX) {
+            let (reference, after) = tail.split_once("]]").ok_or_else(|| {
+                Fault::new(
+                    Class::Input,
+                    "unclosed material reference; use [[material:NAME]]",
+                )
+            })?;
+            found.push(self.lookup(formation, reference, fixed)?);
+            rest = after;
+        }
+        Ok(found)
+    }
+
+    fn lookup<'a>(&'a self, formation: &str, reference: &str, fixed: bool) -> Outcome<&'a str> {
+        let (label, revision) = match reference.split_once('@') {
+            Some((label, raw)) => (label, Some(number(raw)?)),
+            None => (reference, None),
+        };
+        name(label)?;
+        let history = self
+            .materials
+            .get(formation)
+            .and_then(|items| items.get(label));
+        let body = match revision {
+            Some(revision) => history.and_then(|item| item.get(&revision)),
+            None if fixed => history
+                .filter(|item| item.len() == 1)
+                .and_then(|item| item.values().next()),
+            None => history.and_then(|item| item.last_key_value().map(|(_, body)| body)),
+        };
+        body.map(String::as_str).ok_or_else(|| {
+            Fault::new(
+                Class::Missing,
+                format!("material {reference:?} not found in formation {formation:?}"),
+            )
+        })
     }
 }
 

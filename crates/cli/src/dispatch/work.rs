@@ -2,11 +2,12 @@ use super::Dispatcher;
 use crate::action::{Handoff, Work};
 use crate::parse::{kind, pair, runtime};
 use hanlin::adaptor::caller::standalone;
-use hanlin::board::{Block, Submit, Task};
+use hanlin::board::{Block, Order, Submit, Task};
 use hanlin::engine::Reassign;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::material;
 use hanlin::model::Constraint;
+use hanlin::store::Store;
 use std::env;
 
 impl Dispatcher {
@@ -70,6 +71,30 @@ impl Dispatcher {
                     post,
                 })
             }),
+            Work::Relieve {
+                obligation,
+                substitute,
+                reason,
+                key,
+            } => {
+                standalone()?;
+                let formation = Store::query(&self.dir, |s| {
+                    s.ledger()
+                        .obligations
+                        .get(&obligation)
+                        .map(|item| item.formation.clone())
+                        .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))
+                })?;
+                material::preflight(&self.dir, &formation, &reason)?;
+                self.mutate(|s| {
+                    s.relieve(Order {
+                        obligation,
+                        substitute,
+                        reason,
+                        key,
+                    })
+                })
+            }
             Work::Judge(judgment) => {
                 deeper()?;
                 self.judgment(judgment)
