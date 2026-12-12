@@ -1,10 +1,10 @@
 use super::Tier;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const OBSERVER: &str = "observer";
 pub const SCOPE: &str = "HANLIN_OBSERVER";
+pub const THRESHOLD: u64 = 600;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -13,11 +13,8 @@ pub struct Observer {
     pub tier: Tier,
     #[serde(rename = "after_secs")]
     pub after: u64,
-    #[serde(rename = "cooldown_secs")]
-    pub interval: u64,
-    pub(crate) watermark: Watermark,
-    pub(crate) wake: Option<u64>,
-    pub(crate) flight: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<Retrospective>,
 }
 
 impl Default for Observer {
@@ -25,32 +22,55 @@ impl Default for Observer {
         Self {
             enabled: true,
             tier: Tier::Standard,
-            after: 720,
-            interval: 180,
-            watermark: Watermark::default(),
-            wake: None,
-            flight: None,
+            after: THRESHOLD,
+            review: None,
         }
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct Watermark {
-    pub observation: u64,
-    pub bindings: BTreeSet<u64>,
-    pub reviews: BTreeSet<u64>,
-    pub blocks: BTreeSet<u64>,
-    pub post: u64,
-    #[serde(rename = "progress_timeouts")]
-    pub timers: BTreeMap<u64, Timeout>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Disabled,
+    Skipped,
+    Preparing,
+    Sending,
+    #[serde(rename = "completed_with_findings")]
+    Findings,
+    #[serde(rename = "completed_without_findings")]
+    Silent,
+    Failed,
+    #[serde(rename = "timed_out")]
+    Timeout,
+    Unknown,
+}
+
+impl Verdict {
+    pub(crate) fn pending(self) -> bool {
+        matches!(self, Self::Preparing | Self::Sending)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Timeout {
+pub struct Retrospective {
+    pub id: u64,
+    pub outcome: Verdict,
+    #[serde(rename = "business_elapsed_ms")]
+    pub elapsed: Option<u64>,
+    pub deadline: Option<u64>,
     pub binding: Option<u64>,
-    pub observation: Option<u64>,
-    pub bucket: u64,
+    pub post: Option<u64>,
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "last_startup_failure")]
+    pub(crate) failure: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) report: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) through: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "settled_at")]
+    pub(crate) settlement: Option<u64>,
 }
 
 pub(crate) fn epoch(time: SystemTime) -> Option<u64> {

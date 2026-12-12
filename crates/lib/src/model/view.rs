@@ -1,6 +1,6 @@
 use super::{
-    Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, Reassignment, State,
-    Status,
+    Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, Reassignment,
+    Retrospective, State, Status,
 };
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,9 @@ pub struct View {
     pub supply: Vec<Audit>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reassignments: Vec<Reassignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "close_review")]
+    pub retrospective: Option<Retrospective>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

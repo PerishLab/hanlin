@@ -14,9 +14,9 @@ pub use material::{Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
-pub use observer::{OBSERVER, Observer, SCOPE};
+pub use observer::{OBSERVER, Observer, Retrospective, SCOPE, THRESHOLD, Verdict};
 pub const SCOUT: &str = "HANLIN_SCOUT";
-pub(crate) use observer::{Timeout, Watermark, epoch};
+pub(crate) use observer::epoch;
 pub use origin::Origin;
 pub use reassignment::{Plan, Reassignment};
 pub use view::{Attribution, Inbox, Progress, Receipt, Slot, View};
@@ -184,6 +184,9 @@ pub struct Formation {
     pub repairs: usize,
     #[serde(default)]
     pub observer: Observer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "business_settled_at")]
+    pub settlement: Option<u64>,
     #[serde(default, skip_serializing_if = "idle")]
     pub assist: bool,
 }

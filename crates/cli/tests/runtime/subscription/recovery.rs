@@ -95,49 +95,59 @@ fn warm() {
 #[test]
 fn observer() {
     let env = Sandbox::new();
-    env.template("agy", AGY);
     env.mixed("both");
-    let prime = env.work("origin", "observer-quota");
-    let trial = env.work("trial", "observer-trial");
-    env.ok(&format!(
-        "{}|--observer-after|1",
-        env.commission("origin", "agy", &prime)
-            .replace("|--no-observer", "")
-    ));
-    {
-        let _daemon = env.daemon("origin", "agy", &prime);
-        until(|| {
-            let view = env.status("origin");
-            view["supply_events"].as_array().is_some_and(|events| {
-                events
-                    .iter()
-                    .any(|event| event["seat"] == "observer" && event["kind"] == "exhausted")
-            })
-        });
-        fs::write(prime.join("complete"), "").expect("finish author");
-        assert_eq!(env.wait("origin")["reviews"][0]["artifact"], "artifact:agy");
-    }
-    env.due();
-    env.ok(&format!(
-        "{}|--observer-after|1|--pin|{CODEX}",
-        env.commission("trial", "both", &trial)
-            .replace("|--no-observer", "")
-    ));
-    let _daemon = env.daemon("trial", "both", &trial);
-    until(|| {
-        let view = env.status("trial");
-        view["supply_events"].as_array().is_some_and(|events| {
-            events
-                .iter()
-                .any(|event| event["seat"] == "observer" && event["kind"] == "recovered")
-        })
-    });
-    assert!(env.book()["quotas"].is_null());
-    fs::write(trial.join("complete"), "").expect("finish author");
+    let close = |name: &str, template: &str, mode: &str| {
+        let work = env.work(name, "ok");
+        env.ok(&format!(
+            "{}|--observer-after|1|--pin|{CODEX}",
+            env.commission(name, template, &work)
+                .replace("|--no-observer", "")
+        ));
+        let view = env.status(name);
+        let id = view["waiting"][0]["id"].as_u64().unwrap();
+        env.ok(&format!(
+            "obligation|judge|--obligation|{id}|--approved|true|--detail|settled"
+        ));
+        let ledger = env.root.path().join("ledger");
+        let cwd = ledger.join("observer");
+        fs::create_dir_all(&cwd).unwrap();
+        fs::write(cwd.join("mode"), mode).unwrap();
+        let mut book = env.book();
+        let end = book["formations"][name]["business_settled_at"]
+            .as_u64()
+            .unwrap();
+        book["obligations"][id.to_string()]["created"] = (end - 1001).into();
+        fs::write(
+            ledger.join("ledger.json"),
+            serde_json::to_vec(&book).unwrap(),
+        )
+        .unwrap();
+        env.ok(&format!("formation|close|--id|{name}"))
+    };
     assert_eq!(
-        env.wait("trial")["reviews"][0]["artifact"],
-        "artifact:codex"
+        close("origin", "both", "observer-quota")["observer"]["review"]["outcome"],
+        "failed"
     );
+    assert!(
+        env.status("origin")["supply_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["seat"] == "observer" && event["kind"] == "exhausted")
+    );
+    env.due();
+    assert_eq!(
+        close("trial", "both", "ok")["observer"]["review"]["outcome"],
+        "completed_without_findings"
+    );
+    assert!(
+        env.status("trial")["supply_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["seat"] == "observer" && event["kind"] == "recovered")
+    );
+    assert!(env.book()["quotas"].is_null());
 }
 
 #[test]

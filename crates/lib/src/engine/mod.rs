@@ -115,6 +115,7 @@ impl Store {
             distinct: false,
             repairs: allowance(),
             observer: Default::default(),
+            settlement: None,
             assist: false,
         };
         self.ledger
@@ -137,7 +138,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn close(&mut self, formation: &str) -> Outcome<Formation> {
+    pub(crate) fn closable(&mut self, formation: &str) -> Outcome<()> {
         self.reap(formation)?;
         let open = self
             .ledger
@@ -150,6 +151,11 @@ impl Store {
                 "unresolved obligations block close",
             ));
         }
+        Ok(())
+    }
+
+    pub fn close(&mut self, formation: &str) -> Outcome<Formation> {
+        self.closable(formation)?;
         let item = self
             .ledger
             .formations
@@ -295,7 +301,7 @@ pub(crate) fn missing(kind: &str, name: &str) -> Fault {
     Fault::new(Class::Missing, format!("unknown {kind}: {name}"))
 }
 
-fn blocks(ob: &Obligation) -> bool {
+pub(crate) fn blocks(ob: &Obligation) -> bool {
     matches!(ob.state, State::Pending | State::Blocked)
         || (ob.state == State::Submitted && matches!(ob.duty, Duty::Implement | Duty::Repair))
 }

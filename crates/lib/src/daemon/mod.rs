@@ -12,9 +12,10 @@ mod work;
 use crate::adaptor::{Evidence, Session};
 use crate::error::Outcome;
 use crate::model::{
-    Activity, Binding, Delivery, Duty, OBSERVER, Obligation, Observation, Tier, Vendor, epoch,
+    Activity, Binding, Delivery, Duty, OBSERVER, Obligation, Observation, Tier, Vendor,
 };
 use crate::store::Store;
+pub use observer::close;
 pub use provision::{preflight, provision};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -53,8 +54,6 @@ struct Runner {
     halted: BTreeSet<(u64, u64)>,
     staled: BTreeSet<u64>,
     failures: Failures,
-    began: u64,
-    observing: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -80,8 +79,6 @@ pub fn serve(cfg: Config) -> Outcome<bool> {
         halted: BTreeSet::new(),
         staled: BTreeSet::new(),
         failures: Failures::default(),
-        began: epoch(SystemTime::now()).unwrap_or(0),
-        observing: None,
     };
     loop {
         let res = runner.drive();
@@ -129,24 +126,15 @@ impl Runner {
                     }
                 }
             };
-            let attempted = self.observe()?;
             let notified = self.notify();
             if self.closed()? {
                 return Ok(Stop::Closed);
             }
-            let busy = self.observing.is_some() || self.workers.values().any(|w| w.session.busy());
+            let busy = self.workers.values().any(|w| w.session.busy());
             let inactive = !busy && !held;
             let idle = inactive && !polled && quiet.elapsed() >= limit;
             let settled = done && inactive;
-            let leaving = fault.is_some() || settled || idle;
-            let deferred = !attempted && self.observing.is_none() && leaving;
-            if deferred && self.deferred()? {
-                thread::sleep(Duration::from_millis(80));
-                continue;
-            }
-            if self.observing.is_none()
-                && let Some(err) = fault.take()
-            {
+            if let Some(err) = fault.take() {
                 return Err(err);
             }
             if notified {
@@ -171,7 +159,6 @@ impl Runner {
     }
 
     fn shutdown(&mut self) {
-        self.observing = None;
         for w in std::mem::take(&mut self.workers).values_mut() {
             w.session.shutdown();
         }
@@ -184,9 +171,6 @@ impl Runner {
                 return true;
             }
             worker.session.shutdown();
-            if seat == OBSERVER {
-                self.observing = None;
-            }
             false
         });
     }

@@ -1,7 +1,7 @@
-use crate::action::{Materials, Work};
+use crate::action::{Materials, Team, Work};
 use crate::command::Command;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{OBSERVER, SCOPE, SCOUT};
+use hanlin::model::{SCOPE, SCOUT};
 
 pub fn guard(command: Option<&Command>) -> Outcome<()> {
     if let Some(binding) = std::env::var_os(SCOUT) {
@@ -13,24 +13,34 @@ pub fn guard(command: Option<&Command>) -> Outcome<()> {
     match command {
         None
         | Some(
-            Command::Inbox { .. }
+            Command::Inbox { ack: false, .. }
             | Command::Read { .. }
             | Command::Status { .. }
+            | Command::Formation {
+                action: Team::Evidence { .. },
+            }
             | Command::Material {
                 action: Materials::List { .. } | Materials::Read { .. },
             },
         ) => Ok(()),
-        Some(Command::Post {
-            author,
-            binding: Some(id),
-            reply: false,
-            ..
-        }) if author == OBSERVER && binding == id.to_string().as_str() => Ok(()),
+        Some(Command::Formation {
+            action: Team::Findings { binding: id, .. },
+        }) if binding == id.to_string().as_str() => Ok(()),
         _ => Err(Fault::new(
             Class::Policy,
-            "observer may only read or post its reminder",
+            "observer may only read or return its close review report",
         )),
     }
+}
+
+pub(super) fn scope() -> Outcome<Option<u64>> {
+    std::env::var_os(SCOPE)
+        .map(|raw| {
+            raw.to_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| Fault::new(Class::Policy, "invalid observer scope"))
+        })
+        .transpose()
 }
 
 fn scout(command: Option<&Command>, binding: &std::ffi::OsStr) -> Outcome<()> {

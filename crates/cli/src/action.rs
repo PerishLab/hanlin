@@ -51,10 +51,10 @@ pub enum Preset {
 
 #[derive(Args)]
 pub struct Observer {
-    #[arg(long = "no-observer", help = "Disable the resident observer")]
+    #[arg(long = "no-observer", help = "Disable the final close review")]
     pub disabled: bool,
     #[arg(long = "observer-after", value_name = "SECS", value_parser = clap::value_parser!(u64).range(1..),
-        help = "Unsettled seconds before waking the observer (default 720)")]
+        help = format!("Review on close when settled business exceeds SECS (default {})", hanlin::model::THRESHOLD))]
     pub after: Option<u64>,
 }
 
@@ -74,9 +74,30 @@ pub enum Team {
         #[command(flatten)]
         observer: Observer,
     },
+    #[command(about = "Close a settled formation, allowing up to 30 seconds for its final review")]
     Close {
         #[arg(long)]
         id: String,
+    },
+    #[command(
+        name = "review-evidence",
+        about = "Read the formation's business history for a close review"
+    )]
+    Evidence {
+        #[arg(long)]
+        id: String,
+    },
+    #[command(
+        name = "review-report",
+        about = "Submit one findings report for the active close review"
+    )]
+    Findings {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        binding: u64,
+        #[arg(long, help = hanlin::material::HELP)]
+        body: String,
     },
     List {
         #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]

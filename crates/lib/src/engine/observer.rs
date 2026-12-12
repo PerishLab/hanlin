@@ -1,7 +1,9 @@
 use super::Request;
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Binding, Lifecycle, OBSERVER, Seat};
+use crate::model::{Binding, Formation, Ledger, OBSERVER, Obligation, Seat, epoch};
 use crate::store::Store;
+use std::collections::BTreeSet;
+use std::time::SystemTime;
 
 pub fn observer(slot: &Seat) -> bool {
     slot.name == OBSERVER || slot.role == OBSERVER
@@ -15,10 +17,7 @@ pub(super) fn ordinary(name: &str, role: Option<&str>) -> Outcome<()> {
 }
 
 pub(crate) fn reservation() -> Fault {
-    Fault::new(
-        Class::Policy,
-        "seat observer is reserved for read-only reminders",
-    )
+    Fault::new(Class::Policy, "seat observer is reserved for close reviews")
 }
 
 impl Store {
@@ -49,22 +48,51 @@ impl Store {
         if !form.observer.enabled {
             return Err(reservation());
         }
-        if let Some(slot) = form.seats.get(OBSERVER) {
-            if slot.role != OBSERVER {
-                return Err(reservation());
-            }
-            let previous = slot.current.filter(|id| Some(*id) != form.observer.flight);
-            if let Some(binding) = slot
-                .history
-                .iter()
-                .find(|b| Some(b.id) == previous && b.lifecycle == Lifecycle::Active)
-                && self.membership(&binding.snapshot).is_ok()
-            {
-                return Ok(binding.clone());
-            }
+        if form.seats.contains_key(OBSERVER) {
             self.revoke(&req.formation, OBSERVER)?;
         }
         self.insert(&req.formation, OBSERVER, OBSERVER)?;
         self.enroll(req, None)
     }
+
+    pub(crate) fn settlements(&mut self, before: &Ledger) {
+        let changed: BTreeSet<_> = self
+            .ledger
+            .obligations
+            .values()
+            .filter(|ob| {
+                before
+                    .obligations
+                    .get(&ob.id)
+                    .is_none_or(|old| old.state != ob.state)
+            })
+            .filter(|ob| {
+                self.ledger
+                    .formations
+                    .get(&ob.formation)
+                    .is_some_and(|form| business(form, ob))
+            })
+            .map(|ob| ob.formation.clone())
+            .collect();
+        let now = epoch(SystemTime::now());
+        for id in changed {
+            let form = &self.ledger.formations[&id];
+            let open = self
+                .ledger
+                .obligations
+                .values()
+                .any(|ob| business(form, ob) && super::blocks(ob));
+            if let Some(form) = self.ledger.formations.get_mut(&id) {
+                form.settlement = if open { None } else { now };
+            }
+        }
+    }
+}
+
+pub(crate) fn business(form: &Formation, ob: &Obligation) -> bool {
+    ob.formation == form.id
+        && form
+            .seats
+            .get(&ob.seat)
+            .is_none_or(|slot| !observer(slot) && !slot.history.iter().any(|b| b.survey))
 }

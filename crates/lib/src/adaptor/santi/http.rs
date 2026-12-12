@@ -1,6 +1,6 @@
 use super::config::{Config, loopback, secret};
-use crate::adaptor::Boot;
 use crate::adaptor::trace::snippet;
+use crate::adaptor::{Boot, budget, deadline};
 use crate::error::{Class, Fault, Outcome};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -25,6 +25,7 @@ pub struct Client {
     cfg: Config,
     agent: Agent,
     stream: Agent,
+    deadline: Option<Instant>,
 }
 
 impl Client {
@@ -48,6 +49,7 @@ impl Client {
             cfg,
             agent: base.build().into(),
             stream: sse.build().into(),
+            deadline: deadline(),
         }
     }
 
@@ -112,6 +114,12 @@ impl Client {
     pub fn events(&self, strand: &str) -> Result<Response<ureq::Body>, String> {
         let url = format!("{}/api/v1/strands/{strand}/events", self.cfg.base);
         let mut req = self.stream.get(&url).header("Accept", "text/event-stream");
+        if let Some(deadline) = self.deadline {
+            req = req
+                .config()
+                .timeout_recv_response(Some(budget(Some(deadline), Duration::from_secs(10))))
+                .build();
+        }
         if let Some(token) = self.cfg.token.as_deref() {
             req = req.header("Authorization", &format!("Bearer {token}"));
         }
@@ -209,6 +217,12 @@ impl Client {
             .agent
             .patch(url)
             .header("Content-Type", "application/json");
+        if self.deadline.is_some() {
+            req = req
+                .config()
+                .timeout_global(Some(budget(self.deadline, Duration::from_secs(90))))
+                .build();
+        }
         if let Some(token) = self.cfg.token.as_deref() {
             req = req.header("Authorization", &format!("Bearer {token}"));
         }
@@ -232,6 +246,12 @@ impl Client {
             .agent
             .post(url)
             .header("Content-Type", "application/json");
+        if self.deadline.is_some() {
+            req = req
+                .config()
+                .timeout_global(Some(budget(self.deadline, Duration::from_secs(90))))
+                .build();
+        }
         if let Some(token) = self.cfg.token.as_deref() {
             req = req.header("Authorization", &format!("Bearer {token}"));
         }
@@ -239,10 +259,13 @@ impl Client {
         finish(resp).map_err(|err| self.redact(err))
     }
 
-    fn fetch(&self, url: &str, budget: Option<Duration>) -> Result<Reply, String> {
+    fn fetch(&self, url: &str, timeout: Option<Duration>) -> Result<Reply, String> {
         let mut req = self.agent.get(url);
-        if let Some(time) = budget {
-            req = req.config().timeout_global(Some(time)).build();
+        if let Some(time) = timeout.or(self.deadline.map(|_| Duration::from_secs(90))) {
+            req = req
+                .config()
+                .timeout_global(Some(budget(self.deadline, time)))
+                .build();
         }
         if let Some(token) = self.cfg.token.as_deref() {
             req = req.header("Authorization", &format!("Bearer {token}"));

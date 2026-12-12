@@ -251,7 +251,7 @@ fn observer() {
             "--body",
             "inside",
         ],
-        "read-only reminders",
+        "reserved for close reviews",
     );
     let before = env.ledger();
     let observer = |args: &[&str]| {

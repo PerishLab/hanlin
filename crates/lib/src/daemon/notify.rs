@@ -1,7 +1,7 @@
 use super::Runner;
 use crate::adaptor::caller::deliver;
 use crate::error::Outcome;
-use crate::model::{Caller, OBSERVER, Post, Vendor, View};
+use crate::model::{Caller, Post, Vendor, View};
 use crate::store::Store;
 use crate::view::settled;
 use std::fmt::Write;
@@ -58,19 +58,10 @@ impl Runner {
     fn mentions(&mut self) -> bool {
         let mut sent = false;
         loop {
-            let Ok((caller, post, progress)) = Store::query(&self.cfg.home, |s| {
+            let Ok((caller, post)) = Store::query(&self.cfg.home, |s| {
                 let caller = current(s, &self.cfg.formation);
                 let post = caller.as_ref().and_then(|c| self.mention(s, c));
-                let progress = if post.as_ref().is_some_and(|post| post.author == OBSERVER) {
-                    let form = s.opened(&self.cfg.formation)?;
-                    let rows = s
-                        .ledger
-                        .progress(form, crate::model::epoch(std::time::SystemTime::now()));
-                    Some(serde_json::json!(rows))
-                } else {
-                    None
-                };
-                Ok((caller, post, progress))
+                Ok((caller, post))
             }) else {
                 return sent;
             };
@@ -78,16 +69,10 @@ impl Runner {
                 return sent;
             };
             let title = format!("Hanlin · {}", self.cfg.formation);
-            let mut body = format!(
+            let body = format!(
                 "Formation `{}` post {} from `{}`: {}",
                 self.cfg.formation, post.reference, post.author, post.body
             );
-            if let Some(progress) = progress {
-                let _ = write!(
-                    body,
-                    "\n\nCurrent obligation progress from the ledger (in addition to the observer's report)\n{progress}"
-                );
-            }
             match self.callback(&caller, Notice::Mention(post.sequence), &title, &body) {
                 Ok(true) => sent = true,
                 Ok(false) => return sent,

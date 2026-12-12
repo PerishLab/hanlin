@@ -13,7 +13,7 @@ use crate::parse::{
     candidates, home, level, origin, pair, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
-use crate::process::{resolve, validcwd};
+use crate::process::{binary, resolve, validcwd};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Draft;
 use hanlin::engine::Request;
@@ -199,7 +199,22 @@ impl Dispatcher {
                     s.attach(&id, caller, true)
                 })
             }
-            Team::Close { id } => self.mutate(|s| s.close(&id)),
+            Team::Close { id } => {
+                standalone()?;
+                self.emit(&hanlin::daemon::close(
+                    &resolve(&self.dir)?,
+                    &id,
+                    &binary()?,
+                )?)
+            }
+            Team::Evidence { id } => {
+                let scope = observer::scope()?;
+                self.query(|s| s.evidence(&id, scope))
+            }
+            Team::Findings { id, binding, body } => {
+                self.mutate(|s| s.findings(&id, binding, &body))
+            }
+
             Team::List { origin: parts } => {
                 let source = origin(&parts)?;
                 self.query(|s| Ok(s.formations(source.as_ref())))

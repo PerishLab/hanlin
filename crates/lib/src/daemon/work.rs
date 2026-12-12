@@ -4,7 +4,7 @@ use super::{Runner, Worker, git};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Binding, Delivery, Duty, OBSERVER, Obligation, Observation, SCOPE, SCOUT};
+use crate::model::{Binding, Delivery, Duty, Obligation, Observation, SCOUT};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Instant, SystemTime};
@@ -24,9 +24,6 @@ impl Runner {
         let Some(binding) = self.workers.get(seat).map(|w| w.binding) else {
             return Ok(());
         };
-        if seat == OBSERVER {
-            return self.event(binding, event);
-        }
         match event {
             Event::Accepted(d) => self.accept(seat, binding, (Delivery::Accepted, d)),
             Event::Started(d) => self.accept(seat, binding, (Delivery::Started, d)),
@@ -221,9 +218,6 @@ impl Runner {
         let guide = if b.survey {
             env.insert(SCOUT.to_owned(), b.id.to_string());
             super::prompt::SCOUT.to_owned()
-        } else if seat == OBSERVER {
-            env.insert(SCOPE.to_owned(), b.id.to_string());
-            super::observer::charter().to_owned()
         } else {
             primer(
                 (&self.cfg.exe, &self.cfg.home),
