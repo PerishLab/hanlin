@@ -3,8 +3,9 @@ use super::step::failure;
 use super::{Config, Runner, git};
 use crate::engine::{Profile, verifier};
 use crate::error::{Fault, Outcome};
-use crate::model::{Delivery, Duty, Obligation, Observation, Seat, State};
+use crate::model::{Delivery, Duty, Obligation, Observation, Seat, State, epoch};
 use crate::store::Store;
+use std::time::SystemTime;
 
 enum Recovery {
     Local,
@@ -41,15 +42,41 @@ impl Runner {
         info: (Option<u64>, (Delivery, String)),
         runtime: bool,
     ) -> Outcome<()> {
-        let (obligation, (delivery, mut detail)) = info;
+        let (obligation, pair) = info;
+        let item = self.note(seat, binding, obligation, pair);
+        self.stop(item, runtime, None)
+    }
+
+    pub(super) fn exhaust(
+        &mut self,
+        completed: Observation,
+        obligation: Option<u64>,
+        detail: String,
+    ) -> Outcome<()> {
+        let item = self.note(
+            &completed.seat,
+            completed.binding,
+            obligation,
+            (Delivery::Limited, detail),
+        );
+        self.stop(item, true, Some(completed))
+    }
+
+    fn stop(
+        &mut self,
+        mut item: Observation,
+        runtime: bool,
+        completed: Option<Observation>,
+    ) -> Outcome<()> {
+        let (seat, binding, obligation) = (item.seat.clone(), item.binding, item.obligation);
         let mut pristine = false;
-        if let Some(w) = self.workers.get_mut(seat).filter(|w| w.binding == binding) {
+        if let Some(w) = self.workers.get_mut(&seat).filter(|w| w.binding == binding) {
             let base = obligation
                 .and_then(|oid| w.baseline.get(&oid))
                 .and_then(Option::as_ref);
             let now = git::snapshot(&w.cwd);
             let diagnosis = git::diagnose(base, now.as_ref());
-            detail = format!("{} {diagnosis}", w.session.evidence().attach(detail));
+            item.detail = format!("{} {diagnosis}", w.session.evidence().attach(item.detail));
             pristine = matches!((base, now.as_ref()), (Some(b), Some(n)) if b == n && b.clean() && n.clean());
         }
         let recovery = match (runtime, pristine) {
@@ -57,12 +84,16 @@ impl Runner {
             (true, false) => Recovery::Runtime,
             (true, true) => Recovery::Pristine,
         };
-        let item = self.note(seat, binding, obligation, (delivery, detail));
         let mut switched = false;
         let cfg = &self.cfg;
         let open = Store::mutate(&cfg.home, |s| {
             if s.closed(&cfg.formation) {
                 return Ok(false);
+            }
+            if let Some(completed) = completed {
+                let observed = SystemTime::now();
+                s.turn(completed, observed, false)?;
+                item.at = epoch(observed);
             }
             switched = retire(s, cfg, item, recovery)?;
             Ok(true)
@@ -71,7 +102,7 @@ impl Runner {
             self.shutdown();
             return Ok(());
         }
-        if let Some(mut w) = self.workers.remove(seat) {
+        if let Some(mut w) = self.workers.remove(&seat) {
             w.session.shutdown();
         }
         self.staled.insert(binding);

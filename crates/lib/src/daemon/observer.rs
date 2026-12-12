@@ -92,24 +92,17 @@ impl Runner {
         };
         self.observing = Some(Instant::now());
         match worker.session.send(&text) {
-            Ok(delivery) => self.receipt(binding.id, delivery, "observer delta".to_owned(), None),
+            Ok(delivery) => self.receipt(binding.id, delivery, "observer delta".to_owned()),
             Err(err) => self.fault(binding.id, failure(&err)),
         }
     }
 
     pub(super) fn event(&mut self, binding: u64, event: Event) -> Outcome<()> {
         match event {
-            Event::Accepted(detail) => self.receipt(binding, Delivery::Accepted, detail, None),
-            Event::Started(detail) => self.receipt(binding, Delivery::Started, detail, None),
-            Event::Completed(usage) => {
-                self.observing = None;
-                self.receipt(
-                    binding,
-                    Delivery::Completed,
-                    "observer turn completed".to_owned(),
-                    usage,
-                )
-            }
+            Event::Accepted(detail) => self.receipt(binding, Delivery::Accepted, detail),
+            Event::Started(detail) => self.receipt(binding, Delivery::Started, detail),
+            Event::Completed(usage) => self.complete(binding, usage, None),
+            Event::Exhausted(usage, detail) => self.complete(binding, usage, Some(detail)),
             Event::Closed => self.cancel(),
             Event::Failed(detail) => self.fault(binding, (Delivery::Failed, detail)),
             Event::Unknown(detail) => self.fault(binding, (Delivery::Unknown, detail)),
@@ -118,30 +111,54 @@ impl Runner {
         }
     }
 
-    fn receipt(
+    fn complete(
         &mut self,
         binding: u64,
-        delivery: Delivery,
-        detail: String,
         usage: Option<Usage>,
+        limit: Option<String>,
     ) -> Outcome<()> {
-        let mut item = self.note(OBSERVER, binding, None, (delivery, detail));
+        let mut item = self.note(
+            OBSERVER,
+            binding,
+            None,
+            (Delivery::Completed, "observer turn completed".to_owned()),
+        );
         item.usage = usage.and_then(Usage::present);
+        let limit =
+            limit.map(|detail| self.note(OBSERVER, binding, None, (Delivery::Limited, detail)));
+        let exhausted = limit.is_some();
+        self.update(|s, form| {
+            if current(s, form, binding) {
+                s.observe(item)?;
+                if let Some(limit) = limit {
+                    s.observe(limit)?;
+                    s.stale(form, OBSERVER, binding)?;
+                }
+                s.open(form)?.observer.flight = None;
+            }
+            Ok(())
+        })?;
+        if exhausted {
+            self.detach();
+        }
+        self.observing = None;
+        Ok(())
+    }
+
+    fn receipt(&mut self, binding: u64, delivery: Delivery, detail: String) -> Outcome<()> {
+        let item = self.note(OBSERVER, binding, None, (delivery, detail));
         self.update(|s, form| {
             if !current(s, form, binding) {
                 return Ok(());
             }
             s.observe(item)?;
-            if delivery == Delivery::Completed {
-                s.open(form)?.observer.flight = None;
-            }
             Ok(())
         })?;
         Ok(())
     }
 
     fn fault(&mut self, binding: u64, pair: (Delivery, String)) -> Outcome<()> {
-        self.receipt(binding, pair.0, pair.1, None)?;
+        self.receipt(binding, pair.0, pair.1)?;
         self.detach();
         self.retire(binding)
     }

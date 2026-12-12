@@ -10,10 +10,8 @@ publish = false
 radicula-lock = { version = "0", registry = "perish" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+tempfile = "3.12"
 toml = "0.9"
 
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 ureq = "3.5"
-
-[dev-dependencies]
-tempfile = "3.12"

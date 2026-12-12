@@ -91,6 +91,7 @@ impl Santi {
             Event::Unknown(_)
             | Event::Failed(_)
             | Event::Limited(_)
+            | Event::Exhausted(..)
             | Event::Auth(_)
             | Event::Closed => {
                 self.active = 0;

@@ -87,6 +87,10 @@ for raw in sys.stdin:
             else: send({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn"}})
         elif n==1:
             send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"working"}}}})
+            deadline = time.monotonic() + 12
+            while not os.path.exists("gate.started"):
+                if time.monotonic() >= deadline: raise TimeoutError("daemon did not record Started")
+                time.sleep(0.01)
             time.sleep(0.25)
             send({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn","usage":{"inputTokens":90,"outputTokens":11,"totalTokens":101}}})
         else:
@@ -213,6 +217,12 @@ fn agy() {
             mode: "hold",
         },
     );
+    until(|| {
+        trail(&h.home)
+            .iter()
+            .any(|(delivery, _)| delivery == "started")
+    });
+    fs::write(h.work.join("gate.started"), "go").expect("release hold");
     awaited(&h, "hold");
     let rows = done(&h.home);
     let totals: Vec<Option<u64>> = rows.iter().map(|o| o["usage"]["total"].as_u64()).collect();
