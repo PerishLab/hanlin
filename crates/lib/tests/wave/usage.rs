@@ -276,3 +276,5 @@ fn pass() {
     })
     .expect("pass");
 }
+
+mod responsibility;

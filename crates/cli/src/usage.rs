@@ -32,11 +32,20 @@ Exact vendor:model wins over the longest prefix wildcard (*). Per-1M token rates
 billing=subscription reports subscription (never 0.0). Unmatched slices are unpriced.
 
 Also accepted: [rates.\"vendor:model\"] table map. Time bounds are inclusive.
+
+hanlin usage --formation EXAMPLE --responsibility
+hanlin --json usage --formation EXAMPLE --responsibility --since 2026-12-12 --until 2026-12-13
+
+Responsibility enrolls original implementations by creation time and follows their evidence
+through the current ledger, including later work and verdicts. Missing enrollment times are
+listed separately when bounds are supplied. Vendor/tier and turn-time filters keep their
+existing meaning for usage and first pass. Responsibility follows the whole enrolled chain.
 ";
 
 pub fn run(home: &Path, json: bool, cmd: Command) -> Outcome<String> {
     let Command::Usage {
         formation,
+        responsibility,
         since,
         until,
         vendor,
@@ -57,7 +66,13 @@ pub fn run(home: &Path, json: bool, cmd: Command) -> Outcome<String> {
         tier: tier.map(level),
         card,
     };
-    let report = Store::query(home, |s| s.report(probe))?;
+    let report = Store::query(home, |s| {
+        if responsibility {
+            s.trace(probe)
+        } else {
+            s.report(probe)
+        }
+    })?;
     if json {
         render(&report, true)
     } else {

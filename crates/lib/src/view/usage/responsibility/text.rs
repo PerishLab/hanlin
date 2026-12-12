@@ -1,0 +1,122 @@
+use super::{Entry, Event, Responsibility, Signal};
+use crate::view::format;
+
+impl Responsibility {
+    pub(in crate::view::usage) fn render(&self, lines: &mut Vec<String>) {
+        let c = &self.counts;
+        lines.push(format!(
+            "responsibility since={} until={} enrolled={} first_binding={} replacement={} unsettled={} failed={} unknown={}",
+            number(self.since), number(self.until), self.enrolled, c.original, c.replacement,
+            c.unsettled, c.failed, c.unknown
+        ));
+        for chain in &self.chains {
+            let delivery = chain
+                .delivery
+                .as_ref()
+                .map(|d| format!("#{} binding #{}", d.obligation, d.binding));
+            lines.push(format!(
+                "  original=#{} outcome={:?} first_binding={} delivery={} observed_binding_transfers_at_least={}",
+                chain.original, chain.outcome, number(chain.binding),
+                delivery.as_deref().unwrap_or("unknown"), chain.transfers
+            ));
+            let span = &chain.span;
+            lines.push(format!(
+                "    enrolled_at={} first_observed_dispatch={} first_observed_start={} last_required_verdict_at={} verdict_at_least={} bound_obligation={} enrollment_to_verdict_at_least_ms={}",
+                number(span.enrollment), event(span.dispatch.as_ref()),
+                event(span.start.as_ref()), number(span.verdict),
+                number(span.bound), number(span.source),
+                number(span.elapsed)
+            ));
+            lines.push(format!(
+                "    assisting_obligations={:?} assisting_posts={:?} routine_reviews={:?} root_resume_posts={:?} root_reassignment=unknown root_correction=unknown root_takeover=unknown",
+                chain.assistants, chain.assistance, chain.reviews, chain.actions.resumes
+            ));
+            for ob in &chain.obligations {
+                obligation(lines, ob, "    ");
+            }
+        }
+        if !self.other.is_empty() {
+            lines.push("  other_obligations".to_owned());
+            for ob in &self.other {
+                obligation(lines, ob, "    ");
+            }
+        }
+        if !self.undated.is_empty() {
+            lines.push(format!("  unknown_enrollment={:?}", self.undated));
+        }
+        if !self.signals.is_empty() {
+            lines.push("  unlinked_board_signals (whole formation)".to_owned());
+            for item in &self.signals {
+                lines.push(format!("    {}", post(item)));
+            }
+        }
+    }
+}
+
+fn obligation(lines: &mut Vec<String>, ob: &Entry, indent: &str) {
+    lines.push(format!(
+        "{indent}obligation=#{} seat={:?} duty={} state={} open={} against={} active_binding={} submission_binding={}",
+        ob.id, ob.seat, format::duty(ob.duty), format::state(ob.state), ob.open,
+        number(ob.against), number(ob.active), number(ob.submission)
+    ));
+    for attempt in &ob.attempts {
+        let events: Vec<_> = attempt
+            .observations
+            .iter()
+            .map(|obs| {
+                format!(
+                    "#{}:{}:{:?}@{}",
+                    obs.id,
+                    format::delivery(obs.delivery),
+                    obs.kind,
+                    number(obs.at)
+                )
+            })
+            .collect();
+        lines.push(format!(
+            "{indent}  binding=#{} lifecycle={:?} submitted={} observations=[{}]",
+            attempt.binding,
+            attempt.lifecycle,
+            attempt.submitted,
+            events.join(", ")
+        ));
+    }
+    for item in &ob.posts {
+        lines.push(format!("{indent}  {}", post(item)));
+    }
+    for reroute in &ob.reroutes {
+        lines.push(format!(
+            "{indent}  automatic_reroute=#{} previous_binding=#{} next_binding=#{} observation=#{} at={}",
+            reroute.audit, reroute.previous, reroute.next, reroute.observation, reroute.at
+        ));
+    }
+}
+
+fn post(post: &Signal) -> String {
+    format!(
+        "post=#{} id={} actor={:?} binding={} link={:?} reply_request={}",
+        post.sequence,
+        post.id,
+        post.actor,
+        number(post.binding),
+        post.link,
+        post.reply
+    )
+}
+
+fn event(event: Option<&Event>) -> String {
+    event
+        .map(|e| {
+            format!(
+                "#{} binding #{} at {}",
+                e.observation,
+                e.binding,
+                number(e.at)
+            )
+        })
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+fn number(value: Option<u64>) -> String {
+    value.map_or_else(|| "unknown".to_owned(), |n| n.to_string())
+}

@@ -115,6 +115,12 @@ pub enum Command {
         formation: Option<String>,
         #[arg(
             long,
+            requires = "formation",
+            help = "Trace original implementation obligations and their binding evidence"
+        )]
+        responsibility: bool,
+        #[arg(
+            long,
             help = "Inclusive lower bound: epoch milliseconds, 10-digit epoch seconds, RFC3339 YYYY-MM-DDTHH:MM:SSZ, or YYYY-MM-DD UTC"
         )]
         since: Option<String>,
