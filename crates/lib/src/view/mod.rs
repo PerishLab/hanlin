@@ -195,6 +195,7 @@ impl Store {
                 .cloned()
                 .collect(),
             reassignments,
+            retrospective: form.observer.review.clone(),
         })
     }
 

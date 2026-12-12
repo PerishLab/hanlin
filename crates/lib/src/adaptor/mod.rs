@@ -18,9 +18,27 @@ use fault::{failure, prefixed, report};
 use grok::Grok;
 pub use rpc::{annotate, isolated};
 use santi::Santi;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 pub use trace::Evidence;
+
+type Fence = Box<dyn FnOnce() -> bool + Send>;
+
+thread_local! {
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+fn deadline() -> Option<Instant> {
+    DEADLINE.get()
+}
+
+fn budget(deadline: Option<Instant>, max: Duration) -> Duration {
+    deadline.map_or(max, |at| {
+        max.min(at.saturating_duration_since(Instant::now()))
+    })
+}
 
 fn layer(depth: &str) -> Outcome<()> {
     if depth == "1" {
@@ -90,6 +108,13 @@ impl Session {
         Self::open(boot, "1")
     }
 
+    pub(crate) fn bounded(boot: Boot, deadline: Instant) -> Outcome<Self> {
+        let prior = DEADLINE.replace(Some(deadline));
+        let result = Self::connect(boot);
+        DEADLINE.set(prior);
+        result
+    }
+
     pub(crate) fn scout(boot: Boot) -> Outcome<Self> {
         Self::open(boot, "2")
     }
@@ -135,6 +160,14 @@ impl Session {
             Self::Codex(s) => s.send(text),
             Self::Grok(s) => s.send(text),
             Self::Santi(s) => s.send(text),
+        }
+    }
+
+    pub(crate) fn dispatch(&mut self, text: &str, before: Fence) -> Outcome<bool> {
+        match self {
+            Self::Santi(s) => s.queue(text, Some(before)).map(|_| true),
+            _ if before() => self.send(text).map(|_| true),
+            _ => Ok(false),
         }
     }
 

@@ -1,4 +1,5 @@
 pub(super) const AGENT: &str = r#"import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -25,7 +26,7 @@ for raw in sys.stdin:
         send(id=request, result={"modelId": message["params"]["modelId"]})
     elif method == "session/prompt":
         prompt = message["params"]["prompt"][0]["text"]
-        observer = "Incremental ledger delta" in prompt
+        observer = "HANLIN_OBSERVER" in os.environ
         name = "observer.turns" if observer else "agy.turns"
         with Path(name).open("a") as turns:
             turns.write("prompt\n")
@@ -53,7 +54,7 @@ for raw in sys.stdin:
             command = re.search(r"`([^`]+obligation block[^`]+)`", prompt).group(1)
             subprocess.run(command.replace("<summary>", "waiting"), shell=True, check=True)
         elif not observer:
-            while mode in ("hold", "observer-quota") and not Path("complete").exists():
+            while mode == "hold" and not Path("complete").exists():
                 if not Path("mode").exists():
                     sys.exit(0)
                 time.sleep(0.02)
@@ -89,8 +90,6 @@ for raw in sys.stdin:
         with Path("codex.turns").open("a") as turns:
             turns.write("prompt\n")
         send(id=request, result={"turn": {"id": "turn-1"}})
-        while Path("mode").read_text().strip() == "observer-trial" and not Path("complete").exists():
-            time.sleep(0.02)
         prompt = message["params"]["input"][0]["text"]
         command = re.search(r"`([^`]+obligation submit[^`]+)`", prompt).group(1)
         subprocess.run(

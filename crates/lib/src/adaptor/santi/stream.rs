@@ -1,5 +1,6 @@
 mod chain;
 mod receipt;
+use super::Prompt;
 use super::http::{Client, brief};
 use super::meter::{diagnose, turns};
 use super::sse::{Frame, Stream, terminal};
@@ -47,12 +48,12 @@ struct Watch<'a> {
 }
 
 impl Worker {
-    pub fn run(self, cmd: Receiver<String>) {
+    pub(super) fn run(self, cmd: Receiver<Prompt>) {
         while let Ok(prompt) = cmd.recv() {
             if self.stop.load(Ordering::Acquire) {
                 break;
             }
-            let Some(event) = self.drive(&prompt) else {
+            let Some(event) = self.drive(prompt) else {
                 break;
             };
             let fatal = !matches!(event, Event::Completed(_));
@@ -66,7 +67,7 @@ impl Worker {
         self.out.send(self.client.scrub(event)).is_err()
     }
 
-    fn drive(&self, prompt: &str) -> Option<Event> {
+    fn drive(&self, prompt: Prompt) -> Option<Event> {
         let mut sse = match self.client.listen(&self.strand) {
             Open::Ready(stream) => stream,
             Open::Halt(ev) => return Some(ev),
@@ -74,7 +75,10 @@ impl Worker {
         if self.stop.load(Ordering::Acquire) {
             return None;
         }
-        let reply = match self.client.send(&self.strand, prompt) {
+        if prompt.before.is_some_and(|before| !before()) {
+            return Some(Event::Closed);
+        }
+        let reply = match self.client.send(&self.strand, &prompt.text) {
             Ok(reply) => reply,
             Err(err) => {
                 return Some(Event::Unknown(format!(

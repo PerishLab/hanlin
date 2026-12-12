@@ -117,7 +117,7 @@ pub fn send(stdin: &mut ChildStdin, val: &Value) -> Outcome<()> {
 pub fn wait(rx: &Receiver<Frame>, id: u64, label: &str) -> Outcome<Value> {
     loop {
         let frame = rx
-            .recv_timeout(Duration::from_secs(30))
+            .recv_timeout(super::budget(super::deadline(), Duration::from_secs(30)))
             .map_err(|_| Fault::new(Class::Timeout, format!("{label} timeout")))?;
         if let Some(msg) = check(frame, id, label)? {
             return Ok(msg);
@@ -196,7 +196,7 @@ pub fn watch(
 ) -> Outcome<Value> {
     loop {
         let frame = rx
-            .recv_timeout(Duration::from_secs(30))
+            .recv_timeout(super::budget(super::deadline(), Duration::from_secs(30)))
             .map_err(|_| Fault::new(Class::Timeout, format!("{} timeout", spec.0)))?;
         if let Some(msg) = scan(frame, stdin, id, spec)? {
             return Ok(msg);

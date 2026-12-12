@@ -2,8 +2,6 @@ mod block;
 mod continuity;
 pub(crate) mod evaluation;
 mod judge;
-mod observer;
-pub(crate) use observer::key;
 mod read;
 mod relief;
 mod reply;
@@ -67,6 +65,7 @@ impl Store {
                 "scout must return evidence through its obligation",
             ));
         }
+        self.business(&draft.formation, &draft.author)?;
         self.collaboration(&draft.formation, &draft.body)?;
         self.append(draft)
     }
@@ -79,7 +78,6 @@ impl Store {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
-        self.reminder(&draft)?;
         if let Some(existing) = self
             .ledger
             .posts

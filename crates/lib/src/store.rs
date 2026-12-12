@@ -57,6 +57,7 @@ impl Store {
             let before = store.ledger.clone();
             let value = action(&mut store)?;
             if store.ledger != before {
+                store.settlements(&before);
                 store.ledger.revision = store.ledger.revision.saturating_add(1);
                 store.save(raw.as_deref(), &before)?;
             }

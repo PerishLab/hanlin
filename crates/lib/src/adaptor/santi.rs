@@ -4,6 +4,7 @@ pub mod meter;
 mod sse;
 mod stream;
 
+use super::Fence;
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event};
 use crate::error::{Class, Fault, Outcome};
@@ -15,12 +16,17 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+struct Prompt {
+    text: String,
+    before: Option<Fence>,
+}
+
 pub struct Santi {
     pub strand: String,
     pub confirmed: Option<String>,
     cwd: Option<PathBuf>,
     primer: Option<String>,
-    cmd: Option<Sender<String>>,
+    cmd: Option<Sender<Prompt>>,
     rx: Receiver<Event>,
     stop: Arc<AtomicBool>,
     turn: Arc<Mutex<Option<String>>>,
@@ -68,6 +74,10 @@ impl Santi {
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
+        self.queue(text, None)
+    }
+
+    pub(super) fn queue(&mut self, text: &str, before: Option<Fence>) -> Outcome<Delivery> {
         let Some(tx) = self.cmd.as_ref() else {
             return Err(Fault::new(Class::State, "santi session closed"));
         };
@@ -75,8 +85,11 @@ impl Santi {
             || text.to_owned(),
             |cwd| anchor(cwd, self.primer.take().as_deref(), text),
         );
-        tx.send(prompt)
-            .map_err(|_| Fault::new(Class::State, "santi worker thread exited"))?;
+        tx.send(Prompt {
+            text: prompt,
+            before,
+        })
+        .map_err(|_| Fault::new(Class::State, "santi worker thread exited"))?;
         self.active = self.active.saturating_add(1);
         self.trace.begin();
         Ok(Delivery::Queued)
