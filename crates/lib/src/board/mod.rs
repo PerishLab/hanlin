@@ -52,6 +52,11 @@ pub struct Review {
 
 impl Store {
     pub fn publish(&mut self, draft: Draft) -> Outcome<Post> {
+        self.collaboration(&draft.formation, &draft.body)?;
+        self.append(draft)
+    }
+
+    fn append(&mut self, draft: Draft) -> Outcome<Post> {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
@@ -104,6 +109,14 @@ impl Store {
     }
 
     pub fn schedule(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
+        self.collaboration(&task.formation, &task.summary)?;
+        if let Some(artifact) = &task.artifact {
+            self.collaboration(&task.formation, artifact)?;
+        }
+        self.enqueue(task, window)
+    }
+
+    pub(crate) fn enqueue(&mut self, task: Task, window: Option<Window>) -> Outcome<Obligation> {
         self.business(&task.formation, &task.seat)?;
         let form = self.opened(&task.formation)?;
         let seat = form

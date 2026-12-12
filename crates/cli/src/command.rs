@@ -1,4 +1,4 @@
-use crate::action::{Mount, Observer, Preset, Roster, Team, Work};
+use crate::action::{Materials, Mount, Observer, Preset, Roster, Team, Work};
 use crate::parse::{Level, Runtime, Signal};
 use clap::{ArgAction, Parser, Subcommand};
 use hanlin::model::Window;
@@ -34,6 +34,14 @@ pub enum Command {
         #[command(subcommand)]
         action: Roster,
     },
+    #[command(
+        about = "Share named, revisioned text inside a formation",
+        after_long_help = hanlin::material::HELP
+    )]
+    Material {
+        #[command(subcommand)]
+        action: Materials,
+    },
     Post {
         #[arg(long)]
         formation: String,
@@ -43,7 +51,7 @@ pub enum Command {
         binding: Option<u64>,
         #[arg(long)]
         key: String,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         body: String,
         #[arg(long)]
         mention: Vec<String>,
@@ -159,7 +167,7 @@ pub enum Command {
     Commission {
         #[arg(long)]
         formation: String,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         goal: String,
         #[arg(long)]
         cwd: PathBuf,
@@ -188,7 +196,7 @@ pub enum Command {
             help = "Pin the seat to an exact candidate (for santi use santi:<provider>/<family>/<scenario>[@effort])"
         )]
         pin: Option<String>,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         summary: String,
         #[arg(long, default_value = "author")]
         seat: String,

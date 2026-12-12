@@ -21,6 +21,7 @@ impl Store {
     pub fn judge(&mut self, req: Review) -> Outcome<Obligation> {
         let item = self.target(req.obligation)?;
         self.business(&item.form, &item.seat)?;
+        self.collaboration(&item.form, &req.detail)?;
         let form = self.opened(&item.form)?;
         let limit = form.repairs;
         if item.state == State::Blocked {
@@ -105,15 +106,18 @@ impl Store {
     fn remediate(&mut self, item: &Target, req: &Review, owner: &str, carry: Carry) -> Outcome<()> {
         let prior = self.repairs(&item.form, req.obligation);
         if prior < carry.limit {
-            self.assign(Task {
-                formation: item.form.clone(),
-                seat: owner.to_owned(),
-                duty: Duty::Repair,
-                summary: req.detail.clone(),
-                post: carry.post,
-                artifact: carry.artifact,
-                against: Some(req.obligation),
-            })?;
+            self.enqueue(
+                Task {
+                    formation: item.form.clone(),
+                    seat: owner.to_owned(),
+                    duty: Duty::Repair,
+                    summary: req.detail.clone(),
+                    post: carry.post,
+                    artifact: carry.artifact,
+                    against: Some(req.obligation),
+                },
+                None,
+            )?;
             return Ok(());
         }
         self.escalate(item, req, owner, carry.limit)
@@ -125,7 +129,7 @@ impl Store {
             "Auto-repair limit ({limit}) reached on obligation #{} for seat `{owner}`; escalating to @coordinator: {}",
             req.obligation, req.detail
         );
-        let post = self.publish(Draft {
+        let post = self.append(Draft {
             formation: item.form.clone(),
             author: item.seat.clone(),
             binding: req.binding,

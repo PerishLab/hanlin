@@ -4,6 +4,7 @@ use hanlin::error::Class;
 use hanlin::model::Origin;
 use hanlin::mount::{MAXROWS, Request, VERSION};
 use hanlin::store::Store;
+use serde_json::{Value, json};
 use std::fs;
 use tempfile::tempdir;
 
@@ -53,9 +54,9 @@ fn paginationandlongbody() {
             )?;
         }
         for (key, body) in [
-            ("huge", huge.clone()),
+            ("huge", "legacy".to_owned()),
             ("multi", multi),
-            ("quoted", quoted.clone()),
+            ("quoted", "legacy".to_owned()),
         ] {
             s.publish(Draft {
                 formation: "f-00".to_owned(),
@@ -70,6 +71,21 @@ fn paginationandlongbody() {
         Ok(())
     })
     .expect("setup");
+    let path = fix.dir.path().join("ledger.json");
+    let mut ledger: Value =
+        serde_json::from_slice(&fs::read(&path).expect("read ledger")).expect("decode ledger");
+    for (key, body) in [("huge", &huge), ("quoted", &quoted)] {
+        let post = ledger["posts"]
+            .as_array_mut()
+            .expect("posts")
+            .iter_mut()
+            .find(|post| post["formation"] == "f-00" && post["key"] == key)
+            .expect("legacy post");
+        post["body"] = json!(body);
+    }
+    fs::write(&path, serde_json::to_vec(&ledger).expect("encode ledger"))
+        .expect("write legacy ledger");
+    let before = fs::read(&path).expect("before");
 
     let p1 = fix.query(src.clone(), "root", None);
     bounded(&p1);
@@ -102,6 +118,7 @@ fn paginationandlongbody() {
     assert_eq!(lines.len(), 75);
     assert_eq!(lines[0], "line-1");
     assert_eq!(lines[74], "line-75");
+    assert_eq!(fs::read(&path).expect("after"), before);
 }
 
 #[test]

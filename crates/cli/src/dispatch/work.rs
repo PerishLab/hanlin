@@ -3,6 +3,7 @@ use crate::action::Work;
 use crate::parse::kind;
 use hanlin::board::{Block, Review, Submit, Task};
 use hanlin::error::Outcome;
+use hanlin::material;
 
 impl Dispatcher {
     pub(super) fn work(&self, action: Work) -> Outcome<String> {
@@ -16,20 +17,26 @@ impl Dispatcher {
                 post,
                 artifact,
                 against,
-            } => self.mutate(|s| {
-                s.schedule(
-                    Task {
-                        formation,
-                        seat,
-                        duty: kind(duty),
-                        summary,
-                        post,
-                        artifact,
-                        against,
-                    },
-                    window,
-                )
-            }),
+            } => {
+                material::preflight(&self.dir, &formation, &summary)?;
+                if let Some(text) = &artifact {
+                    material::preflight(&self.dir, &formation, text)?;
+                }
+                self.mutate(|s| {
+                    s.schedule(
+                        Task {
+                            formation,
+                            seat,
+                            duty: kind(duty),
+                            summary,
+                            post,
+                            artifact,
+                            against,
+                        },
+                        window,
+                    )
+                })
+            }
             Work::Block {
                 obligation,
                 binding,

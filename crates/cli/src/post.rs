@@ -2,6 +2,7 @@ use crate::process::{Boot, binary, log, resolve, spawn, validcwd, validtpl};
 use hanlin::board::{Draft, targets};
 use hanlin::engine::Profile;
 use hanlin::error::{Class, Fault, Outcome};
+use hanlin::material;
 use hanlin::model::{Activity, Binding, Lifecycle, Post, Seat, State, Status, Tier};
 use hanlin::store::Store;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,7 @@ struct Router<'a> {
 }
 
 pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
+    material::preflight(home, &spec.draft.formation, &spec.draft.body)?;
     let dir = spec.cwd.as_deref().map(resolve).transpose()?;
     if let Some(ref path) = dir {
         validcwd(path)?;
@@ -42,6 +44,7 @@ pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
     let exe = binary()?;
     let mut wake: Option<(Boot, Stdio)> = None;
     let post = Store::mutate(home, |s| {
+        s.collaboration(&spec.draft.formation, &spec.draft.body)?;
         let mut router = Router {
             store: s,
             home,

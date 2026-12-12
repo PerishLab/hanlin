@@ -26,6 +26,7 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 - **Seat / Binding**：Seat 是责任槽，可空置、持有一个有效 Binding 或等待重新分配且保留未结责任。Binding 是绑定 worker instance 与临时角色的单调 lease；主动释放、断连观察和权威撤销是不同事件。旧 Binding 不得代表席位发言、结清或释放。
 - **Template / Tier**：Template 是按领域组织的能力与权限配置；各固定 Tier（`light`、`standard`、`heavy`、`leader`）指定经验证的 `(vendor, model, effort?)` 候选池和 `Policy`（默认 `autonomous`，或 `inherit`），并可通过 `--env` / `--clear-env` 声明通用非秘密环境变量透传（严禁存放密钥或凭据，凭据归 `Runseal` 或厂商自有登录态，构建工具链归 `Plumb` / `Workshop`；不得覆盖保留键 `HANLIN_DEPTH`）。绑定快照记录 template、tier、guidance、模型、effort、entrypoint、env 及后端确证的身份；后端未提供身份时为 `null`。`commission` 与 `seat bind` 均须显式传 `--tier`。
 - **Post / Cursor**：Post 是有序共享板消息；sequence、提及、读者确认和需回复责任互相独立。
+- **Material**：Formation 内的具名公共文本。协调者及有当前 Binding 的可写席位均可创建或修订。名称指向最新版本，`name@revision` 固定到历史原文。修订提交基于的版本号，同一基线并发写入只接受一次。材料随 Formation 保留，关闭后可列举与读取。
 - **Obligation**：针对 Post 或 artifact、由目标 Seat 承担的实现、修复、独立验证或决策责任，驱动按需唤醒。
 - **Observation**：adaptor 报告的送达或执行事实（`queued`、`accepted`、`started`、`completed`、`unknown`、`failed`、`limited`、`auth`），与 Hanlin 记录的责任和审查判定分离。首次写入子进程管道记为 `queued`，Binding 处于 Waiting。后端确认执行后才记录 `started`、将 Binding 置为 Running 并开始计时。Turn 可附原生 `usage`、`elapsed_ms` 与墙钟 `at`；未报告字段保持 `null`，兼容旧账本。费率表只在 `usage` 查询时估值。
 
@@ -42,6 +43,8 @@ Seat 名称 `verifier` 与 `verifier-*` 保留给验证席。默认 `author` 配
 每次变更或结清都核验当前 Binding；已替换 worker 的延迟请求不得更改席位。验证必须绑定具体 artifact、author worker 与 Binding，角色切换也不得自审。Provisioning 失败须记录 stale Binding、failed observation 并唤醒协调者。拒绝验证时自动 `Repair` 受 Formation 的 `--repairs` 限制（默认 `1`，`0` 表示首次拒绝即升级）；达到上限后发 `@coordinator` escalation，不自动再建 Repair，人工 `obligation assign --duty repair` 仍可用。Verify prompt 以任务、验收、声明边界和仓库门禁为审查范围，不因范围外建议阻止批准。
 
 发布 Post 推进板 sequence（以 `#<sequence>` 表示）。空闲 worker 仅由义务分派或恢复唤醒。Cursor 仅由读者明确确认推进。历史 `read --formation <ID> --sequence <REF>`、`usage` 与 `mount read` 必须只读，不改变账本、revision、cursor 或 seat activity；未知 Formation 的 `usage --formation` 报缺失。`mount read` 只匹配 Origin 三项均相同的 Formation，禁止泄露无 Origin 的旧记录或其他 Origin，并将分页与 cursor token 绑定请求 Origin。
+
+Post、委托、回复、验收与阻塞理由等协作输入的正文每项最多 1024 UTF-8 字节。长文经 `hanlin material` 保存，再用 `[[material:name]]` 引用最新修订或用 `[[material:name@3]]` 固定修订。显式引用须在当前 Formation 内可解析，超限或无效引用在投递前拒绝。创建和修订材料不产生 Post、不推进 Cursor、不唤醒席位。需要注意或回复时使用既有 mention 与 Decide。材料可读不证明席位已消费或遵循。
 
 活动 Obligation 唤醒空闲席位；对忙碌 worker 的新鲜 `@seat` 提及使用 `busy_append`。`post --mention <seat> --reply` 原子建立 `Decide` obligation，不触发 verifier 晋升；无论目标忙闲均分派，空闲时唤醒、运行中 steer。提交 Decide 时，若未显式给出 Post，则关联该 Binding 已发布的回复，或在同一事务中发布答案并结清责任。
 

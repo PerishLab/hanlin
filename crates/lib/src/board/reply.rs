@@ -61,15 +61,18 @@ impl Store {
 
     pub(crate) fn route(&mut self, post: &Post) -> Outcome<()> {
         for seat in targets(&post.mentions) {
-            self.assign(Task {
-                formation: post.formation.clone(),
-                seat,
-                duty: Duty::Decide,
-                summary: summary(post),
-                post: Some(post.sequence),
-                artifact: None,
-                against: None,
-            })?;
+            self.enqueue(
+                Task {
+                    formation: post.formation.clone(),
+                    seat,
+                    duty: Duty::Decide,
+                    summary: summary(post),
+                    post: Some(post.sequence),
+                    artifact: None,
+                    against: None,
+                },
+                None,
+            )?;
         }
         Ok(())
     }

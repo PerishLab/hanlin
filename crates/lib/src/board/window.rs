@@ -22,7 +22,7 @@ impl Store {
             .filter_map(|ob| ob.reminder(now).map(|body| (ob.id, body)))
             .collect();
         for (id, body) in due {
-            let post = self.publish(Draft {
+            let post = self.append(Draft {
                 formation: formation.to_owned(),
                 author: "hanlin".to_owned(),
                 binding: None,
