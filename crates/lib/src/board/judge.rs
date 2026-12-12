@@ -1,6 +1,6 @@
 use super::{Draft, Review, Task};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Obligation, State};
+use crate::model::{Dispatch, Duty, Obligation, State};
 use crate::store::Store;
 use std::collections::BTreeSet;
 
@@ -15,10 +15,15 @@ struct Carry {
     limit: usize,
     post: Option<u64>,
     artifact: Option<String>,
+    dispatcher: Option<Dispatch>,
 }
 
 impl Store {
     pub fn judge(&mut self, req: Review) -> Outcome<Obligation> {
+        self.adjudicate(req, true)
+    }
+
+    pub fn adjudicate(&mut self, req: Review, coordinator: bool) -> Outcome<Obligation> {
         let item = self.target(req.obligation)?;
         self.business(&item.form, &item.seat)?;
         self.collaboration(&item.form, &req.detail)?;
@@ -64,6 +69,9 @@ impl Store {
                 .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
             ob.state = next;
             ob.verdict = Some(req.detail.clone());
+            if ob.duty == Duty::Verify {
+                ob.judged = req.binding;
+            }
             if !req.approved && ob.duty == Duty::Verify {
                 ob.rejection = Some(req.detail.clone());
             }
@@ -83,6 +91,10 @@ impl Store {
                 limit,
                 post: updated.post,
                 artifact,
+                dispatcher: req
+                    .binding
+                    .map(Dispatch::Binding)
+                    .or_else(|| coordinator.then_some(Dispatch::Coordinator)),
             };
             self.remediate(&item, &req, owner, carry)?;
         }
@@ -106,7 +118,7 @@ impl Store {
     fn remediate(&mut self, item: &Target, req: &Review, owner: &str, carry: Carry) -> Outcome<()> {
         let prior = self.repairs(&item.form, req.obligation);
         if prior < carry.limit {
-            self.enqueue(
+            self.queue(
                 Task {
                     formation: item.form.clone(),
                     seat: owner.to_owned(),
@@ -117,6 +129,7 @@ impl Store {
                     against: Some(req.obligation),
                 },
                 None,
+                carry.dispatcher,
             )?;
             return Ok(());
         }

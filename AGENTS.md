@@ -40,6 +40,16 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 - **Obligation**：针对 Post 或 artifact、由目标 Seat 承担的实现、修复、独立验证或决策责任，驱动按需唤醒。
 - **Observation**：adaptor 报告的送达或执行事实（`queued`、`accepted`、`started`、`completed`、`unknown`、`failed`、`limited`、`auth`），与 Hanlin 记录的责任和审查判定分离。首次写入子进程管道记为 `queued`，Binding 处于 Waiting。后端确认执行后才记录 `started`、将 Binding 置为 Running 并开始计时。Turn 可附原生 `usage`、`elapsed_ms` 与墙钟 `at`；未报告字段保持 `null`，兼容旧账本。费率表只在 `usage` 查询时估值。
 
+### 履职评价
+
+`hanlin obligation evaluations --formation ID` 按原委托、实际义务和历史 Binding 展示评价。手动派发记录协调者，自动晋升 Verify 记录编队复核规则并由协调者评价。需回复 Post 及裁决发出的 Repair 记录实际派发 Binding 或协调者。派发绑定必须仍有效，且不能自评。接替者不能继承前任的评价或评价权。仅观察到辅助发帖时，不建立履职样本。
+
+有直接派发证据且有交卷、绑定的复核裁决或已完成执行回执时，零评价动作默认为通过。最新执行结果为失败、额度耗尽或送达未知时，该回执不能补成默认通过。历史缺证、未开工和已开工但完成未证实分开显示。默认通过不计为派发者显式认可。
+
+发现缺陷时，直接派发者用 `obligation judge --classification defect --defect-type TYPE` 留痕。缺陷类型用小写字母、数字和连字符显式记录。直接派发者也可用 `--classification praise` 给出明确好评，交付获批沿用原裁决口径。评价传实际 `--obligation`、历史或当前 `--subject BINDING`、`--proof submission|judgment|OBSERVATION_ID`、`--key` 和具体 `--detail`，席位派发者传自己的 `--binding`。可区分 `runtime-failure`、`exploration` 和 `unattributed`，材料引用须固定修订。相同键和内容重试返回原记录。用同一键及 `--supersedes EVENT_ID` 纠正当前记录，历史和证据继续可读。拒绝或写入错误显式返回失败。
+
+评价窗口按原委托创建时间入组，边界含端点，已入组样本读到当前账本。分母是每项实际义务上的有据 Binding 次数，未有绑定依据时保留一条无绑定样本，缺失入组时间另计。按模板、职责、角色、档位、厂商、请求模型、已确证模型及推理强度汇总，未报告实际模型保留空值。默认通过和明确好评分别计数，同一次履职可同时有明确好评和缺陷。涉及缺陷的履职每次只计一次，各活动缺陷事件按有效类型分别计数，历史无类型的缺陷事件单列。交付质量、协作事实和用量沿用原查询口径，各项统计不自动改变档位。
+
 ## Invariants
 
 协调者在用户确立目标、授权及边界后，负责拆分、选模版、跟进和整合；仅目标改变、权限扩张或边界取舍未决时升级给用户。只允许一层委派：worker 继承 `HANLIN_DEPTH=1`，只有根协调者可运行 `commission` 或 `seat bind`；worker 通过 `@coordinator` 请求支持。执行活动、责任归属、artifact 审查是三个独立状态维度，不得合并成单一完成状态。

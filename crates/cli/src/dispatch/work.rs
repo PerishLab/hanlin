@@ -1,7 +1,8 @@
 use super::Dispatcher;
 use crate::action::Work;
 use crate::parse::kind;
-use hanlin::board::{Block, Review, Submit, Task};
+use hanlin::adaptor::caller::standalone;
+use hanlin::board::{Block, Submit, Task};
 use hanlin::error::Outcome;
 use hanlin::material;
 
@@ -23,7 +24,7 @@ impl Dispatcher {
                     material::preflight(&self.dir, &formation, text)?;
                 }
                 self.mutate(|s| {
-                    s.schedule(
+                    s.place(
                         Task {
                             formation,
                             seat,
@@ -34,6 +35,7 @@ impl Dispatcher {
                             against,
                         },
                         window,
+                        standalone().is_ok(),
                     )
                 })
             }
@@ -63,21 +65,13 @@ impl Dispatcher {
                     post,
                 })
             }),
-            Work::Judge {
-                obligation,
-                binding,
-                approved,
-                detail,
-                repair,
-            } => self.mutate(|s| {
-                s.judge(Review {
-                    obligation,
-                    binding,
-                    approved,
-                    detail,
-                    repair,
-                })
-            }),
+            Work::Judge(judgment) => self.judgment(judgment),
+            Work::Evaluations {
+                formation,
+                original,
+                since,
+                until,
+            } => self.evaluations(formation, original, since, until),
         }
     }
 }
