@@ -59,11 +59,14 @@ impl Report {
         if let Some(responsibility) = &self.responsibility {
             responsibility.render(&mut out);
         }
+        if let Some(reconciliation) = &self.reconciliation {
+            reconciliation.render(&mut out);
+        }
         out.join("\n")
     }
 }
 
-fn group<'a, I>(out: &mut Vec<String>, title: &str, rows: I)
+pub(super) fn group<'a, I>(out: &mut Vec<String>, title: &str, rows: I)
 where
     I: Iterator<Item = (&'a str, &'a Stats)>,
 {
@@ -86,7 +89,7 @@ fn block(stats: &Stats, pad: usize) -> String {
     };
     let d = &stats.duties;
     let cover = stats.coverage.map(showf).unwrap_or_else(|| "-".to_owned());
-    format!(
+    let mut out = format!(
         "{indent}completed={} reported={} unreported={} limited={} failed={} unknown={}\n\
          {indent}coverage={cover}\n\
          {indent}duties implement={} verify={} repair={} decide={}\n\
@@ -103,7 +106,12 @@ fn block(stats: &Stats, pad: usize) -> String {
         d.repair,
         d.decide,
         stats.elapsed
-    )
+    );
+    if let Some(accounting) = &stats.accounting {
+        out.push('\n');
+        out.push_str(&super::reconcile::text::accounting(accounting, &indent));
+    }
+    out
 }
 
 fn crop(quality: &Quality, pad: usize) -> String {
@@ -131,7 +139,7 @@ fn band(row: &Slice) -> String {
     parts.join(" ")
 }
 
-fn fields(usage: &Usage) -> String {
+pub(super) fn fields(usage: &Usage) -> String {
     format!(
         "input={} cached={} cache_write={} output={} reasoning={} total={}",
         show(usage.input),
@@ -143,7 +151,7 @@ fn fields(usage: &Usage) -> String {
     )
 }
 
-fn label(billing: Billing) -> &'static str {
+pub(super) fn label(billing: Billing) -> &'static str {
     match billing {
         Billing::Priced => "priced",
         Billing::Subscription => "subscription",

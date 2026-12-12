@@ -1,5 +1,5 @@
 use super::Probe;
-use super::scope::live;
+use super::scope::{covers, live};
 use crate::model::{Duty, Ledger, Obligation, State};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,7 +18,12 @@ pub struct Quality {
     pub mean: Option<f64>,
 }
 
-pub fn tally(book: &Ledger, probe: &Probe, hits: &BTreeSet<u64>) -> Quality {
+pub fn tally(
+    book: &Ledger,
+    probe: &Probe,
+    selected: Option<&BTreeSet<String>>,
+    hits: &BTreeSet<u64>,
+) -> Quality {
     let mut trees: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for ob in book.obligations.values() {
         if let Some(id) = root(book, ob.id) {
@@ -26,7 +31,12 @@ pub fn tally(book: &Ledger, probe: &Probe, hits: &BTreeSet<u64>) -> Quality {
         }
     }
     let mut quality = Quality::default();
-    let gate = Gate { book, probe, hits };
+    let gate = Gate {
+        book,
+        probe,
+        selected,
+        hits,
+    };
     for (id, members) in trees {
         let Some(apex) = book.obligations.get(&id) else {
             continue;
@@ -43,6 +53,7 @@ pub fn tally(book: &Ledger, probe: &Probe, hits: &BTreeSet<u64>) -> Quality {
 struct Gate<'a> {
     book: &'a Ledger,
     probe: &'a Probe,
+    selected: Option<&'a BTreeSet<String>>,
     hits: &'a BTreeSet<u64>,
 }
 
@@ -53,8 +64,9 @@ pub fn root(book: &Ledger, mut id: u64) -> Option<u64> {
             return None;
         }
         let ob = book.obligations.get(&id)?;
-        match ob.against {
-            Some(next) if book.obligations.contains_key(&next) => id = next,
+        match ob.against.and_then(|next| book.obligations.get(&next)) {
+            Some(next) if next.formation == ob.formation => id = next.id,
+            Some(_) => return None,
             _ => return (ob.duty == Duty::Implement).then_some(ob.id),
         }
     }
@@ -79,7 +91,7 @@ pub fn clan(book: &Ledger, hits: &BTreeSet<u64>) -> BTreeSet<u64> {
 }
 
 fn keep(gate: &Gate, apex: &Obligation, members: &[u64]) -> bool {
-    if !gate.probe.covers(&apex.formation) {
+    if !covers(gate.probe, gate.selected, &apex.formation) {
         return false;
     }
     if gate.probe.narrow() {

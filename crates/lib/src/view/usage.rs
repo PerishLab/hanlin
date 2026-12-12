@@ -1,5 +1,6 @@
 mod quality;
 mod rates;
+mod reconcile;
 pub mod responsibility;
 mod scope;
 mod tally;
@@ -15,6 +16,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use rates::{Billing, Card};
+pub use reconcile::accounting::Accounting;
 pub use scope::Probe;
 pub use when::instant;
 
@@ -40,6 +42,8 @@ pub struct Stats {
     pub tokens: Option<Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accounting: Option<Accounting>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -76,6 +80,8 @@ pub struct Report {
     pub quality: Quality,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub responsibility: Option<responsibility::Responsibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reconciliation: Option<reconcile::Reconciliation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub costs: BTreeMap<String, f64>,
     #[serde(rename = "priced_turns")]
@@ -102,7 +108,7 @@ impl Store {
         {
             return Err(Fault::new(Class::Missing, "unknown formation"));
         }
-        Ok(tally(&self.ledger, &probe))
+        Ok(tally(&self.ledger, &probe, None))
     }
 
     pub fn trace(&self, probe: Probe) -> Outcome<Report> {
@@ -120,7 +126,7 @@ impl Store {
             .formations
             .get(formation)
             .ok_or_else(|| Fault::new(Class::Missing, "unknown formation"))?;
-        let mut report = tally(&self.ledger, &probe);
+        let mut report = tally(&self.ledger, &probe, None);
         report.responsibility = Some(responsibility::project(&self.ledger, form, &probe));
         Ok(report)
     }
@@ -133,9 +139,10 @@ struct Walk<'a> {
     bands: Bands,
     hits: BTreeSet<u64>,
     clan: BTreeSet<u64>,
+    selected: Option<&'a BTreeSet<String>>,
 }
 
-fn tally(ledger: &Ledger, probe: &Probe) -> Report {
+fn tally(ledger: &Ledger, probe: &Probe, selected: Option<&BTreeSet<String>>) -> Report {
     let mut walk = Walk {
         book: ledger,
         probe,
@@ -143,14 +150,34 @@ fn tally(ledger: &Ledger, probe: &Probe) -> Report {
         bands: Bands::new(),
         hits: BTreeSet::new(),
         clan: BTreeSet::new(),
+        selected,
     };
+    let mut reconciliation = selected.map(|ids| reconcile::Collector::new(ledger, probe, ids));
+    if let Some(ids) = selected {
+        walk.report.formations = Some(
+            ids.iter()
+                .map(|id| (id.clone(), Stats::default()))
+                .collect(),
+        );
+    }
     for obs in &ledger.observations {
-        if probe.accept(ledger, obs) {
-            if let Some(oid) = obs.obligation {
-                walk.hits.insert(oid);
+        let comparison = match reconciliation.as_mut() {
+            Some(collector) => {
+                let Some(comparison) = collector.observe(obs) else {
+                    continue;
+                };
+                Some(comparison)
             }
-            walk.ingest(obs);
+            None if probe.accept(ledger, obs) => None,
+            None => continue,
+        };
+        if let Some(oid) = obs
+            .obligation
+            .filter(|_| selected.is_none() || scope::obligation(ledger, obs).is_some())
+        {
+            walk.hits.insert(oid);
         }
+        walk.ingest(obs, comparison);
     }
     walk.clan = if probe.timed() {
         quality::clan(ledger, &walk.hits)
@@ -160,6 +187,7 @@ fn tally(ledger: &Ledger, probe: &Probe) -> Report {
     for ob in ledger.obligations.values() {
         walk.role(ob);
     }
+    walk.report.reconciliation = reconciliation.map(reconcile::Collector::finish);
     walk.done()
 }
 
@@ -174,6 +202,7 @@ fn blank(probe: &Probe) -> Report {
         seats: probe.formation.is_some().then(BTreeMap::new),
         quality: Quality::default(),
         responsibility: None,
+        reconciliation: None,
         costs: BTreeMap::new(),
         priced: 0,
         subscribed: 0,
@@ -182,26 +211,39 @@ fn blank(probe: &Probe) -> Report {
 }
 
 impl Walk<'_> {
-    fn ingest(&mut self, obs: &Observation) {
-        tally::turn(&mut self.report.stats, obs);
+    fn ingest(&mut self, obs: &Observation, comparison: Option<reconcile::accounting::Comparable>) {
+        tally::turn(&mut self.report.stats, obs, comparison);
         if let Some(map) = self.report.formations.as_mut() {
-            tally::turn(map.entry(obs.formation.clone()).or_default(), obs);
+            tally::turn(
+                map.entry(obs.formation.clone()).or_default(),
+                obs,
+                comparison,
+            );
         }
         if let Some(map) = self.report.seats.as_mut() {
-            tally::turn(map.entry(obs.seat.clone()).or_default(), obs);
+            tally::turn(map.entry(obs.seat.clone()).or_default(), obs, comparison);
         }
-        if let Some(oid) = obs.obligation
-            && let Some(ob) = self.book.obligations.get(&oid)
-        {
+        let linked = if self.selected.is_some() {
+            scope::obligation(self.book, obs)
+        } else {
+            obs.obligation.and_then(|id| self.book.obligations.get(&id))
+        };
+        if linked.is_some() || self.selected.is_some() {
+            let duty = linked.map_or("unknown", |ob| format::duty(ob.duty));
             tally::turn(
-                self.report
-                    .roles
-                    .entry(format::duty(ob.duty).to_owned())
-                    .or_default(),
+                self.report.roles.entry(duty.to_owned()).or_default(),
                 obs,
+                comparison,
             );
         }
         let Some(snap) = scope::snap(self.book, obs) else {
+            if self.selected.is_some() {
+                tally::turn(
+                    self.report.vendors.entry("unknown".to_owned()).or_default(),
+                    obs,
+                    comparison,
+                );
+            }
             self.bill(obs, None);
             return;
         };
@@ -211,8 +253,13 @@ impl Walk<'_> {
                 .entry(snap.vendor.tag().to_owned())
                 .or_default(),
             obs,
+            comparison,
         );
-        tally::turn(self.bands.entry(scope::key(snap)).or_default(), obs);
+        tally::turn(
+            self.bands.entry(scope::key(snap)).or_default(),
+            obs,
+            comparison,
+        );
         self.bill(obs, Some(snap));
     }
 
@@ -231,7 +278,7 @@ impl Walk<'_> {
     }
 
     fn role(&mut self, ob: &Obligation) {
-        if !self.probe.covers(&ob.formation) {
+        if !scope::covers(self.probe, self.selected, &ob.formation) {
             return;
         }
         if self.probe.timed() && !self.clan.contains(&ob.id) {
@@ -288,7 +335,7 @@ impl Walk<'_> {
         self.report.tiers = self
             .bands
             .into_iter()
-            .map(|(band, mut stats)| tally::slice(card, band, &mut stats))
+            .map(|(band, mut stats)| tally::slice(card, band, &mut stats, self.selected.is_none()))
             .collect();
         for row in &self.report.tiers {
             if let (Some(cur), Some(cost)) = (&row.currency, row.cost) {
@@ -296,7 +343,7 @@ impl Walk<'_> {
             }
         }
         tally::finish(&mut self.report);
-        self.report.quality = quality::tally(self.book, self.probe, &self.hits);
+        self.report.quality = quality::tally(self.book, self.probe, self.selected, &self.hits);
         self.report
     }
 }

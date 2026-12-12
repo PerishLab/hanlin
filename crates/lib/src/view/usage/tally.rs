@@ -1,11 +1,18 @@
 use super::rates::{Billing, Card, Rule};
+use super::reconcile::accounting::Comparable;
 use super::{Counts, Report, Slice, Stats};
 use crate::model::{Delivery, Duty, Observation, Usage, Vendor};
 
-pub fn turn(stats: &mut Stats, obs: &Observation) {
+pub fn turn(stats: &mut Stats, obs: &Observation, comparison: Option<Comparable>) {
     match obs.delivery {
         Delivery::Completed => {
             stats.completed = stats.completed.saturating_add(1);
+            if let Some(comparison) = comparison {
+                let accounting = stats.accounting.get_or_insert_with(Default::default);
+                if let Some(raw) = &obs.usage {
+                    accounting.observe(raw, comparison);
+                }
+            }
             if obs.usage.as_ref().is_some_and(|u| !u.vacant()) {
                 stats.reported = stats.reported.saturating_add(1);
                 if let Some(usage) = &obs.usage {
@@ -61,14 +68,14 @@ pub fn seal(stats: &mut Stats) {
     stats.coverage = (stats.completed > 0).then(|| stats.reported as f64 / stats.completed as f64);
 }
 
-pub fn slice(card: &Card, band: (String, String, String), stats: &mut Stats) -> Slice {
+pub fn slice(card: &Card, band: (String, String, String), stats: &mut Stats, value: bool) -> Slice {
     seal(stats);
     let (vendor, model, tier) = band;
     let rule = named(&vendor).and_then(|v| card.pick(v, &model));
     let billing = rule.map(Rule::billing).unwrap_or_default();
     let currency = rule.and_then(|r| r.currency.clone());
-    let cost = match billing {
-        Billing::Priced => Some(
+    let cost = match (billing, value) {
+        (Billing::Priced, true) => Some(
             rule.and_then(|r| r.cost(&stats.tokens.clone().unwrap_or_default()))
                 .unwrap_or(0.0),
         ),
