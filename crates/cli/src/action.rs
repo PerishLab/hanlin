@@ -63,7 +63,7 @@ pub enum Team {
     Create {
         #[arg(long)]
         id: String,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         goal: String,
         #[arg(long, required = true)]
         seat: Vec<String>,
@@ -82,6 +82,45 @@ pub enum Team {
         #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]
         origin: Vec<String>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum Materials {
+    #[command(about = "Create revision 1 of a formation material")]
+    Create(Edit),
+    #[command(about = "Append a revision if the supplied base is still current")]
+    Update {
+        #[command(flatten)]
+        edit: Edit,
+        #[arg(long, help = "Current revision used as the base for this edit")]
+        base: u64,
+    },
+    #[command(about = "List current material names and revision metadata")]
+    List {
+        #[arg(long)]
+        formation: String,
+    },
+    #[command(about = "Read the latest revision by name, or a fixed revision by NAME@REV")]
+    Read {
+        #[arg(long)]
+        formation: String,
+        #[arg(long, value_name = "NAME[@REV]")]
+        reference: String,
+    },
+}
+
+#[derive(Args)]
+pub struct Edit {
+    #[arg(long)]
+    pub formation: String,
+    #[arg(long, help = "Seat name, or coordinator for an unbound write")]
+    pub author: String,
+    #[arg(long, help = "Current binding for a seat write")]
+    pub binding: Option<u64>,
+    #[arg(long, help = "Material name using letters, numbers, '.', '_' or '-'")]
+    pub name: String,
+    #[arg(long, help = "Material text. Read UTF-8 text from stdin if omitted")]
+    pub body: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -162,11 +201,11 @@ pub enum Work {
         duty: Kind,
         #[arg(long, value_name = "short|medium", help = crate::parse::window())]
         window: Option<Window>,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         summary: String,
         #[arg(long)]
         post: Option<u64>,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         artifact: Option<String>,
         #[arg(long)]
         against: Option<u64>,
@@ -179,7 +218,7 @@ pub enum Work {
         obligation: u64,
         #[arg(long)]
         binding: u64,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         reason: String,
         #[arg(long)]
         post: Option<u64>,
@@ -189,7 +228,7 @@ pub enum Work {
         obligation: u64,
         #[arg(long)]
         binding: u64,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         artifact: String,
         #[arg(long)]
         post: Option<u64>,
@@ -201,7 +240,7 @@ pub enum Work {
         binding: Option<u64>,
         #[arg(long, action = ArgAction::Set)]
         approved: bool,
-        #[arg(long)]
+        #[arg(long, help = hanlin::material::HELP)]
         detail: String,
         #[arg(long)]
         repair: Option<String>,

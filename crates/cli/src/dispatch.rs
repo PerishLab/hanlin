@@ -1,3 +1,4 @@
+mod material;
 mod observer;
 mod work;
 pub use observer::guard;
@@ -45,6 +46,7 @@ impl Dispatcher {
             Command::Template { action } => self.preset(action),
             Command::Formation { action } => self.team(action),
             Command::Seat { action } => self.roster(action),
+            Command::Material { action } => self.material(action),
             Command::Post {
                 formation,
                 author,
@@ -179,9 +181,11 @@ impl Dispatcher {
                 repairs,
                 observer,
             } => {
+                hanlin::material::preflight(&self.dir, &id, &goal)?;
                 let specs: Outcome<Vec<(String, String)>> = seat.iter().map(|r| split(r)).collect();
                 let caller = target(spec.as_deref())?;
                 self.mutate(|s| {
+                    s.collaboration(&id, &goal)?;
                     s.create(&id, &goal, specs?)?;
                     s.watch(&id, observer.disabled, observer.after)?;
                     repairs.map_or(Ok(()), |limit| s.limit(&id, limit))?;

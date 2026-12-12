@@ -6,6 +6,7 @@ use hanlin::adaptor::caller::standalone;
 use hanlin::board::Task;
 use hanlin::daemon::{Config, preflight, serve};
 use hanlin::error::{Class, Fault, Outcome};
+use hanlin::material;
 use hanlin::model::{Duty, Tier, View};
 use hanlin::store::Store;
 use hanlin::view::{Waiter, block};
@@ -131,6 +132,8 @@ impl Host<'_> {
 
     fn commission(&self, mut req: Request) -> Outcome<View> {
         standalone()?;
+        material::preflight(self.home, &req.boot.formation, &req.goal)?;
+        material::preflight(self.home, &req.boot.formation, &req.summary)?;
         if req.distinct && !req.verify {
             return Err(Fault::new(Class::Input, "--distinct requires --verify"));
         }
@@ -145,6 +148,8 @@ impl Host<'_> {
         let exe = binary()?;
         let mut output = None;
         let mut view = Store::mutate(self.home, |s| {
+            s.collaboration(&req.boot.formation, &req.goal)?;
+            s.collaboration(&req.boot.formation, &req.summary)?;
             prepare(s, &req, source.as_ref())?;
             setup(s, &req, source)?;
             s.attach(&req.boot.formation, bound.caller.clone(), replace)?;

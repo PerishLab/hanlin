@@ -70,18 +70,21 @@ pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
         .collect();
     for (vseat, sub) in ready {
         let post = evidence(&store.ledger.posts, formation, &sub);
-        let err = store.assign(Task {
-            formation: formation.to_owned(),
-            seat: vseat.clone(),
-            duty: Duty::Verify,
-            summary: format!(
-                "Independently verify obligation #{} ({})",
-                sub.id, sub.summary
-            ),
-            post,
-            artifact: sub.artifact,
-            against: Some(sub.id),
-        });
+        let err = store.enqueue(
+            Task {
+                formation: formation.to_owned(),
+                seat: vseat.clone(),
+                duty: Duty::Verify,
+                summary: format!(
+                    "Independently verify obligation #{} ({})",
+                    sub.id, sub.summary
+                ),
+                post,
+                artifact: sub.artifact,
+                against: Some(sub.id),
+            },
+            None,
+        );
         if let Err(err) = err {
             return Err((vseat, err));
         }

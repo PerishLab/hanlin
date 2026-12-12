@@ -13,31 +13,24 @@ fn limits() {
         &env,
         "longf",
         "solo",
-        "--caller none --origin codex lab L",
+        "--caller none --origin codex lab L --no-serve",
     ));
-    env.run("wait --formation longf --settled --timeout 10");
     let body = "正文测试数据分页校验".repeat(2_500);
-    let out = Command::new(env!("CARGO_BIN_EXE_hanlin"))
-        .env_remove("HANLIN_DEPTH")
-        .args([
-            "--home",
-            env.p("state").to_str().expect("utf8"),
-            "post",
-            "--formation",
-            "longf",
-            "--author",
-            "coordinator",
-            "--key",
-            "huge",
-            "--body",
-            &body,
-        ])
-        .output()
-        .expect("post");
-    assert!(out.status.success());
+    let post = env.run("post --formation longf --author coordinator --key huge --body legacy");
 
     let home = env.p("state");
     let ledger = home.join("ledger.json");
+    let mut data: Value =
+        serde_json::from_slice(&fs::read(&ledger).expect("read ledger")).expect("decode ledger");
+    let row = data["posts"]
+        .as_array_mut()
+        .expect("posts")
+        .iter_mut()
+        .find(|row| row["id"] == post["id"] && row["formation"] == "longf")
+        .expect("legacy post");
+    row["body"] = json!(body);
+    fs::write(&ledger, serde_json::to_vec(&data).expect("encode ledger"))
+        .expect("write legacy ledger");
     let before = fs::read(&ledger).expect("before");
 
     let origin = json!({"runtime": "codex", "namespace": "lab", "session": "L"});

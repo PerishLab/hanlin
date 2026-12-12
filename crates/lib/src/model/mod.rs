@@ -1,3 +1,4 @@
+mod material;
 mod observer;
 mod origin;
 mod supply;
@@ -6,6 +7,7 @@ mod view;
 mod window;
 pub(crate) mod wire;
 
+pub use material::{Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
@@ -281,4 +283,6 @@ pub struct Ledger {
     pub cursors: BTreeMap<String, u64>,
     pub obligations: BTreeMap<u64, Obligation>,
     pub observations: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, BTreeMap<String, BTreeMap<u64, String>>>,
 }

@@ -12,6 +12,7 @@ impl Store {
             .cloned()
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
         self.business(&ob.formation, &ob.seat)?;
+        self.collaboration(&ob.formation, &req.artifact)?;
         if ob.state != State::Pending {
             return Err(Fault::new(Class::Conflict, "obligation is not pending"));
         }

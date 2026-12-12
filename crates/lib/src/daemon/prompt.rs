@@ -22,6 +22,7 @@ pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Optio
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
          Never invoke vendor-native swarm or subagent tools. Route further delegation through @coordinator.\n\
          Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).\n\
+         Read `[[material:NAME]]` or `[[material:NAME@REV]]` with `material read --formation {formation} --reference NAME[@REV]`. Use `material --help` to publish long text and cite it in short updates.\n\
          {GUIDANCE}",
         exe.display(),
         home.display(),

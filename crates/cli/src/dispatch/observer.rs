@@ -1,3 +1,4 @@
+use crate::action::Materials;
 use crate::command::Command;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::{OBSERVER, SCOPE};
@@ -7,9 +8,15 @@ pub fn guard(command: Option<&Command>) -> Outcome<()> {
         return Ok(());
     };
     match command {
-        None | Some(Command::Inbox { .. } | Command::Read { .. } | Command::Status { .. }) => {
-            Ok(())
-        }
+        None
+        | Some(
+            Command::Inbox { .. }
+            | Command::Read { .. }
+            | Command::Status { .. }
+            | Command::Material {
+                action: Materials::List { .. } | Materials::Read { .. },
+            },
+        ) => Ok(()),
         Some(Command::Post {
             author,
             binding: Some(id),
