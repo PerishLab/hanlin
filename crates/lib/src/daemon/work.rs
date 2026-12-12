@@ -30,7 +30,8 @@ impl Runner {
         match event {
             Event::Accepted(d) => self.accept(seat, binding, (Delivery::Accepted, d)),
             Event::Started(d) => self.accept(seat, binding, (Delivery::Started, d)),
-            Event::Completed(usage) => self.finish(seat, binding, usage),
+            Event::Completed(usage) => self.finish(seat, binding, usage, None),
+            Event::Exhausted(usage, detail) => self.finish(seat, binding, usage, Some(detail)),
             Event::Unknown(d) => self.halt(seat, (Delivery::Unknown, d)),
             Event::Limited(d) => self.halt(seat, (Delivery::Limited, d)),
             Event::Auth(d) => self.halt(seat, (Delivery::Auth, d)),
@@ -144,7 +145,7 @@ impl Runner {
         &mut self,
         seat: &str,
         post: Option<u64>,
-        mut item: Observation,
+        item: Observation,
     ) -> Outcome<()> {
         let observed = SystemTime::now();
         if item.delivery == Delivery::Started
@@ -162,24 +163,7 @@ impl Runner {
             if let Some(seq) = post {
                 s.deliver(form, seat, seq)?;
             }
-            if matches!(item.delivery, Delivery::Started | Delivery::Completed) {
-                let turn = s
-                    .ledger()
-                    .observations
-                    .iter()
-                    .rev()
-                    .filter(|prior| prior.binding == item.binding)
-                    .take_while(|prior| prior.delivery != Delivery::Completed)
-                    .find(|prior| {
-                        prior.delivery == Delivery::Started
-                            || (prior.delivery == Delivery::Queued
-                                && matches!(prior.detail.as_str(), "dispatched" | "reminder"))
-                    });
-                if let Some(prior) = turn {
-                    item.obligation = prior.obligation;
-                }
-            }
-            s.record(item, observed, continuing)?;
+            s.turn(item, observed, continuing)?;
             Ok(())
         })?;
         Ok(())

@@ -38,6 +38,7 @@ pub enum Event {
     Accepted(String),
     Started(String),
     Completed(Option<Usage>),
+    Exhausted(Option<Usage>, String),
     Unknown(String),
     Failed(String),
     Limited(String),

@@ -226,9 +226,11 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
         Event::Limited(d) => (Delivery::Limited, d),
         Event::Auth(d) => (Delivery::Auth, d),
         Event::Failed(d) | Event::Unknown(d) => (Delivery::Failed, d),
-        Event::Accepted(_) | Event::Started(_) | Event::Completed(_) | Event::Closed => {
-            (Delivery::Failed, err.to_string())
-        }
+        Event::Accepted(_)
+        | Event::Started(_)
+        | Event::Completed(_)
+        | Event::Exhausted(..)
+        | Event::Closed => (Delivery::Failed, err.to_string()),
     }
 }
 

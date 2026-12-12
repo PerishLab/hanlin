@@ -2,6 +2,7 @@ mod block;
 mod idle;
 #[cfg(windows)]
 mod job;
+mod quota;
 mod revoke;
 
 use serde_json::Value;

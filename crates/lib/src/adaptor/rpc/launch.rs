@@ -2,6 +2,7 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::Policy;
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
@@ -16,7 +17,12 @@ pub(crate) fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }
 }
 
-pub fn launch(mock: &str, bin: &str, args: &[&str], spec: Spawn<'_>) -> Outcome<Child> {
+pub fn launch(
+    mock: &str,
+    bin: &str,
+    args: &[impl AsRef<OsStr>],
+    spec: Spawn<'_>,
+) -> Outcome<Child> {
     if !spec.cwd.is_dir() {
         return Err(Fault::new(
             Class::State,
@@ -42,11 +48,11 @@ pub fn launch(mock: &str, bin: &str, args: &[&str], spec: Spawn<'_>) -> Outcome<
         c
     } else {
         let mut c = Command::new(bin);
-        c.args(args);
         inject(&mut c, spec.env);
         c
     };
-    cmd.current_dir(spec.cwd)
+    cmd.args(args)
+        .current_dir(spec.cwd)
         .env("HANLIN_DEPTH", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

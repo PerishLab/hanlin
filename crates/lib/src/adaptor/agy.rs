@@ -1,3 +1,5 @@
+mod quota;
+
 use super::rpc::{self, Frame, Spawn, Stderr, launch, reader, send, watch};
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event, failure};
@@ -5,6 +7,7 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy, Vendor};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::process::{Child, ChildStdin};
 use std::sync::mpsc::Receiver;
 
@@ -20,6 +23,7 @@ pub struct Agy {
     started: bool,
     ready: Option<Event>,
     handoff: BTreeSet<u64>,
+    log: Option<quota::Log>,
     trace: Trace,
     policy: Policy,
 }
@@ -32,7 +36,12 @@ impl Agy {
             effort: boot.effort.as_deref(),
             env: &boot.env,
         };
-        let mut child = launch("HANLIN_MOCK_AGY", "agy", args(boot.policy), spec)
+        let log = quota::Log::new();
+        let mut argv: Vec<_> = args(boot.policy).iter().map(OsStr::new).collect();
+        if let Some(log) = &log {
+            argv.extend([OsStr::new("--log-file"), log.path().as_os_str()]);
+        }
+        let mut child = launch("HANLIN_MOCK_AGY", "agy", &argv, spec)
             .map_err(|err| Fault::new(err.class, rpc::enrich(Vendor::Agy, err.detail)))?;
         let stdin = child
             .stdin
@@ -58,6 +67,7 @@ impl Agy {
             started: false,
             ready: None,
             handoff: BTreeSet::new(),
+            log,
             trace: Trace::default(),
             policy: boot.policy,
         };
@@ -83,6 +93,9 @@ impl Agy {
         let params = json!({"sessionId": self.session, "prompt": prompt});
         let body =
             json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": params});
+        if let Some(log) = &mut self.log {
+            log.begin(self.active.is_some());
+        }
         send(&mut self.stdin, &body)?;
         self.trace.begin();
         if let Some(prev) = self.active.replace(id) {
@@ -196,12 +209,19 @@ impl Agy {
             self.clear();
             return Some(failure(err, Vendor::Agy));
         }
-        if !msg.get("result").is_some_and(Value::is_object) {
-            return None;
-        }
+        let result = msg.get("result").filter(|result| result.is_object())?;
         self.trace.acp(&msg);
         let started = self.confirm(&msg);
-        let done = Event::Completed(super::meter::prompt(&msg));
+        let usage = super::meter::prompt(&msg);
+        let quota = self
+            .log
+            .as_mut()
+            .filter(|_| result["stopReason"] == "end_turn")
+            .and_then(quota::Log::exhausted);
+        let done = match quota {
+            Some(quota) => Event::Exhausted(usage, quota),
+            None => Event::Completed(usage),
+        };
         self.clear();
         if started.is_some() {
             self.ready = Some(done);

@@ -1,12 +1,18 @@
 use super::prompt::reminder;
 use super::{Runner, Worker};
 use crate::error::Outcome;
-use crate::model::{Delivery, Obligation, State, Usage};
+use crate::model::{Delivery, Obligation, Observation, State, Usage};
 use crate::store::Store;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 impl Runner {
-    pub(super) fn finish(&mut self, seat: &str, binding: u64, usage: Option<Usage>) -> Outcome<()> {
+    pub(super) fn finish(
+        &mut self,
+        seat: &str,
+        binding: u64,
+        usage: Option<Usage>,
+        limited: Option<String>,
+    ) -> Outcome<()> {
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
@@ -27,16 +33,18 @@ impl Runner {
                 });
             Ok((pending, reset))
         })?;
-        for id in reset {
-            w.reminded.remove(&id);
-            if !busy {
-                w.outstanding.remove(&id);
-                w.baseline.remove(&id);
+        if limited.is_none() {
+            for id in reset {
+                w.reminded.remove(&id);
+                if !busy {
+                    w.outstanding.remove(&id);
+                    w.baseline.remove(&id);
+                }
             }
-        }
-        if !busy && pending.is_none() {
-            w.outstanding.clear();
-            w.baseline.clear();
+            if !busy && pending.is_none() {
+                w.outstanding.clear();
+                w.baseline.clear();
+            }
         }
         let elapsed = w.clock.take().map(millis);
         let mut item = self.note(
@@ -47,6 +55,10 @@ impl Runner {
         );
         item.usage = usage.and_then(Usage::present);
         item.elapsed = elapsed;
+        if let Some(detail) = limited {
+            let obligation = pending.as_ref().map(|(ob, _)| ob.id).or(item.obligation);
+            return self.exhaust(item, obligation, detail);
+        }
         self.ackdispatch(seat, None, item)?;
         if busy {
             return Ok(());
@@ -129,4 +141,33 @@ fn appealed(store: &Store, worker: &Worker, ob: &Obligation) -> bool {
 
 fn millis(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+impl Store {
+    pub(super) fn turn(
+        &mut self,
+        mut item: Observation,
+        observed: SystemTime,
+        continuing: bool,
+    ) -> Outcome<()> {
+        if matches!(item.delivery, Delivery::Started | Delivery::Completed) {
+            let turn = self
+                .ledger()
+                .observations
+                .iter()
+                .rev()
+                .filter(|prior| prior.binding == item.binding)
+                .take_while(|prior| prior.delivery != Delivery::Completed)
+                .find(|prior| {
+                    prior.delivery == Delivery::Started
+                        || (prior.delivery == Delivery::Queued
+                            && matches!(prior.detail.as_str(), "dispatched" | "reminder"))
+                });
+            if let Some(prior) = turn {
+                item.obligation = prior.obligation;
+            }
+        }
+        self.record(item, observed, continuing)?;
+        Ok(())
+    }
 }
