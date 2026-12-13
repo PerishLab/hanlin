@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
-pub(super) struct History<'a> {
+pub(in crate::view::usage) struct History<'a> {
     active: BTreeMap<(&'a str, &'a str, u64), Attempt>,
     origin: BTreeMap<u64, (u64, u64)>,
     failed: BTreeMap<(u64, u64), u64>,
@@ -13,22 +13,25 @@ pub(super) struct History<'a> {
 #[derive(Default)]
 struct Attempt {
     trigger: Option<(u64, u64, Kind)>,
+    started: Option<u64>,
     ambiguous: bool,
     appends: Vec<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub(super) struct Attribution {
+pub(in crate::view::usage) struct Attribution {
     pub kind: Kind,
     pub trigger: Option<u64>,
     pub prior: Option<u64>,
     #[serde(rename = "busy_appends")]
     pub appends: Vec<u64>,
+    #[serde(skip)]
+    pub started: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Kind {
+pub(in crate::view::usage) enum Kind {
     Dispatch,
     Handoff,
     Retry,
@@ -50,6 +53,11 @@ impl Kind {
 }
 
 impl<'a> History<'a> {
+    pub fn forget(&mut self, obs: &'a Observation) {
+        self.active
+            .remove(&(obs.formation.as_str(), obs.seat.as_str(), obs.binding));
+    }
+
     pub fn observe(&mut self, obs: &'a Observation, obligation: Option<u64>) -> Attribution {
         let key = (obs.formation.as_str(), obs.seat.as_str(), obs.binding);
         match obs.delivery {
@@ -86,6 +94,9 @@ impl<'a> History<'a> {
                 }
                 let started = obs.delivery == Delivery::Started && obs.detail != "busy_append";
                 let dispatched = obs.detail == "dispatched";
+                if started {
+                    attempt.started.get_or_insert(obs.id);
+                }
                 if let Some(id) = obligation
                     && (started || dispatched)
                 {
@@ -113,6 +124,7 @@ impl<'a> History<'a> {
             return out;
         }
         out.trigger = Some(trigger);
+        out.started = attempt.started;
         if !out.appends.is_empty() {
             return out;
         }

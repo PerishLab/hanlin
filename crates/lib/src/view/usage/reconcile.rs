@@ -1,5 +1,5 @@
 pub(super) mod accounting;
-mod activity;
+pub(super) mod activity;
 pub(super) mod text;
 
 use super::{Billing, Probe, Report, Stats, format, scope, tally};

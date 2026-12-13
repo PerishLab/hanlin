@@ -143,6 +143,7 @@ fn check(host: &Host, obligation: &Value, result: &str) {
     let waiting = host.run("wait|--formation|trial|--settled|--timeout|1");
     assert_eq!(waiting["unknowns"][0]["id"], receipt["id"]);
     let evidence = host.run(EVIDENCE);
+    assert_eq!(evidence["comparisons"], json!([]));
     let bound = &evidence["bindings"][0];
     assert_eq!(bound["id"], current["id"]);
     assert_eq!(bound["constraint"], current["constraint"]);

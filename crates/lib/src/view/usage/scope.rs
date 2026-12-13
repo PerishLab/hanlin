@@ -1,5 +1,5 @@
 use super::rates::Card;
-use crate::model::{Ledger, Obligation, Observation, Snapshot, Tier, Vendor};
+use crate::model::{Binding, Formation, Ledger, Obligation, Observation, Snapshot, Tier, Vendor};
 use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -73,6 +73,12 @@ pub fn obligation<'a>(book: &'a Ledger, obs: &Observation) -> Option<&'a Obligat
     (ob.formation == obs.formation && ob.seat == obs.seat).then_some(ob)
 }
 
+impl Observation {
+    pub(super) fn direct<'a>(&self, book: &'a Ledger) -> Option<&'a Obligation> {
+        obligation(book, self).filter(|ob| ob.id.max(self.binding) < self.id)
+    }
+}
+
 pub fn millis(at: SystemTime) -> Option<u64> {
     at.duration_since(UNIX_EPOCH)
         .ok()
@@ -80,11 +86,12 @@ pub fn millis(at: SystemTime) -> Option<u64> {
 }
 
 pub fn snap<'a>(book: &'a Ledger, obs: &Observation) -> Option<&'a Snapshot> {
-    let seat = book.formations.get(&obs.formation)?.seats.get(&obs.seat)?;
-    seat.history
-        .iter()
-        .find(|b| b.id == obs.binding)
-        .map(|b| &b.snapshot)
+    bound(book.formations.get(&obs.formation)?, obs).map(|binding| &binding.snapshot)
+}
+
+pub fn bound<'a>(form: &'a Formation, obs: &Observation) -> Option<&'a Binding> {
+    let seat = form.seats.get(&obs.seat)?;
+    seat.history.iter().find(|b| b.id == obs.binding)
 }
 
 pub fn live<'a>(book: &'a Ledger, formation: &str, name: &str) -> Option<&'a Snapshot> {

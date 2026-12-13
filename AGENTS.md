@@ -30,6 +30,10 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 ### Usage responsibility
 
+`hanlin --json formation review-evidence --id ID` 的 `comparisons` 用原委托谱系连接首交与退修、复核与复验，以及显式续开。改派须有原生记录和相邻的历史 Binding。同义务同 Binding 的连续可归属回合可对照。各侧列出义务、历史 Binding、观察编号和字段覆盖。退修和复验可能改变范围，指标变化仅描述实测量。派发回执至开工的时长和原生回合耗时分别给出，多回合值为各自的求和，编队墙钟不由这些值推算。对照可能引用同一回执，不能跨项求和。
+
+指标原值可包含部分覆盖，差值要求双方都完整。零基准保留绝对变化，百分比为空。Token 差值要求相同的历史厂商、请求模型及已确证模型字段。缺报、未选中及混合回合保留原证据和覆盖缺口。历史材料缺少可证关系时可返回空数组。
+
 `hanlin usage --formation conv-vectors13 --responsibility` 查看文本证据。用 `hanlin --json usage --formation lineage-1212-1417 --responsibility --since 2026-12-12 --until 2026-12-13` 查看带入组窗口的 JSON。窗口按原 Implement 的创建时间入组，边界含端点。给定窗口时缺少创建时间的义务列入 `unknown_enrollment`，其余入组责任读到当前账本，包含窗口之后的回执与裁决。现有 usage、first_pass 和 vendor/tier 的统计范围各沿用原口径。
 
 `enrolled` 是按原 Implement ID 计的分母。`counts` 每项原委托只进一类。合链用同编队的 `against`、调查父义务和显式接续记录。旧账本缺少关联时保持原状。交付路径只有唯一终点且必要义务已裁决时，才可据交卷 Binding 认定最终交付。平行修复终点、单有批准但缺交卷证据等情况保留 `unknown`。未结义务与执行失败分别展示，保留已经处置的历史状态。
