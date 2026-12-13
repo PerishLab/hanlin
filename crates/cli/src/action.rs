@@ -182,7 +182,7 @@ pub enum Team {
     #[command(
         name = "review-evidence",
         about = "Read the formation's business history for a close review",
-        long_about = "Read the formation's business history for a close review. The active observer's first successful generation is recorded. Ordinary queries are read-only."
+        long_about = "Read the formation's business history for a close review of evidence-backed actions and measured changes. The active observer's first successful generation is recorded. Ordinary queries are read-only."
     )]
     Evidence {
         #[arg(long)]
@@ -190,8 +190,8 @@ pub enum Team {
     },
     #[command(
         name = "review-report",
-        about = "Submit one findings report before the active close review's deadline",
-        long_about = "Submit one findings report before the active close review's deadline. Resubmitting the same report preserves its original receipt. The close command waits for the turn or the original deadline before forwarding."
+        about = "Report evidenced metric changes before the active close review's deadline",
+        long_about = "Submit one report of evidenced actions and measured changes, including baseline, scope, units and evidence IDs. Keep missing measurements unknown and finish silently when no evidenced change warrants reporting. The direct dispatcher evaluates performance. Resubmitting the same report preserves its original receipt. The close command waits for the turn or the original deadline before forwarding."
     )]
     Findings {
         #[arg(long)]
