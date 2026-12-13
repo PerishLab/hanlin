@@ -110,12 +110,6 @@ impl Env {
         self.run(&format!("status|--formation|{}", self.form))
     }
 
-    fn reviews(&self, n: usize) -> bool {
-        self.status()["reviews"]
-            .as_array()
-            .is_some_and(|r| r.len() == n)
-    }
-
     fn settle(&self) {
         fs::write(self.path("rec/gate.one"), "go").expect("gate");
         let done = self.run(&format!(
@@ -267,16 +261,15 @@ fn replacement() {
     let env = Env::new("f-hist");
     let workc = env.path("work-C");
     fs::create_dir_all(&workc).expect("workc");
-    env.start("one", &env.worka, "--template|alpha");
+    env.start("one", &env.worka, "--template|alpha|--verify");
     until(|| env.path("rec/one.json").exists());
-    env.start("two", &env.workb, "--template|beta");
-    until(|| env.reviews(1) && seat(&env.status(), "two")["active"]["activity"] == "idle");
+    env.start("two", &env.workb, "--template|beta|--verify");
+    until(|| env.hascwd(&env.workb) && seat(&env.status(), "two")["active"]["activity"] == "idle");
     let bid = seat(&env.status(), "two")["active"]["id"]
         .as_u64()
         .expect("bid");
     env.release("two", bid);
     env.start("two", &workc, "--template|beta|--verify");
-    until(|| env.reviews(2));
     env.settle();
     for d in [&env.worka, &env.workb, &workc] {
         assert!(env.hascwd(d));

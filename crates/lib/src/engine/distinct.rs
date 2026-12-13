@@ -1,8 +1,7 @@
-use super::{Request, missing, quota};
+use super::{Request, Supply, missing, quota};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Binding, Formation, Lifecycle, Seat, Snapshot, Tier};
+use crate::model::{Duty, Formation, Lifecycle, Route, Seat, Snapshot, State};
 use crate::store::Store;
-use crate::template::exhausted;
 
 pub fn verifier(slot: &Seat) -> bool {
     slot.name == "verifier" || slot.role == "verifier"
@@ -26,7 +25,11 @@ pub fn paired<'a>(form: &'a Formation, seat: &str) -> Option<&'a str> {
     }
     if seat != "author" {
         let key = format!("verifier-{seat}");
-        if form.seats.get(&key).is_some_and(verifier) {
+        if form
+            .seats
+            .get(&key)
+            .is_some_and(|slot| verifier(slot) && !slot.managed)
+        {
             return form
                 .seats
                 .get_key_value(&key)
@@ -35,18 +38,21 @@ pub fn paired<'a>(form: &'a Formation, seat: &str) -> Option<&'a str> {
     }
     form.seats
         .get("verifier")
-        .filter(|slot| verifier(slot))
+        .filter(|slot| verifier(slot) && !slot.managed)
         .map(|_| "verifier")
 }
 
 impl Store {
     pub(super) fn reserve(&self, req: &Request, snap: &Snapshot) -> Outcome<()> {
         let form = self.opened(&req.formation)?;
-        let Some(slot) = form.seats.get(&req.seat) else {
-            return Err(missing("seat", &req.seat));
-        };
-        let strict = req.distinct || form.distinct;
-        if !strict || verifier(slot) || super::observer(slot) {
+        if reserved(&req.seat) || (!req.distinct && !form.distinct) {
+            return Ok(());
+        }
+        let slot = form
+            .seats
+            .get(&req.seat)
+            .ok_or_else(|| missing("seat", &req.seat))?;
+        if verifier(slot) || super::observer(slot) {
             return Ok(());
         }
         self.reconsider(&req.formation, &req.seat, snap)
@@ -54,80 +60,100 @@ impl Store {
 
     pub(crate) fn reconsider(&self, formation: &str, seat: &str, snap: &Snapshot) -> Outcome<()> {
         let form = self.opened(formation)?;
-        let Some(vseat) = paired(form, seat).map(str::to_owned) else {
+        let Some(slot) = form.seats.get(seat) else {
             return Ok(());
         };
-        let Some(slot) = form.seats.get(&vseat) else {
-            return Ok(());
-        };
-        let tpl = self
+        let pending: Vec<_> = self
             .ledger
-            .templates
-            .get(&snap.template)
-            .ok_or_else(|| missing("template", &snap.template))?;
-        let mut avoid = vec![snap.lineage()];
-        self.authors(formation, &vseat, &mut avoid);
-        self.roles(form, &vseat, false, &mut avoid);
-        let tier = slot.review.unwrap_or(snap.tier);
-        let current = slot
-            .current
-            .and_then(|id| slot.history.iter().find(|b| b.id == id));
-        let kept = current.filter(|b| kept(b, snap, tier));
-        if let Some(binding) = kept {
-            self.compatible((formation, &vseat), &binding.snapshot, &avoid)?;
-        }
-        let at = quota::now();
-        let mut reasons = Vec::new();
-        for cand in tpl.pool(tier) {
-            if !slot.supply().allows(cand) || avoid.contains(&cand.lineage()) {
-                continue;
+            .obligations
+            .values()
+            .filter(|ob| {
+                let pending = matches!(ob.duty, Duty::Implement | Duty::Repair)
+                    && matches!(ob.state, State::Pending | State::Blocked);
+                ob.formation == formation && ob.seat == seat && pending
+            })
+            .collect();
+        if pending.is_empty() {
+            if let Some(view) = form.verification(slot) {
+                self.reservation(form, &view.route, snap)?;
             }
-            if kept.is_some_and(|b| {
-                b.session.is_some()
-                    && super::guard::matches(
-                        cand,
-                        b.snapshot.vendor,
-                        &b.snapshot.model,
-                        b.snapshot.effort.as_deref(),
-                    )
-            }) {
-                return Ok(());
+        } else {
+            for ob in pending {
+                if let Some(route) = &ob.verification {
+                    self.reservation(form, route, snap)?;
+                } else if let Some(name) = paired(form, seat) {
+                    self.reservation(
+                        form,
+                        &Route::Automatic {
+                            seat: name.to_owned(),
+                            profile: crate::model::Settings {
+                                template: None,
+                                tier: form.seats[name].review,
+                            },
+                        },
+                        snap,
+                    )?;
+                }
             }
-            let mut candidate = snap.clone();
-            candidate.vendor = cand.vendor;
-            candidate.model.clone_from(&cand.model);
-            candidate.entry = super::supply::label("resident", cand.vendor);
-            let own =
-                kept.filter(|b| b.snapshot.vendor == cand.vendor && b.snapshot.model == cand.model);
-            match self.cooldown(&candidate, at, own.map(|b| b.id)) {
-                None => return Ok(()),
-                Some(cause) => reasons.push(cause),
-            }
-        }
-        if reasons.is_empty() {
-            return Err(exhausted(&tpl.name));
-        }
-        Err(quota::blocked(&reasons.join("; ")))
-    }
-
-    fn compatible(&self, target: (&str, &str), snap: &Snapshot, avoid: &[String]) -> Outcome<()> {
-        self.membership(snap)?;
-        let blocked = self.contrast(target.0, target.1, true);
-        let key = snap.lineage();
-        if avoid.contains(&key) || blocked.contains(&key) {
-            return Err(Fault::new(
-                Class::Policy,
-                "existing verifier lineage matches author under distinct policy",
-            ));
         }
         Ok(())
     }
-}
 
-fn kept(binding: &Binding, want: &Snapshot, tier: Tier) -> bool {
-    if binding.lifecycle != Lifecycle::Active {
-        return false;
+    fn reservation(&self, form: &Formation, route: &Route, snap: &Snapshot) -> Outcome<()> {
+        let Route::Automatic { seat, profile } = route else {
+            return Ok(());
+        };
+        let slot = form.seats.get(seat);
+        let template = profile.template.as_deref().unwrap_or(&snap.template);
+        let tier = profile.tier.unwrap_or(snap.tier);
+        let cwd = slot
+            .and_then(|slot| slot.cwd.clone())
+            .or_else(|| snap.cwd.clone());
+        let mut avoid = if slot.is_some_and(|slot| !slot.managed) {
+            self.contrast(&form.id, seat, true)
+        } else {
+            Vec::new()
+        };
+        avoid.push(snap.lineage());
+        let supply = slot.map_or(Supply::Any, Seat::supply);
+        if let Some(binding) = slot.and_then(|slot| {
+            slot.history
+                .iter()
+                .find(|b| Some(b.id) == slot.current && b.lifecycle == Lifecycle::Active)
+        }) {
+            let cur = &binding.snapshot;
+            let profile = cur.template == template && cur.tier == tier && cur.cwd == cwd;
+            let matches = profile && supply.accepts(cur);
+            let healthy = self.membership(cur).is_ok();
+            let distinct = !avoid.contains(&cur.lineage());
+            let available = binding.session.is_some()
+                || self.cooldown(cur, quota::now(), Some(binding.id)).is_none();
+            let eligible = healthy && distinct && available;
+            if matches && eligible {
+                return Ok(());
+            }
+            if matches && !distinct && slot.is_some_and(|slot| !slot.managed) {
+                return Err(Fault::new(
+                    Class::Policy,
+                    "existing verifier lineage matches author under distinct policy",
+                ));
+            }
+        }
+        let req = Request {
+            formation: form.id.clone(),
+            seat: seat.clone(),
+            worker: String::new(),
+            role: None,
+            template: template.to_owned(),
+            tier: Some(tier),
+            pin: None,
+            entry: "resident".to_owned(),
+            confirmed: None,
+            session: None,
+            cwd,
+            distinct: true,
+        };
+        self.select(&req, supply, (&avoid, None), (tier, true))?;
+        Ok(())
     }
-    let cur = &binding.snapshot;
-    cur.template == want.template && cur.tier == tier && cur.cwd == want.cwd
 }

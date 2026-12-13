@@ -1,4 +1,5 @@
 mod parallel;
+mod profile;
 mod repairs;
 mod supply;
 mod tiers;

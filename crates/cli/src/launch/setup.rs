@@ -1,19 +1,18 @@
 use crate::action::Observer;
 use crate::process::{Boot, validcwd, validtpl};
-use hanlin::engine::{Pin, Profile, Supply, designation, observer, reserved, verifier};
+use hanlin::engine::{Override, Pin, Profile, Supply, reserved};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{OBSERVER, Origin, Status, Tier, Vendor, Window};
+use hanlin::model::{OBSERVER, Origin, Status, Vendor, Window};
 use hanlin::store::Store;
 
 pub struct Request {
     pub boot: Boot,
     pub goal: String,
-    pub review: Option<Tier>,
     pub vendor: Option<Vendor>,
     pub pin: Option<Pin>,
     pub summary: String,
     pub seat: String,
-    pub verify: bool,
+    pub verification: Option<Override>,
     pub distinct: bool,
     pub repairs: Option<usize>,
     pub observer: Observer,
@@ -108,13 +107,10 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
     }
     validcwd(&req.boot.cwd)?;
     validtpl(store, &req.boot.template, req.boot.tier)?;
-    if let Some(tier) = req.review {
-        validtpl(store, &req.boot.template, tier)?;
-    }
     Ok(())
 }
 
-pub fn setup(store: &mut Store, req: &Request, origin: Option<Origin>) -> Outcome<()> {
+pub fn setup(store: &mut Store, req: &mut Request, origin: Option<Origin>) -> Outcome<()> {
     if !store.ledger().formations.contains_key(&req.boot.formation) {
         let seats = vec![(req.seat.clone(), "author".to_owned())];
         store.establish(&req.boot.formation, &req.goal, seats, origin)?;
@@ -129,28 +125,10 @@ pub fn setup(store: &mut Store, req: &Request, origin: Option<Origin>) -> Outcom
     }
     store.ensure(&req.boot.formation, &req.seat, "author")?;
     store.prefer(req.profile(), req.supply())?;
-    if req.verify {
-        for name in authors(store, &req.boot.formation) {
-            store.ensure(&req.boot.formation, &designation(&name), "verifier")?;
-        }
-        store.supervise(&req.boot.formation, &designation(&req.seat), req.review)?;
+    if let Some(change) = req.verification.take() {
+        store.supervise(&req.boot.formation, &req.seat, change)?;
     }
     store.setdistinct(&req.boot.formation, req.distinct)
-}
-
-fn authors(store: &Store, formation: &str) -> Vec<String> {
-    store
-        .ledger()
-        .formations
-        .get(formation)
-        .map(|form| {
-            form.seats
-                .iter()
-                .filter(|(_, slot)| !verifier(slot) && !observer(slot))
-                .map(|(name, _)| name.clone())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 impl Request {

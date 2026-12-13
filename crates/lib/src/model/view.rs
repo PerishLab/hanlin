@@ -1,14 +1,18 @@
+mod verification;
 use super::{
     Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, Reassignment,
     Retrospective, State, Status,
 };
 use serde::{Deserialize, Serialize};
+pub use verification::{Provision, Route, Settings, Source, Verification};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
     pub seat: String,
     pub role: String,
     pub active: Option<Binding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<Provision>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -18,6 +22,10 @@ pub struct View {
     pub goal: String,
     pub status: Status,
     pub sequence: u64,
+    #[serde(default)]
+    pub distinct: bool,
+    #[serde(default)]
+    pub verification: Option<bool>,
     pub caller: Option<Caller>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,

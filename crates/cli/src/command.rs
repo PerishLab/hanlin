@@ -194,14 +194,6 @@ pub enum Command {
         #[arg(long, value_enum)]
         tier: Level,
         #[arg(
-            long = "verifier-tier",
-            value_enum,
-            requires = "verify",
-            value_name = "TIER",
-            help = "Tier for the paired verifier (requires --verify and inherits --tier when omitted)"
-        )]
-        review: Option<Level>,
-        #[arg(
             long,
             value_enum,
             conflicts_with_all = ["pin", "assist"],
@@ -219,8 +211,8 @@ pub enum Command {
         summary: String,
         #[arg(long, default_value = "author")]
         seat: String,
-        #[arg(long)]
-        verify: bool,
+        #[command(flatten)]
+        verification: crate::action::Verification,
         #[arg(
             long,
             help = "Require a distinct healthy model lineage (family) between author and paired verifier"

@@ -123,6 +123,7 @@ impl Store {
                     seat: s.name.clone(),
                     role: s.role.clone(),
                     active,
+                    verification: form.verification(s),
                 }
             })
             .collect();
@@ -151,7 +152,7 @@ impl Store {
             .collect();
         let awaiting = reviews
             .iter()
-            .filter(|o| submitted(o) && engine::paired(form, &o.seat).is_none())
+            .filter(|o| submitted(o) && engine::reviewer(form, o).is_none())
             .map(|o| o.id)
             .collect();
         let closable = waiting.is_empty() && blocked.is_empty() && !reviews.iter().any(submitted);
@@ -176,6 +177,8 @@ impl Store {
             goal: form.goal.clone(),
             status: form.status,
             sequence: form.sequence,
+            distinct: form.distinct,
+            verification: form.verification,
             caller: form.caller.clone(),
             unavailable: None,
             origin: form.origin.clone(),
@@ -254,23 +257,12 @@ pub fn settled(view: &View) -> bool {
     }
     !view.reviews.iter().any(|o| {
         submitted(o)
-            && paired(view, o)
+            && !view.awaiting.contains(&o.id)
             && !view
                 .blocked
                 .iter()
                 .any(|review| review.duty == Duty::Verify && review.against == Some(o.id))
     })
-}
-
-fn paired(view: &View, ob: &Obligation) -> bool {
-    view.seats.iter().any(|s| matchver(s, &ob.seat))
-}
-
-fn matchver(slot: &Slot, author: &str) -> bool {
-    if slot.role != "verifier" {
-        return false;
-    }
-    slot.seat == "verifier" || slot.seat == format!("verifier-{author}")
 }
 
 pub fn wait(home: &Path, formation: &str, since: u64, timeout: u64) -> Outcome<View> {

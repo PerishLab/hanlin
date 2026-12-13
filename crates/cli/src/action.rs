@@ -58,6 +58,56 @@ pub struct Observer {
     pub after: Option<u64>,
 }
 
+#[derive(Args)]
+pub struct Verification {
+    #[arg(long, conflicts_with_all = ["disable", "inherit"], help = "Enable automatic verification for this author seat")]
+    pub verify: bool,
+    #[arg(
+        long = "no-verify",
+        conflicts_with = "inherit",
+        help = "Disable automatic verification for this author seat"
+    )]
+    pub disable: bool,
+    #[arg(
+        long = "inherit-verify",
+        help = "Clear the author seat override and inherit the formation default"
+    )]
+    pub inherit: bool,
+    #[arg(
+        long = "verifier-template",
+        requires = "verify",
+        help = "Override the verifier template. Omission preserves the current override."
+    )]
+    pub preset: Option<String>,
+    #[arg(
+        long = "verifier-tier",
+        requires = "verify",
+        value_enum,
+        help = "Override the verifier tier. Omission preserves the current override."
+    )]
+    pub level: Option<Level>,
+}
+
+impl Verification {
+    pub fn change(self) -> Option<hanlin::engine::Override> {
+        use hanlin::engine::Override;
+        use hanlin::model::Settings;
+
+        if self.verify {
+            Some(Override::Enable(Settings {
+                template: self.preset,
+                tier: self.level.map(crate::parse::level),
+            }))
+        } else if self.disable {
+            Some(Override::Disable)
+        } else if self.inherit {
+            Some(Override::Inherit)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Subcommand)]
 pub enum Team {
     Create {
@@ -73,6 +123,20 @@ pub enum Team {
         repairs: Option<usize>,
         #[command(flatten)]
         observer: Observer,
+        #[arg(
+            long = "verify-default",
+            help = "Enable automatic verification by default for future obligations"
+        )]
+        default: bool,
+    },
+    #[command(about = "Set the default automatic verification policy for future obligations")]
+    Verify {
+        #[arg(long)]
+        id: String,
+        #[arg(long, required_unless_present = "disable", conflicts_with = "disable")]
+        enable: bool,
+        #[arg(long)]
+        disable: bool,
     },
     #[command(
         about = "Close a settled formation, allowing up to 30 seconds for its final review",
@@ -199,6 +263,15 @@ pub struct Edit {
 
 #[derive(Subcommand)]
 pub enum Roster {
+    #[command(about = "Show or change the author seat verification policy for future obligations")]
+    Verify {
+        #[arg(long)]
+        formation: String,
+        #[arg(long)]
+        seat: String,
+        #[command(flatten)]
+        verification: Verification,
+    },
     #[command(after_long_help = crate::parse::TIERING)]
     Bind {
         #[arg(long)]

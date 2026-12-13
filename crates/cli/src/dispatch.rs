@@ -2,21 +2,21 @@ mod assist;
 mod evaluation;
 mod material;
 mod observer;
+mod roster;
 mod work;
 pub use observer::guard;
 
-use crate::action::{Mount, Preset, Roster, Team};
+use crate::action::{Mount, Preset, Team};
 use crate::command::{Cli, Command};
 use crate::launch::control;
 use crate::mount::read;
 use crate::parse::{
-    candidates, home, level, origin, pair, policy, render, runtime, signal, split, target,
+    candidates, home, level, origin, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
-use crate::process::{binary, resolve, validcwd};
+use crate::process::{binary, resolve};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Draft;
-use hanlin::engine::Request;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::model::Observation;
 use hanlin::store::Store;
@@ -187,7 +187,11 @@ impl Dispatcher {
                 caller: spec,
                 repairs,
                 observer,
+                default,
             } => {
+                if default {
+                    standalone()?;
+                }
                 hanlin::material::preflight(&self.dir, &id, &goal)?;
                 let specs: Outcome<Vec<(String, String)>> = seat.iter().map(|r| split(r)).collect();
                 let caller = target(spec.as_deref())?;
@@ -195,8 +199,22 @@ impl Dispatcher {
                     s.collaboration(&id, &goal)?;
                     s.create(&id, &goal, specs?)?;
                     s.watch(&id, observer.disabled, observer.after)?;
+                    if default {
+                        s.verification(&id, true)?;
+                    }
                     repairs.map_or(Ok(()), |limit| s.limit(&id, limit))?;
                     s.attach(&id, caller, true)
+                })
+            }
+            Team::Verify {
+                id,
+                enable,
+                disable: _,
+            } => {
+                standalone()?;
+                self.mutate(|s| {
+                    s.verification(&id, enable)?;
+                    s.inspect(&id)
                 })
             }
             Team::Close { id } => {
@@ -225,59 +243,6 @@ impl Dispatcher {
                 disable,
                 adopt,
             } => self.assist(id, enable, disable, adopt),
-        }
-    }
-
-    fn roster(&self, action: Roster) -> Outcome<String> {
-        match action {
-            Roster::Bind {
-                formation,
-                seat,
-                worker,
-                role,
-                template,
-                tier,
-                vendor,
-                pin,
-                entry,
-                confirmed,
-                session,
-                cwd,
-                distinct,
-            } => {
-                standalone()?;
-                let cwd = cwd.as_deref().map(resolve).transpose()?;
-                if let Some(path) = &cwd {
-                    validcwd(path)?;
-                }
-                let req = Request {
-                    formation,
-                    seat,
-                    worker,
-                    role,
-                    template,
-                    tier: Some(level(tier)),
-                    pin: pin.as_deref().map(pair).transpose()?,
-                    entry,
-                    confirmed,
-                    session,
-                    cwd,
-                    distinct,
-                };
-                let vendor = vendor.map(runtime);
-                self.mutate(|s| s.enlist(req, vendor))
-            }
-            Roster::Release {
-                formation,
-                seat,
-                binding,
-            } => self.mutate(|s| s.release(&formation, &seat, binding)),
-            Roster::Stale {
-                formation,
-                seat,
-                binding,
-            } => self.mutate(|s| s.stale(&formation, &seat, binding)),
-            Roster::Revoke { formation, seat } => self.mutate(|s| s.revoke(&formation, &seat)),
         }
     }
 

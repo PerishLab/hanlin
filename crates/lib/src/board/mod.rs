@@ -196,6 +196,7 @@ impl Store {
             .and_then(|id| self.ledger.obligations.get(&id))
             .and_then(|ob| ob.timing)
             .map(|timing| timing.window);
+        let verification = self.pairing(&task.formation, &task.seat, task.duty)?;
         let id = self.allocate();
         let item = Obligation {
             id,
@@ -207,6 +208,7 @@ impl Store {
             post: task.post,
             artifact: task.artifact,
             against: task.against,
+            verification,
             investigation: None,
             continuation: None,
             author: None,
