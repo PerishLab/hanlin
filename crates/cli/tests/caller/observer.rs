@@ -1,6 +1,7 @@
 mod evidence;
 mod fixture;
 mod report;
+mod supply;
 
 use super::{Env, until};
 use fixture::{closed, setup};

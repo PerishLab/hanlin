@@ -14,6 +14,8 @@ pub struct Observer {
     #[serde(rename = "after_secs")]
     pub after: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<Designation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<Retrospective>,
 }
 
@@ -23,9 +25,23 @@ impl Default for Observer {
             enabled: true,
             tier: Tier::Standard,
             after: THRESHOLD,
+            template: None,
             review: None,
         }
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Designation {
+    pub name: String,
+    pub source: Provenance,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provenance {
+    Deployment,
+    Formation,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

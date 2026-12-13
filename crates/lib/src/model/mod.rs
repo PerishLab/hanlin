@@ -15,7 +15,10 @@ pub use material::{Attempt, Basis, Decision, Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
-pub use observer::{OBSERVER, Observer, Retrospective, Review, SCOPE, THRESHOLD, Times, Verdict};
+pub use observer::{
+    Designation, OBSERVER, Observer, Provenance, Retrospective, Review, SCOPE, THRESHOLD, Times,
+    Verdict,
+};
 pub const SCOUT: &str = "HANLIN_SCOUT";
 pub(crate) use observer::epoch;
 pub use origin::Origin;
@@ -379,6 +382,9 @@ pub struct Ledger {
     pub revision: u64,
     pub counter: u64,
     pub templates: BTreeMap<String, Template>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "observer_template")]
+    pub observer: Option<String>,
     pub formations: BTreeMap<String, Formation>,
     pub posts: Vec<Post>,
     pub cursors: BTreeMap<String, u64>,

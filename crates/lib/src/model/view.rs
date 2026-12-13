@@ -1,7 +1,7 @@
 mod verification;
 use super::{
-    Audit, Binding, Caller, Delivery, Obligation, Observation, Origin, Post, Reassignment,
-    Retrospective, State, Status,
+    Audit, Binding, Caller, Delivery, Designation, Obligation, Observation, Origin, Post,
+    Reassignment, Retrospective, State, Status,
 };
 use serde::{Deserialize, Serialize};
 pub use verification::{Provision, Route, Settings, Source, Verification};
@@ -46,6 +46,9 @@ pub struct View {
     pub supply: Vec<Audit>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reassignments: Vec<Reassignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "observer_template")]
+    pub observer: Option<Designation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "close_review")]
     pub retrospective: Option<Retrospective>,

@@ -162,11 +162,15 @@ impl Store {
             at,
         } = offer;
         let tier = snapshot.tier;
-        if req.seat != crate::model::OBSERVER
-            && let Some(next) = next
+        let observer = self.observing(&req);
+        if let Some(next) = next
             && let Some(tpl) = self.ledger.templates.get_mut(&req.template)
         {
-            advance(tpl, tier, next);
+            if observer {
+                tpl.observer.insert(tier, next);
+            } else if req.seat != crate::model::OBSERVER {
+                advance(tpl, tier, next);
+            }
         }
         let id = self.allocate();
         let slot = self.slot(&req.formation, &req.seat)?;

@@ -220,7 +220,7 @@ impl Reviewer {
         })?;
         match sent {
             Some(retry) => Ok(retry),
-            None => self.fail(Some(binding), detail),
+            None => self.fail(Some(binding), detail, false),
         }
     }
 }

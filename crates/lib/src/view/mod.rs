@@ -198,6 +198,7 @@ impl Store {
                 .cloned()
                 .collect(),
             reassignments,
+            observer: form.observer.template.clone(),
             retrospective: form.observer.review.clone(),
         })
     }

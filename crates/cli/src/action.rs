@@ -47,6 +47,21 @@ pub enum Preset {
         healthy: bool,
     },
     List,
+    #[command(about = "Manage the deployment default template for close reviews")]
+    Observer {
+        #[command(subcommand)]
+        action: Deployment,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Deployment {
+    Show,
+    Set {
+        #[arg(long, help = "Template name (its standard pool is resolved at close)")]
+        name: String,
+    },
+    Clear,
 }
 
 #[derive(Args)]
@@ -56,6 +71,24 @@ pub struct Observer {
     #[arg(long = "observer-after", value_name = "SECS", value_parser = clap::value_parser!(u64).range(1..),
         help = format!("Review on close when settled business exceeds SECS (default {})", hanlin::model::THRESHOLD))]
     pub after: Option<u64>,
+    #[arg(
+        long = "observer-template",
+        value_name = "NAME",
+        conflicts_with = "disabled",
+        help = "Set the close-review template for this formation at creation"
+    )]
+    pub selection: Option<String>,
+}
+
+impl Observer {
+    pub fn settings(&self, origin: Option<hanlin::model::Origin>) -> hanlin::engine::Settings<'_> {
+        hanlin::engine::Settings {
+            origin,
+            disabled: self.disabled,
+            after: self.after,
+            template: self.selection.as_deref(),
+        }
+    }
 }
 
 #[derive(Args)]

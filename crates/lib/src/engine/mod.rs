@@ -57,6 +57,14 @@ pub struct Profile<'a> {
     pub cwd: &'a Path,
 }
 
+#[derive(Default)]
+pub struct Settings<'a> {
+    pub origin: Option<Origin>,
+    pub disabled: bool,
+    pub after: Option<u64>,
+    pub template: Option<&'a str>,
+}
+
 impl Store {
     pub fn create(
         &mut self,
@@ -73,6 +81,24 @@ impl Store {
         goal: &str,
         specs: Vec<(String, String)>,
         origin: Option<Origin>,
+    ) -> Outcome<Formation> {
+        self.found(
+            id,
+            goal,
+            specs,
+            Settings {
+                origin,
+                ..Settings::default()
+            },
+        )
+    }
+
+    pub fn found(
+        &mut self,
+        id: &str,
+        goal: &str,
+        specs: Vec<(String, String)>,
+        settings: Settings<'_>,
     ) -> Outcome<Formation> {
         if id.trim().is_empty() || goal.trim().is_empty() {
             return Err(Fault::new(Class::Input, "formation id and goal required"));
@@ -108,6 +134,7 @@ impl Store {
                 },
             );
         }
+        let observer = self.observer(&settings)?;
         let formation = Formation {
             id: id.to_owned(),
             goal: goal.to_owned(),
@@ -115,11 +142,11 @@ impl Store {
             sequence: 0,
             seats,
             caller: None,
-            origin,
+            origin: settings.origin,
             distinct: false,
             verification: None,
             repairs: allowance(),
-            observer: Default::default(),
+            observer,
             settlement: None,
             assist: false,
             decision: Default::default(),
