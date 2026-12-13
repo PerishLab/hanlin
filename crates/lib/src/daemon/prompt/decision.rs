@@ -6,10 +6,11 @@ use std::fmt::Write;
 
 #[derive(Default)]
 pub(in crate::daemon) struct Brief {
-    current: Decision,
+    pub(in crate::daemon) current: Decision,
     original: Option<(u64, String)>,
     submission: Option<(u64, Option<Basis>)>,
     author: bool,
+    formation: String,
 }
 
 impl Store {
@@ -40,6 +41,7 @@ impl Store {
             current,
             author: matches!(ob.duty, Duty::Implement | Duty::Repair)
                 && !self.noted(formation, pair.0),
+            formation: formation.to_owned(),
             ..Brief::default()
         };
         if let Some(delivery) = delivery
@@ -80,16 +82,13 @@ impl Brief {
             match basis {
                 Some(item) => {
                     reference(prompt, item.current.as_deref());
-                    if item.current != self.current.reference {
+                    if item.changed(&self.current) {
                         prompt.push_str("- The common decision changed since submission.\n");
                     }
                 }
                 None => prompt.push_str(" no snapshot recorded\n"),
             }
-            if let Some(current) = &self.current.reference
-                && !declared.is_empty()
-                && !declared.contains(current)
-            {
+            if Basis::matches(&self.current, declared) == Some(false) {
                 prompt.push_str("- The declared basis lacks the current common decision revision. Assess the difference against the task and artifact.\n");
             }
         }
@@ -97,12 +96,16 @@ impl Brief {
         reference(prompt, self.current.reference.as_deref());
         prompt.push_str("Read fixed references with material read. Apply the current decision to the stated task and keep historical references as evidence.");
         if self.author {
-            prompt.push_str(" Declare the fixed material revisions you used with repeatable `--basis NAME@REV` on obligation submit.");
+            let _ = write!(
+                prompt,
+                " Before a shared write or submission, refresh with `material decision show --formation {}`. Declare the fixed material revisions you used with repeatable `--basis NAME@REV` on obligation submit.",
+                self.formation
+            );
         }
     }
 }
 
-fn reference(prompt: &mut String, reference: Option<&str>) {
+pub(super) fn reference(prompt: &mut String, reference: Option<&str>) {
     match reference {
         Some(reference) => {
             let _ = writeln!(prompt, " [[material:{reference}]]");

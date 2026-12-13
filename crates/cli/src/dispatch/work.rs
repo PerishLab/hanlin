@@ -6,19 +6,33 @@ use hanlin::board::{Block, Order, Submit, Task};
 use hanlin::engine::Reassign;
 use hanlin::error::{Class, Fault, Outcome};
 use hanlin::material;
-use hanlin::model::Constraint;
+use hanlin::model::{Constraint, Obligation};
 use hanlin::store::Store;
+use serde::Serialize;
 use std::env;
+
+#[derive(Serialize)]
+struct Read<T> {
+    #[serde(flatten)]
+    obligation: Obligation,
+    #[serde(rename = "decision_context", skip_serializing_if = "Option::is_none")]
+    context: Option<T>,
+}
 
 impl Dispatcher {
     pub(super) fn work(&self, action: Work) -> Outcome<String> {
         match action {
             Work::Read { obligation } => self.query(|s| {
-                s.ledger()
+                let obligation = s
+                    .ledger()
                     .obligations
                     .get(&obligation)
                     .cloned()
-                    .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))
+                    .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
+                Ok(Read {
+                    context: s.comparison(&obligation)?,
+                    obligation,
+                })
             }),
             Work::Assign {
                 formation,

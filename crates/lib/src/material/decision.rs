@@ -1,7 +1,14 @@
 use crate::error::{Class, Fault, Outcome};
 use crate::material::LIMIT;
-use crate::model::{Attempt, Basis, Decision, Duty, Obligation, Selection};
+use crate::model::{Attempt, Basis, Decision, Duty, Obligation, Selection, State};
 use crate::store::Store;
+use serde::Serialize;
+
+struct Evidence {
+    submission: Option<Basis>,
+    current: Decision,
+    dispatch: Option<Decision>,
+}
 
 impl Store {
     pub fn decision(&self, formation: &str) -> Outcome<Decision> {
@@ -105,10 +112,64 @@ impl Store {
         let current = self.decision(&ob.formation)?;
         Ok(
             (current.generation != 0 || !references.is_empty()).then_some(Basis {
+                generation: (current.generation != 0).then_some(current.generation),
+                matches: Basis::matches(&current, &references),
                 declared: references,
                 current: current.reference,
+                approval: None,
             }),
         )
+    }
+
+    pub fn comparison(&self, ob: &Obligation) -> Outcome<Option<impl Serialize + use<>>> {
+        let binding = self
+            .ledger
+            .formations
+            .get(&ob.formation)
+            .and_then(|form| form.seats.get(&ob.seat))
+            .and_then(|seat| seat.current)
+            .filter(|id| self.verify(&ob.formation, &ob.seat, *id).is_ok());
+        let evidence = if ob.state == State::Pending {
+            self.review(ob, binding)?
+        } else {
+            None
+        };
+        Ok(evidence.map(|item| Basis::review(item.submission, item.current, item.dispatch)))
+    }
+
+    pub(crate) fn approval(&self, ob: &Obligation, binding: Option<u64>) -> Outcome<Option<Basis>> {
+        Ok(self.review(ob, binding)?.map(|item| {
+            let approval = Basis::compare(item.submission.as_ref(), item.current, item.dispatch);
+            Basis {
+                approval: Some(approval),
+                ..item.submission.unwrap_or_default()
+            }
+        }))
+    }
+
+    fn review(&self, ob: &Obligation, binding: Option<u64>) -> Outcome<Option<Evidence>> {
+        if ob.duty != Duty::Verify {
+            return Ok(None);
+        }
+        let submission = ob
+            .against
+            .and_then(|id| self.ledger.obligations.get(&id))
+            .filter(|delivery| delivery.formation == ob.formation)
+            .and_then(|delivery| delivery.basis.clone());
+        let dispatch = ob
+            .attempts
+            .iter()
+            .find(|attempt| Some(attempt.binding) == binding)
+            .map(|attempt| attempt.decision.clone());
+        let current = self.decision(&ob.formation)?;
+        let relevant = current.generation != 0
+            || submission.is_some()
+            || dispatch.as_ref().is_some_and(|prior| prior.generation != 0);
+        Ok(relevant.then_some(Evidence {
+            submission,
+            current,
+            dispatch,
+        }))
     }
 
     pub(crate) fn sample(
@@ -117,7 +178,12 @@ impl Store {
         (binding, obligation): (u64, u64),
     ) -> Outcome<Decision> {
         let decision = self.decision(formation)?;
-        if decision.generation != 0 {
+        let verify = self
+            .ledger
+            .obligations
+            .get(&obligation)
+            .is_some_and(|task| task.duty == Duty::Verify);
+        if decision.generation != 0 || verify {
             let id = self.allocate();
             self.ledger
                 .obligations

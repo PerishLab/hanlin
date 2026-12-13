@@ -1,95 +1,23 @@
 #[path = "decision/correction.rs"]
 mod correction;
+#[path = "decision/flight.rs"]
+mod flight;
 
 use super::Env;
 use serde_json::Value;
+#[path = "decision/agy.rs"]
+mod agy;
+#[path = "decision/grok.rs"]
+mod grok;
+
 use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const AGY: &str = r#"import json, os, re, sys, time
-from pathlib import Path
-
-root = Path(os.environ["HANLIN_TEST_DECISION"])
-def wait(path):
-    deadline = time.monotonic() + 20
-    while not path.exists():
-        assert time.monotonic() < deadline, path
-        time.sleep(0.02)
-
-for raw in sys.stdin:
-    msg = json.loads(raw)
-    method = msg.get("method")
-    result = {}
-    if method == "initialize":
-        result = {"protocolVersion": 1}
-    elif method in ("session/new", "session/load"):
-        try:
-            (root / "author-session").mkdir()
-            session = "author"
-        except FileExistsError:
-            session = "verifier"
-            wait(root / "verify-ready")
-        result = {"sessionId": session}
-    elif method == "session/prompt":
-        prompt = msg["params"]["prompt"][0]["text"]
-        duty = re.search(r"- Duty: (\w+)", prompt).group(1)
-        path = root / duty
-        number = 1
-        while path.exists():
-            number += 1
-            path = root / (duty + "-" + str(number))
-        path.with_suffix(".tmp").write_text(prompt)
-        path.with_suffix(".tmp").replace(path)
-        wait(path.with_suffix(".done"))
-        result = {"stopReason": "end_turn"}
-    if "id" in msg:
-        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
-"#;
-
 #[test]
 fn handoff() {
     let env = Env::new();
-    env.template();
-    env.run(&[
-        "formation",
-        "create",
-        "--id",
-        "wave",
-        "--goal",
-        "ship",
-        "--seat",
-        "author:author",
-        "--seat",
-        "verifier:verifier",
-        "--caller",
-        "none",
-        "--no-observer",
-    ]);
-    let author = env.bind("author", "first");
-    env.run(&[
-        "material",
-        "create",
-        "--formation",
-        "wave",
-        "--author",
-        "coordinator",
-        "--name",
-        "scope",
-        "--body",
-        "MATERIAL ONE",
-    ]);
-    env.run(&[
-        "material",
-        "decision",
-        "set",
-        "--formation",
-        "wave",
-        "--reference",
-        "scope@1",
-        "--base",
-        "0",
-    ]);
+    let author = env.prepare();
     let task = "Original requirements [[material:scope@1]]";
     let delivery = env.run(&[
         "obligation",
@@ -104,24 +32,7 @@ fn handoff() {
         task,
     ])["id"]
         .to_string();
-    let worker = env.root.path().join("decision.py");
-    fs::write(&worker, AGY).expect("write mock");
-    let mut runner = env
-        .command(&[
-            "serve",
-            "--formation",
-            "wave",
-            "--cwd",
-            ".",
-            "--template",
-            "solo",
-            "--idle",
-            "2",
-        ])
-        .env("HANLIN_MOCK_AGY", worker)
-        .env("HANLIN_TEST_DECISION", env.root.path())
-        .spawn()
-        .expect("run mock daemon");
+    let mut runner = env.daemon();
 
     let first = env.prompt("Implement");
     assert!(first.contains("- Current common decision: [[material:scope@1]]"));
@@ -223,27 +134,20 @@ fn handoff() {
     let verify = pending(&view, "verify");
     assert_eq!(binding(&view, "verifier"), reviewer);
     assert_eq!(verify["against"].to_string(), fix);
-    env.run(&[
-        "obligation",
-        "judge",
-        "--obligation",
-        &verify["id"].to_string(),
-        "--binding",
-        &reviewer,
-        "--approved",
-        "true",
-        "--detail",
-        "checked",
-    ]);
+    env.revise("4", "MATERIAL FIVE");
+    let id = verify["id"].to_string();
+    let approved = env.approve(&id, &reviewer);
     env.signal("Verify-2.done");
 
     let review = env.correct(&fix, &author, &reviewer);
     assert!(review.contains(&format!("- Original assignment #{delivery}: {task}")));
-    assert!(review.contains("- Current common decision: [[material:scope@4]]"));
+    assert!(review.contains("- Current common decision: [[material:scope@5]]"));
 
+    env.revise("5", "MATERIAL SIX");
     env.run(&["formation", "close", "--id", "wave"]);
     assert!(runner.wait().expect("daemon exit").success());
 
+    env.history(&id, &approved);
     let after = env.status();
     let history = after["reviews"].as_array().expect("historical obligations");
     let first = history

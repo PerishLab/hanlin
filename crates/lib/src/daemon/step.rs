@@ -4,7 +4,7 @@ use crate::adaptor::{Event, classify};
 use crate::board::Task;
 use crate::engine::paired;
 use crate::error::{Fault, Outcome};
-use crate::model::{Binding, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
+use crate::model::{Binding, Decision, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -19,6 +19,7 @@ pub struct Frame {
     pub currents: BTreeMap<String, Option<u64>>,
     pub delivered: BTreeMap<String, BTreeSet<u64>>,
     pub latest: u64,
+    pub(super) decision: Decision,
 }
 
 impl Runner {
@@ -212,6 +213,7 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         currents,
         delivered,
         latest,
+        decision: store.decision(formation)?,
     })
 }
 
@@ -230,6 +232,7 @@ fn empty() -> Frame {
         currents: BTreeMap::new(),
         delivered: BTreeMap::new(),
         latest: 0,
+        decision: Decision::default(),
     }
 }
 

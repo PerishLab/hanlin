@@ -81,6 +81,11 @@ impl Store {
         } else {
             State::Rejected
         };
+        let basis = if req.approved {
+            self.approval(self.origin(&item.form, item.id)?, req.binding)?
+        } else {
+            None
+        };
         let updated = {
             let ob = self
                 .ledger
@@ -91,6 +96,7 @@ impl Store {
             ob.verdict = Some(req.detail.clone());
             if ob.duty == Duty::Verify {
                 ob.judged = req.binding;
+                ob.basis = basis;
             }
             if !req.approved && ob.duty == Duty::Verify {
                 ob.rejection = Some(req.detail.clone());

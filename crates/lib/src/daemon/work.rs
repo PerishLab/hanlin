@@ -4,7 +4,7 @@ use super::{Runner, Worker, git};
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
 use crate::error::Outcome;
-use crate::model::{Binding, Delivery, Duty, Obligation, Observation, SCOUT};
+use crate::model::{Binding, Delivery, Duty, Obligation, Observation, SCOUT, Vendor};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Instant, SystemTime};
@@ -124,6 +124,7 @@ impl Runner {
                 "\n\nResume this obligation following board post #{} from `{}`:\n{}",
                 post.sequence, post.author, post.body
             ));
+            text.push_str(&ctx.sequence());
         }
         let mut receipts = Vec::new();
         if !b.survey {
@@ -153,6 +154,14 @@ impl Runner {
             Err(err) => return self.refuse(ob, b.id, err),
         };
         context.append(&mut text);
+        if b.snapshot.vendor == Vendor::Santi
+            && matches!(ob.duty, Duty::Implement | Duty::Repair | Duty::Verify)
+            && !b.survey
+        {
+            text.push_str("\n\nSanti processes prompts serially. Check the current common decision before a shared write, submission or approval with ");
+            text.push_str(&self.ctx(seat, b.id).decision());
+            text.push('.');
+        }
         let Some(w) = self.workers.get_mut(seat) else {
             return Ok(());
         };
@@ -163,6 +172,7 @@ impl Runner {
             Ok(delivery) => {
                 w.outstanding.insert(ob.id, snap.latest);
                 w.watermark = w.watermark.max(snap.latest);
+                w.decision = context.current;
                 let reference = resume.or(ob.post);
                 w.steered.extend(reference);
                 w.steered.extend(receipts.iter().copied());
@@ -271,6 +281,7 @@ impl Runner {
                 reminded: BTreeSet::new(),
                 steered,
                 watermark: snap.map_or(0, |s| s.latest),
+                decision: Default::default(),
                 clock: None,
                 scout: b.survey,
             },

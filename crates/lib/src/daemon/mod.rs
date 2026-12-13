@@ -12,7 +12,7 @@ mod work;
 use crate::adaptor::{Evidence, Session};
 use crate::error::Outcome;
 use crate::model::{
-    Activity, Binding, Delivery, Duty, OBSERVER, Obligation, Observation, Tier, Vendor,
+    Activity, Binding, Decision, Delivery, Duty, OBSERVER, Obligation, Observation, Tier, Vendor,
 };
 use crate::store::Store;
 pub use observer::close;
@@ -44,6 +44,7 @@ struct Worker {
     reminded: BTreeSet<u64>,
     steered: BTreeSet<u64>,
     watermark: u64,
+    decision: Decision,
     clock: Option<Instant>,
     scout: bool,
 }
@@ -235,6 +236,7 @@ impl Runner {
             for post in &snap.posts {
                 self.push(&seat, post, &snap)?;
             }
+            self.advise(&seat, &snap)?;
         }
         let stalled = !self.staled.is_empty()
             && snap.pending.is_empty()
