@@ -79,6 +79,41 @@ fn validation() {
 }
 
 #[test]
+fn bytes() {
+    let (env, _) = settled();
+    let child = env.launch("hold-silent");
+    until(|| env.requests() == 1, 6);
+    let argv: Vec<String> =
+        serde_json::from_slice(&fs::read(env.p("report-argv.json")).unwrap()).unwrap();
+    let binding = env.run(STATUS)["close_review"]["binding"].to_string();
+    let submit = |body: &str| {
+        Command::new(&argv[0])
+            .args(&argv[1..])
+            .arg(body)
+            .env("HANLIN_OBSERVER", &binding)
+            .output()
+            .unwrap()
+    };
+    let body = format!("{}a", "证".repeat(341));
+    assert_eq!(body.len(), 1024);
+    let rejected = submit(&format!("{body}a"));
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("1024"));
+    assert!(env.run(STATUS)["close_review"]["receipt"]["received_at"].is_null());
+    let accepted = submit(&body);
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    fs::write(env.p("release"), "").unwrap();
+    assert_eq!(
+        forwarded(&env, &closed(child), "completed_with_findings"),
+        body
+    );
+}
+
+#[test]
 fn interruptions() {
     for (mode, outcome) in [
         ("report-disconnect", "unknown"),

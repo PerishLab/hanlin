@@ -1,3 +1,4 @@
+mod contrast;
 mod evidence;
 mod fixture;
 mod report;

@@ -27,6 +27,24 @@ def hold():
 def send(**fields):
     print(json.dumps({"jsonrpc": "2.0", **fields}), flush=True)
 
+def contrast_report(history, commands):
+    # This fixture supplies a canned report from the two expected native receipts.
+    scopes = json.loads(subprocess.check_output(commands["Material"] + ["scope@1"]))
+    assert scopes["body"] == "first:15-files;recheck:2-changed-files"
+    rows = [row for row in history["observations"]
+            if row["seat"] == "verifier" and row["delivery"] == "completed"]
+    if len(rows) != 2 or "usage" not in rows[1]:
+        return None
+    before, after = rows
+    assert before["binding"] == after["binding"]
+    assert (before["elapsed_ms"], after["elapsed_ms"]) == (206390, 43706)
+    assert (before["usage"]["total"], after["usage"]["total"]) == (412871, 414222)
+    return (f"Binding #{before['binding']} reviewed 15 files and rechecked 2 changed files. "
+            "Turn elapsed 206390 to 43706 ms (-162684 ms); total 412871 to 414222 tokens (+1351 tokens). "
+            "Scope differs. CPU, other resources and cost unknown. "
+            f"Verify Obligations #{before['obligation']} and #{after['obligation']}; "
+            f"Observations #{before['id']} and #{after['id']}.")
+
 for raw in sys.stdin:
     message = json.loads(raw)
     method = message["method"]
@@ -47,25 +65,35 @@ for raw in sys.stdin:
             if outcome["outcome"] == "cancelled":
                 continue
             assert outcome == {"outcome": "selected", "optionId": "allow_once"}
-        commands = [json.loads(row) for row in re.findall(r"\[\s*\"[^\n]*?\]", prompt)]
-        evidence = subprocess.check_output(commands[0]) if mode != "no-evidence" else b""
+        commands = {}
+        for line in prompt.splitlines():
+            label, sep, argv = line.partition(" argv: ")
+            if sep and label in ("Evidence", "Material", "Report"):
+                commands[label] = json.loads(argv)
+        evidence = subprocess.check_output(commands["Evidence"]) if mode != "no-evidence" else b""
         if mode == "findings":
-            guarded = commands[0][:4] + ["inbox", "--formation", "watch", "--reader", "coordinator", "--ack"]
+            guarded = commands["Evidence"][:4] + ["inbox", "--formation", "watch", "--reader", "coordinator", "--ack"]
             assert subprocess.run(guarded, capture_output=True).returncode != 0
+        (root / "prompt.txt").write_text(prompt, encoding="utf-8")
+        (root / "report-argv.json").write_text(json.dumps(commands["Report"]), encoding="utf-8")
         (root / "evidence.json").write_bytes(evidence)
         with (root / "requests").open("a") as out:
             print("received", file=out)
         if mode == "unknown":
             sys.exit(0)
-        if mode in ("hold", "report-hold"):
+        if mode in ("hold", "hold-silent", "report-hold"):
             send(method="session/update", params={"sessionId": "resident"})
-        if mode == "hold":
+        if mode in ("hold", "hold-silent"):
             hold()
+        body = None
         if mode in ("findings", "hold") or mode.startswith("report-"):
             history = json.loads(evidence)
             oid = history["obligations"][0]["id"]
-            body = f"Problem and strength from Obligation #{oid}. Impact: traceable handoff. Suggest recording both."
-            command = commands[1] + ["--binding", os.environ["HANLIN_OBSERVER"], "--body", body]
+            body = f"Simulated report receipt for Obligation #{oid}."
+        if mode == "contrast":
+            body = contrast_report(json.loads(evidence), commands)
+        if body is not None:
+            command = commands["Report"] + [body]
             (root / "late.json").write_text(json.dumps(command), encoding="utf-8")
             subprocess.run(command, check=True)
         if mode == "report-hold":
