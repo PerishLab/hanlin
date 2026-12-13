@@ -1,7 +1,7 @@
 use super::mount::{Response, Row, Scope};
 use super::text::{Frame, Text, paginate};
 use super::token::{Target, key, stableid};
-use crate::engine::paired;
+use crate::engine::reviewer;
 use crate::error::Outcome;
 use crate::model::{
     Activity, Delivery, Duty, Formation, OBSERVER, Obligation, Origin, State, Status, View,
@@ -192,7 +192,7 @@ fn reviews(form: &Formation, view: &View) -> usize {
     let unpromoted = view
         .reviews
         .iter()
-        .filter(|ob| unlinked(ob, view) && paired(form, &ob.seat).is_some())
+        .filter(|ob| unlinked(ob, view) && reviewer(form, ob).is_some())
         .count();
     pending + unpromoted
 }

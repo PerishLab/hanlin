@@ -1,5 +1,5 @@
 use super::supply::Offer;
-use super::{Link, Request, Supply, missing};
+use super::{Link, Profile, Request, Supply, missing};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Activity, Binding, Constraint, Disposition, Lifecycle, Seat, Tier, Vendor};
 use crate::store::Store;
@@ -77,6 +77,25 @@ impl Store {
             .seats
             .get(&req.seat)
             .ok_or_else(|| missing("seat", &req.seat))?;
+        if slot.managed && super::profile::target(self, &req.formation, &req.seat).is_some() {
+            let profile = Profile {
+                formation: &req.formation,
+                seat: &req.seat,
+                template: &req.template,
+                tier: req.tier,
+                cwd: req
+                    .cwd
+                    .as_deref()
+                    .unwrap_or_else(|| std::path::Path::new("")),
+            };
+            let (template, tier, _) = super::profile::required(self, &profile, &req.seat, slot);
+            if template != req.template || req.tier.is_some_and(|want| want != tier) {
+                return Err(Fault::new(
+                    Class::Conflict,
+                    "binding differs from the verifier's required profile",
+                ));
+            }
+        }
         let explicit = Supply::prefer(vendor, req.pin.as_ref());
         let supply = explicit.fallback(slot.supply());
         let strict = !super::observer(slot) && (req.distinct || form.distinct);

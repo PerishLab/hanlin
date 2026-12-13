@@ -108,9 +108,11 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 ### Tier selection
 
-按不确定性与确定性门禁覆盖分别选择 author 和 verifier tier：低不确定、可由强检查覆盖的调查或机械改动用 `light`；常规工程用 `standard`；方向明确但实现或审查困难用 `heavy`；根因未知、架构范围不清时才考虑 `leader`。使用任一 `leader` 前，须先征求用户授权（本次委派已授权则除外），说明剩余不确定性、已尝试的低成本调查或拆分，以及需要 `leader` 的席位数。`--verify` 默认沿用 author tier，也可用 `--verifier-tier` 单独指定；按需选取健康供给，并优先选择不同 vendor。
+按不确定性与确定性门禁覆盖分别选择 author 和 verifier tier：低不确定、可由强检查覆盖的调查或机械改动用 `light`；常规工程用 `standard`；方向明确但实现或审查困难用 `heavy`；根因未知、架构范围不清时才考虑 `leader`。使用任一 `leader` 前，须先征求用户授权（本次委派已授权则除外），说明剩余不确定性、已尝试的低成本调查或拆分，以及需要 `leader` 的席位数。按需选取健康供给，并优先选择不同 vendor。
 
-Seat 名称 `verifier` 与 `verifier-*` 保留给验证席。默认 `author` 配对 `verifier`；命名席 `<seat>` 配对 `verifier-<seat>`，继承目标 `cwd` 与 `template`，profile 变更时仅在空闲状态自动重绑；可手动绑定单一 `verifier` 作后备。每个 author obligation 提交后，只要对应 verifier seat 无同席阻塞责任，立即晋升 `Verify`，不等待并行 sibling。`--distinct` 按模型血统（`family`）核验 verifier seat 与所审 author：允许不同血统配对（含 `santi` 下不同 `family`，如 `mimo` 配 `deepseek` 或 `kimi`），并拒绝跨入口同源血统（如 `santi` 的 `gpt`/`gemini`/`claude`/`grok` 分别与 `codex`/`agy:gemini-*`/`agy:claude-*`/`claude`/`grok` 视为同源）。
+用 `formation create --verify-default` 在创建时启用编队默认复核，已有编队用 `formation verify --id ID --enable|--disable`。`commission --verify` 仅覆盖本席，可用 `--verifier-template` 和 `--verifier-tier` 指定复核模板和档位。省略两项时保留已有覆盖，首次配置时沿用交付 Binding 的对应值。`--no-verify` 关闭本席自动复核，`--inherit-verify` 清除本席覆盖并恢复继承。协调者也可用 `seat verify --formation ID --seat NAME` 查询或以相同选项修改。用 `status` 读取编队默认、异源开关、各席有效配置和来源。旧账本沿用已有的专用配对和手工后备，直至显式配置。配置修改只影响之后分派的交付义务，既有义务继续使用记录的配对和覆盖项。
+
+Seat 名称 `verifier` 与 `verifier-*` 保留给验证席。默认 `author` 配对 `verifier`，命名席 `<seat>` 配对 `verifier-<seat>`。复核工作目录继承被审交付，可通过既有的显式绑定指定恢复目录。自动选人仅在复核席没有在途执行时重绑。交卷后，只要对应复核席无在途复核，立即晋升 `Verify`，不等待其他使用独立复核席的交付。`--distinct` 按模型血统（`family`）核验 verifier seat 与所审 author：允许不同血统配对（含 `santi` 下不同 `family`，如 `mimo` 配 `deepseek` 或 `kimi`），并拒绝跨入口同源血统（如 `santi` 的 `gpt`/`gemini`/`claude`/`grok` 分别与 `codex`/`agy:gemini-*`/`agy:claude-*`/`claude`/`grok` 视为同源）。
 
 每次变更或结清都核验当前 Binding；已替换 worker 的延迟请求不得更改席位。验证必须绑定具体 artifact、author worker 与 Binding，角色切换也不得自审。Provisioning 失败须记录 stale Binding、failed observation 并唤醒协调者。拒绝验证时自动 `Repair` 受 Formation 的 `--repairs` 限制（默认 `1`，`0` 表示首次拒绝即升级）；达到上限后发 `@coordinator` escalation，不自动再建 Repair，人工 `obligation assign --duty repair` 仍可用。Verify prompt 以任务、验收、声明边界和仓库门禁为审查范围，不因范围外建议阻止批准。
 

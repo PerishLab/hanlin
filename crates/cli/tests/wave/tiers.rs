@@ -111,7 +111,7 @@ fn drift() {
     env.run(&format!(
         "seat|release|--formation|f-mig|--seat|one|--binding|{bid}"
     ));
-    let out = env.raw("commission|--formation|f-mig|--goal|g|--cwd|CWD|--template|new|--tier|light|--seat|one|--verify|--distinct|--summary|b|--idle|8");
+    let out = env.raw("commission|--formation|f-mig|--goal|g|--cwd|CWD|--template|new|--tier|light|--seat|one|--verify|--verifier-tier|light|--distinct|--summary|b|--idle|8");
     assert!(out.status.success(), "{}", super::stderr(&out));
     let done = env.wait("f-mig");
     assert!(done["unknowns"].as_array().expect("u").is_empty());

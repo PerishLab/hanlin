@@ -1,13 +1,14 @@
+mod verification;
 use super::Runner;
 use super::prompt::Brief;
 use crate::adaptor::{Event, classify};
-use crate::board::Task;
-use crate::engine::paired;
 use crate::error::{Fault, Outcome};
-use crate::model::{Binding, Decision, Delivery, Duty, Lifecycle, Obligation, Post, State, Status};
+use crate::model::{Binding, Decision, Delivery, Lifecycle, Obligation, Post, State, Status};
 use crate::store::Store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+pub(super) use verification::readyvseats;
+pub use verification::{lift, promote};
 
 pub struct Frame {
     pub closed: bool,
@@ -59,105 +60,6 @@ impl Runner {
         }
         Ok(open)
     }
-}
-
-pub fn promote(store: &mut Store, formation: &str) -> Outcome<()> {
-    lift(store, formation).map_err(|(_, err)| err)
-}
-
-pub fn lift(store: &mut Store, formation: &str) -> Result<(), (String, Fault)> {
-    let Some(form) = store.ledger.formations.get(formation) else {
-        return Ok(());
-    };
-    let ready: Vec<(String, Obligation)> = store
-        .ledger
-        .obligations
-        .values()
-        .filter(|o| promotable(o, formation, store))
-        .filter_map(|sub| {
-            let vseat = paired(form, &sub.seat)?;
-            if delayed(store, formation, vseat) {
-                return None;
-            }
-            Some((vseat.to_owned(), sub.clone()))
-        })
-        .collect();
-    for (vseat, sub) in ready {
-        let post = evidence(&store.ledger.posts, formation, &sub);
-        let err = store.enqueue(
-            Task {
-                formation: formation.to_owned(),
-                seat: vseat.clone(),
-                duty: Duty::Verify,
-                summary: format!(
-                    "Independently verify obligation #{} ({})",
-                    sub.id, sub.summary
-                ),
-                post,
-                artifact: sub.artifact,
-                against: Some(sub.id),
-            },
-            None,
-        );
-        if let Err(err) = err {
-            return Err((vseat, err));
-        }
-    }
-    Ok(())
-}
-
-fn evidence(posts: &[Post], formation: &str, sub: &Obligation) -> Option<u64> {
-    posts
-        .iter()
-        .filter(|p| p.formation == formation && p.author == sub.seat && p.id >= sub.id)
-        .map(|p| p.sequence)
-        .max()
-        .or(sub.post)
-}
-
-pub(super) fn readyvseats(store: &Store, formation: &str) -> Vec<String> {
-    let Some(form) = store.ledger.formations.get(formation) else {
-        return Vec::new();
-    };
-    store
-        .ledger
-        .obligations
-        .values()
-        .filter(|o| promotable(o, formation, store))
-        .filter_map(|sub| {
-            let vseat = paired(form, &sub.seat)?;
-            if delayed(store, formation, vseat) {
-                return None;
-            }
-            Some(vseat.to_owned())
-        })
-        .collect()
-}
-
-fn delayed(store: &Store, formation: &str, vseat: &str) -> bool {
-    let Some(form) = store.ledger.formations.get(formation) else {
-        return false;
-    };
-    store.ledger.obligations.values().any(|o| {
-        if o.formation != formation || o.duty == Duty::Verify {
-            return false;
-        }
-        o.state == State::Pending && paired(form, &o.seat) == Some(vseat)
-    })
-}
-
-fn promotable(ob: &Obligation, formation: &str, store: &Store) -> bool {
-    if ob.formation != formation || ob.state != State::Submitted {
-        return false;
-    }
-    if !matches!(ob.duty, Duty::Implement | Duty::Repair) {
-        return false;
-    }
-    !store
-        .ledger
-        .obligations
-        .values()
-        .any(|other| other.against == Some(ob.id))
 }
 
 pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {

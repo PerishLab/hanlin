@@ -1,4 +1,5 @@
 use super::{Level, home, level};
+use crate::action::Team;
 use crate::command::{Cli, Command};
 use clap::Parser;
 use hanlin::model::Tier;
@@ -32,16 +33,42 @@ fn verifier() {
         let cli = Cli::try_parse_from(args.into_iter().chain(flags)).expect("parse");
         let Some(Command::Commission {
             tier: Level::Leader,
-            review,
+            verification,
             ..
         }) = cli.command
         else {
             panic!("expected commission with leader tier");
         };
-        assert_eq!(review.map(level), expected);
+        assert_eq!(verification.level.map(level), expected);
     }
     let err = Cli::try_parse_from(args.into_iter().chain(["--verifier-tier", "light"]));
     assert!(matches!(err, Err(e) if e.to_string().contains("--verify")));
+}
+
+#[test]
+fn formation() {
+    let args = [
+        "hanlin",
+        "formation",
+        "create",
+        "--id",
+        "f",
+        "--goal",
+        "g",
+        "--seat",
+        "a:author",
+    ];
+    for flag in [None, Some("--verify-default")] {
+        let cli = Cli::try_parse_from(args.into_iter().chain(flag)).expect("parse");
+        let Some(Command::Formation {
+            action: Team::Create { default, .. },
+        }) = cli.command
+        else {
+            panic!("expected formation creation");
+        };
+        assert_eq!(default, flag.is_some());
+    }
+    assert!(Cli::try_parse_from(args.into_iter().chain(["--default"])).is_err());
 }
 
 #[test]

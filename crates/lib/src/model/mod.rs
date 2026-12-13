@@ -21,6 +21,7 @@ pub(crate) use observer::epoch;
 pub use origin::Origin;
 pub use reassignment::{Plan, Reassignment};
 pub use view::{Attribution, Inbox, Progress, Receipt, Slot, View};
+pub use view::{Provision, Route, Settings, Source, Verification};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,6 +125,10 @@ pub struct Seat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Tier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) verification: Option<Verification>,
+    #[serde(default, skip_serializing_if = "idle")]
+    pub(crate) managed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<Vendor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<Pin>,
@@ -181,6 +186,8 @@ pub struct Formation {
     pub origin: Option<Origin>,
     #[serde(default)]
     pub distinct: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<bool>,
     #[serde(default = "allowance")]
     pub repairs: usize,
     #[serde(default)]
@@ -267,6 +274,8 @@ pub struct Obligation {
     pub post: Option<u64>,
     pub artifact: Option<String>,
     pub against: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<Route>,
     #[serde(
         default,
         rename = "investigation_of",

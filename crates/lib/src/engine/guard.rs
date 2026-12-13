@@ -1,5 +1,5 @@
-use super::Pin;
 use super::distinct::{paired, reserved, verifier};
+use super::{Pin, reviewer};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Candidate, Duty, Formation, Lifecycle, Obligation, Seat, Snapshot, State, Vendor,
@@ -118,13 +118,23 @@ impl Store {
             return avoid;
         };
         let isver = reserved(seat) || form.seats.get(seat).is_some_and(verifier);
-        if isver {
-            if strict || avoid.is_empty() {
-                self.authors(formation, seat, &mut avoid);
-                self.roles(form, seat, false, &mut avoid);
+        if !isver {
+            if strict {
+                self.roles(form, seat, true, &mut avoid);
             }
-        } else if strict {
-            self.roles(form, seat, true, &mut avoid);
+            return avoid;
+        }
+        if form.seats.get(seat).is_some_and(|slot| slot.managed) {
+            if let Some(target) = super::profile::target(self, formation, seat) {
+                if let Some(key) = target.author.and_then(|bid| self.lineage(formation, bid)) {
+                    include(&mut avoid, key);
+                }
+            } else {
+                self.pairs(form, seat, &mut avoid);
+            }
+        } else if strict || avoid.is_empty() {
+            self.authors(formation, seat, &mut avoid);
+            self.roles(form, seat, false, &mut avoid);
         }
         avoid
     }
@@ -149,13 +159,29 @@ impl Store {
             if !matches!(ob.duty, Duty::Implement | Duty::Repair) {
                 continue;
             }
-            if paired(form, &ob.seat) != Some(vseat) {
+            if reviewer(form, ob) != Some(vseat)
+                || self
+                    .ledger
+                    .obligations
+                    .values()
+                    .any(|other| other.against == Some(ob.id))
+            {
                 continue;
             }
             if let Some(bid) = ob.author
                 && let Some(key) = self.lineage(formation, bid)
             {
                 include(avoid, key);
+            }
+        }
+    }
+
+    fn pairs(&self, form: &Formation, verifier: &str, avoid: &mut Vec<String>) {
+        for ob in self.ledger.obligations.values() {
+            let pending = matches!(ob.duty, Duty::Implement | Duty::Repair)
+                && matches!(ob.state, State::Pending | State::Blocked);
+            if ob.formation == form.id && pending && reviewer(form, ob) == Some(verifier) {
+                occupied(form.seats.get(&ob.seat), avoid);
             }
         }
     }

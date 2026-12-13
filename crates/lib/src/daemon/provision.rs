@@ -1,3 +1,4 @@
+mod preflight;
 use super::prompt::Brief;
 use super::{Config, Runner};
 use crate::engine::distinct::verifier;
@@ -10,36 +11,9 @@ use crate::model::{
 };
 use crate::store::Store;
 use crate::template::sanitize;
+pub use preflight::preflight;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-
-pub fn preflight(store: &Store, cfg: &Profile<'_>) -> Outcome<()> {
-    let form = store.opened(cfg.formation)?;
-    let strict = form.distinct && form.seats.values().any(verifier);
-    if !strict && !form.seats.values().any(|slot| slot.supply().restricted()) {
-        return Ok(());
-    }
-    let mut preview = store.clone();
-    for (seat, _) in jobs(store, cfg.formation) {
-        let slot = preview.opened(cfg.formation)?.seats.get(&seat);
-        if slot.is_some_and(|s| s.supply().restricted() || (strict && !verifier(s))) {
-            preview.align(cfg, &seat)?;
-        }
-    }
-    let form = preview.opened(cfg.formation)?;
-    for (seat, slot) in &form.seats {
-        if let Some(binding) = preview.current(cfg.formation, seat) {
-            let snap = &binding.snapshot;
-            if seat == cfg.seat && slot.supply().restricted() {
-                preview.membership(snap)?;
-            }
-            if strict && !verifier(slot) {
-                preview.reconsider(cfg.formation, seat, snap)?;
-            }
-        }
-    }
-    Ok(())
-}
 
 pub fn provision(store: &mut Store, cfg: &Config) -> Outcome<Option<Fault>> {
     let profile = Profile {
@@ -101,7 +75,11 @@ pub(super) fn assignment(store: &mut Store, cfg: &Profile<'_>, seat: &str, slot:
     }
 }
 
-fn drifted(slot: &Seat, want: Option<(String, Tier, PathBuf)>) -> Option<u64> {
+fn drifted(
+    slot: &Seat,
+    want: Option<(String, Tier, PathBuf)>,
+    eligible: impl FnOnce(&Snapshot) -> bool,
+) -> Option<u64> {
     let binding = slot
         .current
         .and_then(|id| slot.history.iter().find(|b| reusable(b, id)))?;
@@ -110,6 +88,7 @@ fn drifted(slot: &Seat, want: Option<(String, Tier, PathBuf)>) -> Option<u64> {
     }
     let snap = &binding.snapshot;
     let same = slot.supply().accepts(snap)
+        && eligible(snap)
         && want.is_none_or(|(template, tier, cwd)| {
             snap.template == template && snap.tier == tier && snap.cwd.as_ref() == Some(&cwd)
         });
@@ -255,7 +234,15 @@ impl Store {
             return Ok(());
         }
         let want = verifier(&slot).then(|| required(self, cfg, seat, &slot));
-        if let Some(binding) = drifted(&slot, want) {
+        let avoid = if slot.managed && self.opened(cfg.formation)?.distinct {
+            self.contrast(cfg.formation, seat, true)
+        } else {
+            Vec::new()
+        };
+        let prior = drifted(&slot, want, |snap| {
+            !slot.managed || (self.membership(snap).is_ok() && !avoid.contains(&snap.lineage()))
+        });
+        if let Some(binding) = prior {
             self.release(cfg.formation, seat, binding)?;
             slot.current = None;
         }

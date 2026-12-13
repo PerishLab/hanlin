@@ -7,8 +7,10 @@ pub(crate) mod quota;
 mod reassign;
 mod seat;
 mod supply;
+mod verification;
 
 pub use distinct::{designation, paired, reserved, verifier};
+pub use verification::{Override, reviewer};
 
 pub use observer::observer;
 pub use reassign::Reassign;
@@ -95,6 +97,8 @@ impl Store {
                     template: None,
                     tier: None,
                     review: None,
+                    verification: None,
+                    managed: false,
                     vendor: None,
                     pin: None,
                     cwd: None,
@@ -113,6 +117,7 @@ impl Store {
             caller: None,
             origin,
             distinct: false,
+            verification: None,
             repairs: allowance(),
             observer: Default::default(),
             settlement: None,
@@ -184,6 +189,8 @@ impl Store {
             template: None,
             tier: None,
             review: None,
+            verification: None,
+            managed: false,
             vendor: None,
             pin: None,
             cwd: None,
@@ -191,12 +198,6 @@ impl Store {
             current: None,
             history: Vec::new(),
         });
-        Ok(())
-    }
-
-    pub fn supervise(&mut self, formation: &str, seat: &str, tier: Option<Tier>) -> Outcome<()> {
-        self.opened(formation)?;
-        self.slot(formation, seat)?.review = tier;
         Ok(())
     }
 

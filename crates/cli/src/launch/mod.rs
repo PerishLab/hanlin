@@ -64,12 +64,11 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
             cwd,
             template,
             tier,
-            review,
             vendor,
             pin,
             summary,
             seat,
-            verify,
+            verification,
             distinct,
             repairs,
             observer,
@@ -92,12 +91,11 @@ pub fn control(home: &Path, cmd: Command, pretty: bool) -> Outcome<String> {
                     idle,
                 },
                 goal,
-                review: review.map(level),
                 vendor: vendor.map(runtime),
                 pin: pin.as_deref().map(pair).transpose()?,
                 summary,
                 seat,
-                verify,
+                verification: verification.change(),
                 distinct,
                 repairs,
                 observer,
@@ -145,9 +143,6 @@ impl Host<'_> {
         standalone()?;
         material::preflight(self.home, &req.boot.formation, &req.goal)?;
         material::preflight(self.home, &req.boot.formation, &req.summary)?;
-        if req.distinct && !req.verify {
-            return Err(Fault::new(Class::Input, "--distinct requires --verify"));
-        }
         let bound = caller(&req.caller)?;
         let replace = req.caller != "auto";
         let source = if req.skip {
@@ -162,7 +157,7 @@ impl Host<'_> {
             s.collaboration(&req.boot.formation, &req.goal)?;
             s.collaboration(&req.boot.formation, &req.summary)?;
             prepare(s, &req, source.as_ref())?;
-            setup(s, &req, source)?;
+            setup(s, &mut req, source)?;
             s.attach(&req.boot.formation, bound.caller.clone(), replace)?;
             s.schedule(
                 Task {
@@ -239,7 +234,7 @@ fn narrow(req: &Request) -> bool {
     if req.boot.tier != Tier::Light {
         return false;
     }
-    if req.verify || req.distinct {
+    if req.verification.is_some() || req.distinct {
         return false;
     }
     req.caller == "none" && req.skip
