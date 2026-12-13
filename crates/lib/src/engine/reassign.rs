@@ -244,7 +244,7 @@ impl Store {
             distinct: form.distinct,
             previous: old.id,
             deployment: slot.supply().constraint(),
-            prior: (snap.vendor, snap.model.clone(), snap.effort.clone()),
+            prior: Some((snap.vendor, snap.model.clone(), snap.effort.clone())),
             delivery,
             observation,
             requested: change.supply.clone(),

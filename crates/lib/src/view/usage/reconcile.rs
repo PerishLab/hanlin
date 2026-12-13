@@ -118,7 +118,7 @@ impl<'a> Collector<'a> {
             return None;
         }
         let comparison = if obs.delivery == Delivery::Completed {
-            self.complete(obs, snap, ob, attribution)
+            self.complete(obs, snap.and_then(Snapshot::selected), ob, attribution)
         } else {
             Comparable::default()
         };

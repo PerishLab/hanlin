@@ -17,16 +17,12 @@ pub(super) fn seat(slot: &Slot) -> String {
         lifecycle(bind.lifecycle),
         activity(bind.activity)
     )];
-    let model = bind
-        .snapshot
-        .confirmed
-        .as_deref()
-        .unwrap_or(&bind.snapshot.model);
-    parts.push(format!(
-        "{}/{}",
-        vendor(bind.snapshot.vendor),
-        Text(model).inline()
-    ));
+    if let Some(snap) = bind.snapshot.selected() {
+        let model = snap.confirmed.as_deref().unwrap_or(&snap.model);
+        parts.push(format!("{}/{}", vendor(snap.vendor), Text(model).inline()));
+    } else {
+        parts.push("未选中(unselected)".to_owned());
+    }
     if !bind.outstanding.is_empty() {
         let ids: Vec<String> = bind.outstanding.iter().map(|id| format!("#{id}")).collect();
         parts.push(format!("在途：{}", ids.join(",")));

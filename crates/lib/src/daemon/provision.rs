@@ -6,8 +6,8 @@ use crate::engine::profile::required;
 use crate::engine::{Profile, Request};
 use crate::error::{Fault, Outcome};
 use crate::model::{
-    Activity, Binding, Delivery, Duty, Lifecycle, Obligation, Observation, Seat, Snapshot, State,
-    Status, Tier, Vendor,
+    Activity, Binding, Constraint, Delivery, Duty, Lifecycle, Obligation, Observation, Seat,
+    Snapshot, State, Status, Tier, Vendor,
 };
 use crate::store::Store;
 use crate::template::sanitize;
@@ -117,7 +117,8 @@ fn freeze(
         store.stale(cfg.formation, seat, id)?.id
     } else {
         let req = assignment(store, cfg, seat, &slot);
-        store.unstarted(req, slot.role)?
+        let constraint = slot.supply().constraint();
+        store.unstarted(req, slot.role, constraint)?
     };
     store.observe(Observation {
         id: 0,
@@ -260,18 +261,22 @@ impl Store {
             .find(|b| Some(b.id) == slot.current && b.lifecycle == Lifecycle::Active)
     }
 
-    fn unstarted(&mut self, req: Request, role: String) -> Outcome<u64> {
+    fn unstarted(
+        &mut self,
+        req: Request,
+        role: String,
+        constraint: Option<Constraint>,
+    ) -> Outcome<u64> {
         let id = self.allocate();
         let tier = req.tier.unwrap_or_default();
         let tpl = self.ledger.templates.get(&req.template);
-        let cand = tpl.and_then(|t| t.pool(tier).first());
         let snapshot = Snapshot {
             template: req.template,
             tier,
-            vendor: cand.map_or(Vendor::Agy, |c| c.vendor),
-            model: cand.map_or_else(String::new, |c| c.model.clone()),
-            effort: cand.and_then(|c| c.effort.clone()),
-            entry: "unstarted".to_owned(),
+            vendor: Vendor::Agy,
+            model: String::new(),
+            effort: None,
+            entry: Snapshot::UNSTARTED.to_owned(),
             confirmed: None,
             cwd: req.cwd,
             policy: tpl.map_or_else(Default::default, |t| t.policy),
@@ -290,7 +295,7 @@ impl Store {
             outstanding: BTreeSet::new(),
             flights: Default::default(),
             snapshot,
-            constraint: None,
+            constraint,
             depth: 1,
             sponsor: None,
             survey: false,

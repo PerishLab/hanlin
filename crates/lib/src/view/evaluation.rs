@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use evidence::Evidence;
 pub use tally::{Band, Counts, Slice};
 
-pub const CRITERIA: &str = "Enroll by original obligation creation, inclusive. Read evidence through the current ledger. Count one sample per obligation and evidenced historical binding, or one unbound sample if there is no evidenced binding. Performed counts evidenced starts or finishes. Default pass requires dispatcher and finish evidence with no explicit evaluation. Explicit praise counts samples with active praise, including those with other findings. Event and defect type counts use current revisions.";
+pub const CRITERIA: &str = "Enroll by original obligation creation, inclusive. Read evidence through the current ledger. Count one sample per obligation and evidenced historical binding, or one unbound sample if there is no evidenced binding. Model slices require a selected candidate. Performed counts evidenced starts or finishes. Default pass requires dispatcher and finish evidence with no explicit evaluation. Explicit praise counts samples with active praise, including those with other findings. Event and defect type counts use current revisions.";
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Scope {
@@ -202,7 +202,7 @@ impl<'a> Index<'a> {
         for binding in bindings.into_iter().filter_map(|id| subject(form, ob, id)) {
             let mut sample = Sample::new(ob, original);
             sample.binding = Some(binding.id);
-            sample.band = Some(Band::new(ob.duty, binding));
+            sample.band = Band::new(ob.duty, binding);
             sample.evidence = Evidence::new(ob, binding, observations.iter().copied());
             if let Some(items) = self.assessments.get(&(ob.id, binding.id)) {
                 sample.assessments = items.iter().map(|item| (*item).clone()).collect();

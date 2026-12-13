@@ -23,6 +23,7 @@ pub const SCOUT: &str = "HANLIN_SCOUT";
 pub(crate) use observer::epoch;
 pub use origin::Origin;
 pub use reassignment::{Plan, Reassignment};
+pub use view::receipt;
 pub use view::{Attribution, Inbox, Progress, Receipt, Slot, View};
 pub use view::{Provision, Route, Settings, Source, Verification};
 

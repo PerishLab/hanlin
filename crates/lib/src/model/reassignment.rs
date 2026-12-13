@@ -19,7 +19,7 @@ pub struct Plan {
     #[serde(rename = "previous_constraint")]
     pub deployment: Option<Constraint>,
     #[serde(rename = "previous_candidate")]
-    pub prior: Pin,
+    pub prior: Option<Pin>,
     #[serde(rename = "last_delivery")]
     pub delivery: Option<Delivery>,
     pub observation: Option<u64>,

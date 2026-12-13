@@ -31,7 +31,9 @@ impl Probe {
     }
 
     pub fn band(&self, snap: &Snapshot) -> bool {
-        self.vendor.is_none_or(|v| snap.vendor == v) && self.tier.is_none_or(|t| snap.tier == t)
+        self.vendor
+            .is_none_or(|v| snap.selected().is_some_and(|selected| selected.vendor == v))
+            && self.tier.is_none_or(|t| snap.tier == t)
     }
 
     pub fn accept(&self, ledger: &Ledger, obs: &Observation) -> bool {

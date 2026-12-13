@@ -138,6 +138,12 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) const UNSTARTED: &str = "unstarted";
+
+    pub(crate) fn selected(&self) -> Option<&Self> {
+        (self.entry != Self::UNSTARTED).then_some(self)
+    }
+
     pub fn lineage(&self) -> String {
         lineage(self.vendor, &self.model)
     }

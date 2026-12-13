@@ -29,7 +29,7 @@ impl<'a> Supply<'a> {
         }
     }
 
-    pub(super) fn constraint(self) -> Option<Constraint> {
+    pub(crate) fn constraint(self) -> Option<Constraint> {
         match self {
             Self::Any => None,
             Self::Vendor(vendor) => Some(Constraint::Vendor(vendor)),

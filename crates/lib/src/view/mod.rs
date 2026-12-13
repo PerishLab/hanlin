@@ -170,6 +170,9 @@ impl Store {
             .filter(|receipt| receipt.plan.formation == formation)
             .cloned()
             .collect();
+        for receipt in &mut reassignments {
+            self.project(&mut receipt.plan);
+        }
         reassignments.sort_by_key(|receipt| receipt.binding);
         Ok(View {
             revision: self.ledger.revision,
