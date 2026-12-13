@@ -36,6 +36,17 @@ for raw in sys.stdin:
         continue
     prompt = message["params"]["prompt"][0]["text"]
     if observer:
+        if mode == "permission":
+            send(id="review-tool", method="session/request_permission", params={"options": [
+                {"optionId": "deny", "kind": "reject_once"},
+                {"optionId": "allow_once", "kind": "allow_once"},
+            ]})
+            reply = json.loads(sys.stdin.readline())
+            assert reply["id"] == "review-tool"
+            outcome = reply["result"]["outcome"]
+            if outcome["outcome"] == "cancelled":
+                continue
+            assert outcome == {"outcome": "selected", "optionId": "allow_once"}
         commands = [json.loads(row) for row in re.findall(r"\[\s*\"[^\n]*?\]", prompt)]
         evidence = subprocess.check_output(commands[0]) if mode != "no-evidence" else b""
         if mode == "findings":

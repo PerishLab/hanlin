@@ -6,7 +6,7 @@ mod roster;
 mod work;
 pub use observer::guard;
 
-use crate::action::{Mount, Preset, Team};
+use crate::action::{Deployment, Mount, Preset, Team};
 use crate::command::{Cli, Command};
 use crate::launch::control;
 use crate::mount::read;
@@ -175,6 +175,17 @@ impl Dispatcher {
             Preset::List => {
                 self.query(|s| Ok(s.ledger().templates.values().cloned().collect::<Vec<_>>()))
             }
+            Preset::Observer { action } => match action {
+                Deployment::Show => self.query(|s| Ok(s.ledger().observer.clone())),
+                Deployment::Set { name } => {
+                    standalone()?;
+                    self.mutate(|s| s.appoint(Some(&name)))
+                }
+                Deployment::Clear => {
+                    standalone()?;
+                    self.mutate(|s| s.appoint(None))
+                }
+            },
         }
     }
 
@@ -197,8 +208,7 @@ impl Dispatcher {
                 let caller = target(spec.as_deref())?;
                 self.mutate(|s| {
                     s.collaboration(&id, &goal)?;
-                    s.create(&id, &goal, specs?)?;
-                    s.watch(&id, observer.disabled, observer.after)?;
+                    s.found(&id, &goal, specs?, observer.settings(None))?;
                     if default {
                         s.verification(&id, true)?;
                     }

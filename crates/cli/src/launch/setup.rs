@@ -74,6 +74,14 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
                 .observer
                 .after
                 .is_some_and(|seconds| seconds != form.observer.after)
+            || req.observer.selection.as_ref().is_some_and(|name| {
+                !form.observer.enabled
+                    || form
+                        .observer
+                        .template
+                        .as_ref()
+                        .is_none_or(|current| &current.name != name)
+            })
         {
             return Err(Fault::new(
                 Class::Conflict,
@@ -113,11 +121,11 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
 pub fn setup(store: &mut Store, req: &mut Request, origin: Option<Origin>) -> Outcome<()> {
     if !store.ledger().formations.contains_key(&req.boot.formation) {
         let seats = vec![(req.seat.clone(), "author".to_owned())];
-        store.establish(&req.boot.formation, &req.goal, seats, origin)?;
-        store.watch(
+        store.found(
             &req.boot.formation,
-            req.observer.disabled,
-            req.observer.after,
+            &req.goal,
+            seats,
+            req.observer.settings(origin),
         )?;
         if let Some(limit) = req.repairs {
             store.limit(&req.boot.formation, limit)?;

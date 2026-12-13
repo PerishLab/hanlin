@@ -1,6 +1,9 @@
-use super::Request;
+use super::{Request, Settings};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Binding, Formation, Ledger, OBSERVER, Obligation, Seat, epoch};
+use crate::model::{
+    Binding, Designation, Formation, Ledger, OBSERVER, Obligation, Observer, Provenance, Seat,
+    epoch,
+};
 use crate::store::Store;
 use std::collections::BTreeSet;
 use std::time::SystemTime;
@@ -20,19 +23,72 @@ pub(crate) fn reservation() -> Fault {
     Fault::new(Class::Policy, "seat observer is reserved for close reviews")
 }
 
-impl Store {
-    pub fn watch(&mut self, formation: &str, disabled: bool, after: Option<u64>) -> Outcome<()> {
-        if after == Some(0) {
+impl Settings<'_> {
+    fn apply(&self, config: &mut Observer) -> Outcome<()> {
+        if self.after == Some(0) {
             return Err(Fault::new(Class::Input, "observer-after must be positive"));
         }
-        let config = &mut self.open(formation)?.observer;
-        if disabled {
+        if self.disabled {
             config.enabled = false;
         }
-        if let Some(seconds) = after {
+        if let Some(seconds) = self.after {
             config.after = seconds;
         }
         Ok(())
+    }
+}
+
+impl Store {
+    pub fn appoint(&mut self, name: Option<&str>) -> Outcome<Option<String>> {
+        check(name)?;
+        self.ledger.observer = name.map(str::to_owned);
+        Ok(self.ledger.observer.clone())
+    }
+
+    pub(super) fn observer(&self, options: &Settings<'_>) -> Outcome<Observer> {
+        check(options.template)?;
+        if options.disabled && options.template.is_some() {
+            return Err(Fault::new(
+                Class::Input,
+                "observer-template conflicts with no-observer",
+            ));
+        }
+        let mut config = Observer::default();
+        options.apply(&mut config)?;
+        if !config.enabled {
+            return Ok(config);
+        }
+        config.template = options
+            .template
+            .map(|name| Designation {
+                name: name.to_owned(),
+                source: Provenance::Formation,
+            })
+            .or_else(|| {
+                self.ledger.observer.clone().map(|name| Designation {
+                    name,
+                    source: Provenance::Deployment,
+                })
+            });
+        Ok(config)
+    }
+
+    pub fn watch(&mut self, formation: &str, disabled: bool, after: Option<u64>) -> Outcome<()> {
+        Settings {
+            disabled,
+            after,
+            ..Settings::default()
+        }
+        .apply(&mut self.open(formation)?.observer)
+    }
+
+    pub(super) fn observing(&self, req: &Request) -> bool {
+        req.seat == OBSERVER
+            && self
+                .ledger
+                .formations
+                .get(&req.formation)
+                .is_some_and(|form| form.observer.template.is_some())
     }
 
     pub(crate) fn business(&self, formation: &str, seat: &str) -> Outcome<()> {
@@ -87,6 +143,13 @@ impl Store {
             }
         }
     }
+}
+
+fn check(name: Option<&str>) -> Outcome<()> {
+    if name.is_some_and(|name| name.trim().is_empty()) {
+        return Err(Fault::new(Class::Input, "observer template name required"));
+    }
+    Ok(())
 }
 
 pub(crate) fn business(form: &Formation, ob: &Obligation) -> bool {

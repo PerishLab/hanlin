@@ -77,7 +77,6 @@ impl Store {
     }
 
     pub(super) fn recruit(&mut self, id: &str, cwd: &Path) -> Outcome<Binding> {
-        self.closable(id)?;
         let form = self.opened(id)?;
         let review = live(form)?;
         if review.outcome != Verdict::Preparing {
@@ -85,19 +84,24 @@ impl Store {
         }
         let tier = form.observer.tier;
         let template = form
-            .seats
-            .values()
-            .filter(|seat| !crate::engine::observer(seat))
-            .filter_map(|seat| {
-                seat.template
-                    .as_ref()
-                    .or_else(|| seat.history.last().map(|b| &b.snapshot.template))
-            })
-            .find(|name| {
-                self.ledger
-                    .templates
-                    .get(*name)
-                    .is_some_and(|tpl| tpl.pool(tier).iter().any(|candidate| candidate.healthy))
+            .observer
+            .template
+            .as_ref()
+            .map(|selected| &selected.name)
+            .or_else(|| {
+                form.seats
+                    .values()
+                    .filter(|seat| !crate::engine::observer(seat))
+                    .filter_map(|seat| {
+                        seat.template
+                            .as_ref()
+                            .or_else(|| seat.history.last().map(|b| &b.snapshot.template))
+                    })
+                    .find(|name| {
+                        self.ledger.templates.get(*name).is_some_and(|tpl| {
+                            tpl.pool(tier).iter().any(|candidate| candidate.healthy)
+                        })
+                    })
             })
             .cloned()
             .ok_or_else(|| {

@@ -3,7 +3,7 @@ mod state;
 
 use crate::adaptor::{Boot, Event, Session};
 use crate::engine::Link;
-use crate::error::{Fault, Outcome};
+use crate::error::{Class, Fault, Outcome};
 use crate::model::{Binding, Delivery, Formation, OBSERVER, SCOPE, Status, Verdict, epoch};
 use crate::store::Store;
 use radicula_lock::{Wait, file::Permit};
@@ -142,22 +142,14 @@ impl Reviewer {
             return Ok(());
         }
         while Instant::now() < self.deadline {
-            let attempt = fs::create_dir_all(&cwd)
-                .map_err(|err| {
-                    Fault::new(
-                        crate::error::Class::State,
-                        format!("prepare observer directory: {err}"),
-                    )
-                })
-                .and_then(|()| Store::mutate(&self.home, |s| s.recruit(id, &cwd)));
-            match attempt {
+            match self.recruit(&cwd) {
                 Ok(binding) => {
                     if !self.attempt(&binding, &cwd)? {
                         return Ok(());
                     }
                 }
-                Err(err) => {
-                    if !self.fail(None, err.to_string())? {
+                Err((err, unavailable)) => {
+                    if !self.fail(None, err.to_string(), unavailable)? {
                         return Ok(());
                     }
                 }
@@ -165,6 +157,21 @@ impl Reviewer {
             thread::sleep(RETRY.min(self.deadline.saturating_duration_since(Instant::now())));
         }
         Ok(())
+    }
+
+    fn recruit(&self, cwd: &Path) -> Result<Binding, (Fault, bool)> {
+        fs::create_dir_all(cwd).map_err(|err| {
+            let fault = Fault::new(Class::State, format!("prepare observer directory: {err}"));
+            (fault, false)
+        })?;
+        let mut unavailable = false;
+        Store::mutate(&self.home, |store| {
+            store.closable(&self.formation)?;
+            store.recruit(&self.formation, cwd).inspect_err(|err| {
+                unavailable = matches!(err.class, Class::Missing | Class::Policy);
+            })
+        })
+        .map_err(|err| (err, unavailable))
     }
 
     fn attempt(&self, binding: &Binding, cwd: &Path) -> Outcome<bool> {
@@ -188,7 +195,7 @@ impl Reviewer {
         let mut session = match Session::bounded(boot, cutoff) {
             Ok(session) => session,
             Err(err) if err.class == crate::error::Class::Timeout => return Ok(false),
-            Err(err) => return self.fail(Some(id), err.to_string()),
+            Err(err) => return self.fail(Some(id), err.to_string(), false),
         };
         let result = self.turn(&mut session, id);
         session.shutdown();
@@ -239,7 +246,7 @@ impl Reviewer {
         Ok(false)
     }
 
-    fn fail(&self, id: Option<u64>, detail: String) -> Outcome<bool> {
+    fn fail(&self, id: Option<u64>, mut detail: String, unavailable: bool) -> Outcome<bool> {
         Store::mutate(&self.home, |s| {
             let form = s.formation(&self.formation)?;
             let Ok(review) = state::live(form) else {
@@ -248,6 +255,16 @@ impl Reviewer {
             if review.outcome != Verdict::Preparing {
                 return Ok(false);
             }
+            let terminal = if unavailable && let Some(template) = &form.observer.template {
+                detail = format!(
+                    "observer template {} tier {}: {detail}",
+                    template.name,
+                    form.observer.tier.tag()
+                );
+                true
+            } else {
+                false
+            };
             if let Some(binding) = id {
                 s.reviewed(
                     &self.formation,
@@ -259,7 +276,10 @@ impl Reviewer {
             let review = s.reviewing(&self.formation)?;
             review.failure = Some(detail.clone());
             review.detail = Some(detail);
-            Ok(true)
+            if terminal {
+                review.outcome = Verdict::Failed;
+            }
+            Ok(!terminal)
         })
     }
 

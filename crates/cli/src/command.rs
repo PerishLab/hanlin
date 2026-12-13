@@ -243,6 +243,7 @@ pub enum Command {
         manual: bool,
         #[arg(
             long,
+            conflicts_with = "selection",
             help = "Open one light scout for investigation. Requires an active depth-1 heavy author binding, formation assist, --tier light, --caller none and --no-origin. The model receives read-only instructions and keeps its investigation tools."
         )]
         assist: bool,
