@@ -158,9 +158,17 @@ impl Dispatcher {
         };
         if let Some(token) = change.confirm {
             standalone()?;
-            self.mutate(|s| s.reassign(&request, &token))
+            self.mutate(|s| {
+                let mut receipt = s.reassign(&request, &token)?;
+                s.project(&mut receipt.plan);
+                Ok(receipt)
+            })
         } else {
-            self.query(|s| s.preview(&request))
+            self.query(|s| {
+                let mut plan = s.preview(&request)?;
+                s.project(&mut plan);
+                Ok(plan)
+            })
         }
     }
 }

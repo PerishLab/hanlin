@@ -5,6 +5,7 @@ mod material;
 mod queue;
 mod read;
 mod relief;
+mod selection;
 mod skill;
 #[cfg(unix)]
 mod tokens;

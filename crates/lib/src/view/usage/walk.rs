@@ -68,19 +68,7 @@ pub(super) fn collect(
                 if !linked || !seen.insert(obs.id) {
                     continue;
                 }
-                let rule = probe.card.pick(snap.vendor, &snap.model);
-                if obs.delivery == Delivery::Completed {
-                    let cost = rule.and_then(|rule| rule.quote(snap.vendor, obs.usage.as_ref()?));
-                    let total = walk.costs.entry(scope::key(snap)).or_insert(Some(0.0));
-                    *total = total.zip(cost).map(|(a, b)| a + b);
-                }
-                let layout = reconcile::accounting::Layout::new(snap.vendor, rule);
-                Some(
-                    obs.usage
-                        .as_ref()
-                        .map(|usage| layout.compare(usage))
-                        .unwrap_or_default(),
-                )
+                Some(walk.compare(obs, snap))
             }
             (None, None) if probe.accept(ledger, obs) => None,
             _ => continue,
@@ -129,6 +117,23 @@ fn blank(probe: &Probe) -> Report {
 }
 
 impl Walk<'_> {
+    fn compare(&mut self, obs: &Observation, snap: &Snapshot) -> reconcile::accounting::Comparable {
+        let Some(snap) = snap.selected() else {
+            return Default::default();
+        };
+        let rule = self.probe.card.pick(snap.vendor, &snap.model);
+        if obs.delivery == Delivery::Completed {
+            let cost = rule.and_then(|rule| rule.quote(snap.vendor, obs.usage.as_ref()?));
+            let total = self.costs.entry(scope::key(snap)).or_insert(Some(0.0));
+            *total = total.zip(cost).map(|(a, b)| a + b);
+        }
+        let layout = reconcile::accounting::Layout::new(snap.vendor, rule);
+        obs.usage
+            .as_ref()
+            .map(|usage| layout.compare(usage))
+            .unwrap_or_default()
+    }
+
     fn ingest(&mut self, obs: &Observation, comparison: Option<reconcile::accounting::Comparable>) {
         tally::turn(&mut self.report.stats, obs, comparison);
         if let Some(map) = self.report.bindings.as_mut() {
@@ -157,8 +162,9 @@ impl Walk<'_> {
                 comparison,
             );
         }
-        let Some(snap) = scope::snap(self.book, obs) else {
-            if self.selected.is_some() {
+        let binding = scope::snap(self.book, obs);
+        let Some(snap) = binding.and_then(Snapshot::selected) else {
+            if binding.is_some() || self.selected.is_some() {
                 tally::turn(
                     self.report.vendors.entry("unknown".to_owned()).or_default(),
                     obs,
@@ -236,7 +242,9 @@ impl Walk<'_> {
         if self.focus.is_some() {
             return;
         }
-        let Some(snap) = scope::live(self.book, &ob.formation, &ob.seat) else {
+        let Some(snap) =
+            scope::live(self.book, &ob.formation, &ob.seat).and_then(Snapshot::selected)
+        else {
             return;
         };
         tally::bump(

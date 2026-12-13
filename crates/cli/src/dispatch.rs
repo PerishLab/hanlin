@@ -18,7 +18,7 @@ use crate::process::{binary, resolve};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Draft;
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::Observation;
+use hanlin::model::{Observation, receipt};
 use hanlin::store::Store;
 use hanlin::template::Spec;
 use serde::Serialize;
@@ -213,7 +213,7 @@ impl Dispatcher {
                         s.verification(&id, true)?;
                     }
                     repairs.map_or(Ok(()), |limit| s.limit(&id, limit))?;
-                    s.attach(&id, caller, true)
+                    receipt::formation(&s.attach(&id, caller, true)?)
                 })
             }
             Team::Verify {
@@ -229,11 +229,8 @@ impl Dispatcher {
             }
             Team::Close { id } => {
                 standalone()?;
-                self.emit(&hanlin::daemon::close(
-                    &resolve(&self.dir)?,
-                    &id,
-                    &binary()?,
-                )?)
+                let form = hanlin::daemon::close(&resolve(&self.dir)?, &id, &binary()?)?;
+                self.emit(&receipt::formation(&form)?)
             }
             Team::Evidence { id } => match observer::scope()? {
                 Some(binding) => self.mutate(|s| s.generate(&id, binding)),
@@ -245,7 +242,12 @@ impl Dispatcher {
 
             Team::List { origin: parts } => {
                 let source = origin(&parts)?;
-                self.query(|s| Ok(s.formations(source.as_ref())))
+                self.query(|s| {
+                    s.formations(source.as_ref())
+                        .iter()
+                        .map(receipt::formation)
+                        .collect::<Outcome<Vec<_>>>()
+                })
             }
             Team::Assist {
                 id,

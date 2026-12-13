@@ -5,6 +5,7 @@ use crate::process::{resolve, validcwd};
 use hanlin::adaptor::caller::standalone;
 use hanlin::engine::Request;
 use hanlin::error::{Class, Fault, Outcome};
+use hanlin::model::receipt;
 use hanlin::store::Store;
 
 impl Dispatcher {
@@ -67,19 +68,24 @@ impl Dispatcher {
                     distinct,
                 };
                 let vendor = vendor.map(runtime);
-                self.mutate(|s| s.enlist(req, vendor))
+                self.mutate(|s| receipt::binding(&s.enlist(req, vendor)?))
             }
             Roster::Release {
                 formation,
                 seat,
                 binding,
-            } => self.mutate(|s| s.release(&formation, &seat, binding)),
+            } => self.mutate(|s| receipt::binding(&s.release(&formation, &seat, binding)?)),
             Roster::Stale {
                 formation,
                 seat,
                 binding,
-            } => self.mutate(|s| s.stale(&formation, &seat, binding)),
-            Roster::Revoke { formation, seat } => self.mutate(|s| s.revoke(&formation, &seat)),
+            } => self.mutate(|s| receipt::binding(&s.stale(&formation, &seat, binding)?)),
+            Roster::Revoke { formation, seat } => self.mutate(|s| {
+                s.revoke(&formation, &seat)?
+                    .as_ref()
+                    .map(receipt::binding)
+                    .transpose()
+            }),
         }
     }
 }

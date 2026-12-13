@@ -1,3 +1,4 @@
+pub mod receipt;
 mod verification;
 use super::{
     Audit, Binding, Caller, Delivery, Designation, Obligation, Observation, Origin, Post,
@@ -10,9 +11,47 @@ pub use verification::{Provision, Route, Settings, Source, Verification};
 pub struct Slot {
     pub seat: String,
     pub role: String,
+    #[serde(default, with = "active")]
     pub active: Option<Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verification: Option<Provision>,
+}
+
+mod active {
+    use super::Binding;
+    use super::receipt;
+    use crate::model::{Snapshot, Vendor};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
+    use serde_json::Value;
+
+    pub(super) fn serialize<S: Serializer>(
+        binding: &Option<Binding>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if let Some(binding) = binding
+            && binding.snapshot.selected().is_none()
+        {
+            let view = receipt::binding(binding).map_err(ser::Error::custom)?;
+            return Some(view).serialize(serializer);
+        }
+        binding.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Binding>, D::Error> {
+        let Some(mut view) = Option::<Value>::deserialize(deserializer)? else {
+            return Ok(None);
+        };
+        if let Some(snapshot) = view.get_mut("snapshot")
+            && snapshot["entry"] == Snapshot::UNSTARTED
+            && snapshot["vendor"].is_null()
+        {
+            snapshot["vendor"] = serde_json::to_value(Vendor::Agy).map_err(de::Error::custom)?;
+            snapshot["model"] = Value::String(String::new());
+        }
+        serde_json::from_value(view).map_err(de::Error::custom)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

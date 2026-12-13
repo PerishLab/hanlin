@@ -1,7 +1,7 @@
 use super::{Reviewer, now, state};
 use crate::adaptor::{Event, Session};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, OBSERVER, Status, Verdict};
+use crate::model::{Binding, Delivery, OBSERVER, Seat, Status, Verdict};
 use crate::store::Store;
 use serde_json::{Value, json};
 
@@ -67,17 +67,7 @@ impl Store {
             .seats
             .values()
             .filter(|seat| !crate::engine::observer(seat))
-            .flat_map(|seat| {
-                seat.history.iter().map(move |binding| {
-                let s = &binding.snapshot;
-                json!({
-                    "seat": seat.name, "id": binding.id, "role": binding.role,
-                    "lifecycle": binding.lifecycle, "current": seat.current == Some(binding.id),
-                    "vendor": s.vendor, "request_model": s.model, "confirmed_model": s.confirmed,
-                    "tier": s.tier, "sponsor": binding.sponsor
-                })
-            })
-            })
+            .flat_map(|seat| seat.history.iter().map(move |bound| binding(seat, bound)))
             .collect();
         let obligations: Vec<_> = ledger
             .obligations
@@ -125,6 +115,19 @@ impl Store {
             "reliefs":reliefs, "materials":self.materials(id)?
         }))
     }
+}
+
+fn binding(seat: &Seat, bound: &Binding) -> Value {
+    let selected = bound.snapshot.selected();
+    json!({
+        "seat": seat.name, "id": bound.id, "role": bound.role,
+        "lifecycle": bound.lifecycle, "current": seat.current == Some(bound.id),
+        "vendor": selected.map(|snap| snap.vendor),
+        "request_model": selected.map(|snap| snap.model.as_str()),
+        "effort": selected.and_then(|snap| snap.effort.as_deref()),
+        "confirmed_model": selected.and_then(|snap| snap.confirmed.as_deref()),
+        "tier": bound.snapshot.tier, "sponsor": bound.sponsor, "constraint": bound.constraint
+    })
 }
 
 impl Reviewer {

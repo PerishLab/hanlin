@@ -48,9 +48,9 @@ pub struct Slice {
 }
 
 impl Band {
-    pub(super) fn new(duty: Duty, binding: &Binding) -> Self {
-        let snapshot = &binding.snapshot;
-        Self {
+    pub(super) fn new(duty: Duty, binding: &Binding) -> Option<Self> {
+        let snapshot = binding.snapshot.selected()?;
+        Some(Self {
             template: snapshot.template.clone(),
             duty,
             role: binding.role.clone(),
@@ -59,7 +59,7 @@ impl Band {
             requested: snapshot.model.clone(),
             actual: snapshot.confirmed.clone(),
             effort: snapshot.effort.clone(),
-        }
+        })
     }
 }
 
