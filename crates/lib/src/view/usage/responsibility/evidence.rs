@@ -1,3 +1,4 @@
+use super::super::scope;
 use crate::model::{
     Binding, Delivery, Disposition, Duty, Formation, Ledger, Lifecycle, Obligation, Observation,
     Post, Relief, State,
@@ -149,13 +150,10 @@ impl<'a> Evidence<'a> {
             .iter()
             .filter(|obs| obs.formation == form.id)
         {
-            let Some(ob) = obs.obligation.and_then(|id| book.obligations.get(&id)) else {
+            let Some(ob) = obs.direct(book) else {
                 continue;
             };
-            if ob.formation != form.id || ob.seat != obs.seat {
-                continue;
-            }
-            if ob.id.max(obs.binding) >= obs.id || binding(form, &ob.seat, obs.binding).is_none() {
+            if scope::snap(book, obs).is_none() {
                 continue;
             }
             if let std::collections::btree_map::Entry::Vacant(item) = receipts.entry(obs.id) {

@@ -112,7 +112,8 @@ impl Store {
             "formation": id, "goal": form.goal, "business_settled_at":form.settlement,
             "obligations":obligations, "bindings":bindings, "observations":observations, "posts":posts,
             "supply_events":supply, "reassignments":reassignments, "evaluations":evaluations,
-            "reliefs":reliefs, "materials":self.materials(id)?
+            "reliefs":reliefs, "materials":self.materials(id)?,
+            "comparisons":crate::view::comparisons::collect(ledger, form)
         }))
     }
 }

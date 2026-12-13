@@ -43,26 +43,12 @@ pub(super) fn project(
     original: Option<u64>,
 ) -> Responsibility {
     let evidence = Evidence::new(book, form);
-    let mut roots = BTreeMap::new();
-    let mut groups: BTreeMap<u64, Vec<&Obligation>> = BTreeMap::new();
+    let (groups, outside) = groups(book, form);
     let mut other = Vec::new();
     let mut linked = BTreeSet::new();
     let mut undated = Vec::new();
 
-    for ob in book
-        .obligations
-        .values()
-        .filter(|ob| ob.formation == form.id)
-    {
-        let root = match ob.parent() {
-            Some(parent) => roots.get(&parent).copied(),
-            None => (ob.duty == Duty::Implement).then_some(ob.id),
-        };
-        if let Some(root) = root {
-            roots.insert(ob.id, root);
-            groups.entry(root).or_default().push(ob);
-            continue;
-        }
+    for ob in outside {
         if original.is_none() && enroll(ob, probe, &mut undated) {
             let fact = evidence.obligation(ob);
             linked.extend(fact.posts.iter().map(|post| post.sequence));
@@ -115,6 +101,32 @@ pub(super) fn project(
             .map(|post| evidence.post(post, Link::Unlinked))
             .collect(),
     }
+}
+
+pub(super) fn groups<'a>(
+    book: &'a Ledger,
+    form: &Formation,
+) -> (BTreeMap<u64, Vec<&'a Obligation>>, Vec<&'a Obligation>) {
+    let mut roots = BTreeMap::new();
+    let mut groups: BTreeMap<u64, Vec<&Obligation>> = BTreeMap::new();
+    let mut outside = Vec::new();
+    for ob in book
+        .obligations
+        .values()
+        .filter(|ob| ob.formation == form.id)
+    {
+        let root = match ob.parent() {
+            Some(parent) => roots.get(&parent).copied(),
+            None => (ob.duty == Duty::Implement).then_some(ob.id),
+        };
+        if let Some(root) = root {
+            roots.insert(ob.id, root);
+            groups.entry(root).or_default().push(ob);
+        } else {
+            outside.push(ob);
+        }
+    }
+    (groups, outside)
 }
 
 fn enroll(ob: &Obligation, probe: &Probe, unknown: &mut Vec<u64>) -> bool {

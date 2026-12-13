@@ -277,6 +277,7 @@ fn pass() {
     .expect("pass");
 }
 
+mod comparisons;
 mod evaluation;
 mod reconcile;
 mod responsibility;

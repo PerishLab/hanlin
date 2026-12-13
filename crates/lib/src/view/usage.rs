@@ -1,3 +1,4 @@
+pub(crate) mod comparisons;
 mod quality;
 mod rates;
 mod reconcile;

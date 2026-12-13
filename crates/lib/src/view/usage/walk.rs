@@ -59,9 +59,9 @@ pub(super) fn collect(
                 Some(comparison)
             }
             (_, Some(focus)) => {
-                let linked = scope::obligation(ledger, obs).is_some_and(|ob| {
-                    focus.members.contains(&ob.id) && ob.id.max(obs.binding) < obs.id
-                });
+                let linked = obs
+                    .direct(ledger)
+                    .is_some_and(|ob| focus.members.contains(&ob.id));
                 let Some(snap) = scope::snap(ledger, obs).filter(|snap| probe.band(snap)) else {
                     continue;
                 };
