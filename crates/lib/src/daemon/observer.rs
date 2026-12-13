@@ -18,8 +18,10 @@ const RETRY: Duration = Duration::from_millis(500);
 const CLEANUP: Duration = Duration::from_millis(150);
 
 pub fn close(home: &Path, id: &str, exe: &Path) -> Outcome<Formation> {
+    let at = now();
     let started = Instant::now();
-    let form = Store::mutate(home, |s| s.commence(id))?;
+    let deadline = at.saturating_add(LIMIT.as_millis() as u64);
+    let form = Store::mutate(home, |s| s.commence(id, deadline))?;
     let review = match form.observer.review {
         Some(review) if form.status == Status::Open && review.outcome.pending() => review,
         _ if form.status == Status::Open => {
@@ -28,12 +30,11 @@ pub fn close(home: &Path, id: &str, exe: &Path) -> Outcome<Formation> {
         _ => return Ok(form),
     };
     let deadline = review.deadline.unwrap_or(0);
-    let limit = started + LIMIT;
     let task = Reviewer {
         home: home.to_owned(),
         formation: id.to_owned(),
         exe: exe.to_owned(),
-        deadline: (Instant::now() + remaining(deadline)).min(limit),
+        deadline: started + remaining(deadline, at),
     };
     let gate = Store::exclusive(home, &format!("close-review-{}.lock", review.id))?;
     let mut driver = None;
@@ -51,7 +52,7 @@ pub fn close(home: &Path, id: &str, exe: &Path) -> Outcome<Formation> {
         let budget = task
             .deadline
             .saturating_duration_since(Instant::now())
-            .min(remaining(deadline));
+            .min(remaining(deadline, now()));
         if !pending || budget.is_zero() {
             break Store::mutate(home, |s| s.finalize(id, budget.is_zero()));
         }
@@ -83,8 +84,8 @@ pub(super) fn now() -> u64 {
     epoch(SystemTime::now()).unwrap_or(0)
 }
 
-fn remaining(deadline: u64) -> Duration {
-    Duration::from_millis(deadline.saturating_sub(now())).min(LIMIT)
+fn remaining(deadline: u64, at: u64) -> Duration {
+    Duration::from_millis(deadline.saturating_sub(at)).min(LIMIT)
 }
 
 #[derive(Clone)]
