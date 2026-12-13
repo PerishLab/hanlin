@@ -4,9 +4,11 @@ mod report;
 
 use super::{Env, until};
 use fixture::{closed, setup};
+use hanlin::store::Store;
 use std::fs;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const CLOSE: &str = "formation close --id watch";
 const STATUS: &str = "status --formation watch";
@@ -215,8 +217,8 @@ fn cold() {
 
 #[test]
 fn timeout() {
-    let (reported, first) = hanging("report-hold");
-    let (silent, second) = hanging("hold");
+    let (reported, first, released) = hanging("report-hold");
+    let (silent, second, _) = hanging("hold");
     let received = &reported.run(STATUS)["close_review"];
     assert!(received["receipt"]["received_at"].is_u64());
     assert!(received["report"].is_string());
@@ -232,7 +234,13 @@ fn timeout() {
         assert_eq!(env.run(STATUS)["close_review"], *review);
         assert!(review["receipt"]["evidence_at"].is_u64());
         assert!(review["receipt"]["started_at"].is_u64());
-        assert!(review["receipt"]["disposed_at"].is_u64());
+        let deadline = review["deadline"].as_u64().unwrap();
+        let disposed = review["receipt"]["disposed_at"].as_u64().unwrap();
+        eprintln!("deadline={deadline} disposed_at={disposed}");
+        assert!(
+            disposed >= deadline,
+            "disposed at {disposed} before {deadline}"
+        );
         assert!(review["receipt"]["turn_ended_at"].is_null());
         assert_eq!(env.requests(), 1);
         let inbox = env.run("inbox --formation watch --reader coordinator");
@@ -240,6 +248,11 @@ fn timeout() {
         if let Some(accepted) = accepted {
             assert_eq!(closed(duplicate.take().unwrap()), close);
             assert_eq!(review["deadline"], accepted["deadline"]);
+            let released = released.duration_since(UNIX_EPOCH).unwrap().as_millis();
+            assert!(
+                u128::from(deadline) + 500 <= released + 30_000,
+                "deadline {deadline} must include the entry lock wait ending at {released}"
+            );
             assert_eq!(
                 review["receipt"]["received_at"],
                 accepted["receipt"]["received_at"]
@@ -266,14 +279,21 @@ fn timeout() {
     }
 }
 
-fn hanging(mode: &str) -> (Env, std::process::Child) {
+fn hanging(mode: &str) -> (Env, std::process::Child, SystemTime) {
     let (env, ob) = setup("");
     env.approve(ob, Some(env.bind()));
     env.duration(ob, 600_001, 0);
-    let first = env.launch(mode);
+    let (first, released) = Store::mutate(&env.p("state"), |_| {
+        let first = env.launch(mode);
+        if mode == "report-hold" {
+            thread::sleep(Duration::from_millis(1500));
+        }
+        Ok((first, SystemTime::now()))
+    })
+    .unwrap();
     until(|| env.requests() == 1, 6);
     if mode == "report-hold" {
         until(|| env.run(STATUS)["close_review"]["report"].is_string(), 6);
     }
-    (env, first)
+    (env, first, released)
 }

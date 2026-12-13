@@ -1,4 +1,4 @@
-use super::{LIMIT, now};
+use super::now;
 use crate::board::Draft;
 use crate::engine::observer::business;
 use crate::engine::{Profile, Request};
@@ -11,7 +11,7 @@ use crate::store::Store;
 use std::path::Path;
 
 impl Store {
-    pub(super) fn commence(&mut self, id: &str) -> Outcome<Formation> {
+    pub(super) fn commence(&mut self, id: &str, deadline: u64) -> Outcome<Formation> {
         let form = self.formation(id)?;
         if form.status == Status::Closed {
             return Ok(form.clone());
@@ -38,9 +38,7 @@ impl Store {
             id: self.allocate(),
             outcome,
             elapsed,
-            deadline: outcome
-                .pending()
-                .then(|| now().saturating_add(LIMIT.as_millis() as u64)),
+            deadline: outcome.pending().then_some(deadline),
             binding: None,
             post: None,
             detail: Some(detail.to_owned()),
