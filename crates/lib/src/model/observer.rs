@@ -61,6 +61,11 @@ pub struct Retrospective {
     pub binding: Option<u64>,
     pub post: Option<u64>,
     pub detail: Option<String>,
+    #[serde(default)]
+    pub receipt: Option<Times>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(rename = "scope_changed")]
+    pub outdated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "last_startup_failure")]
     pub(crate) failure: Option<String>,
@@ -71,6 +76,28 @@ pub struct Retrospective {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "settled_at")]
     pub(crate) settlement: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Times {
+    #[serde(rename = "started_at")]
+    pub start: Option<u64>,
+    #[serde(rename = "evidence_at")]
+    pub evidence: Option<u64>,
+    #[serde(rename = "received_at")]
+    pub received: Option<u64>,
+    #[serde(rename = "turn_ended_at")]
+    pub end: Option<u64>,
+    #[serde(rename = "disposed_at")]
+    pub disposed: Option<u64>,
+    #[serde(rename = "report_wait_ms")]
+    pub wait: Option<u64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Review {
+    pub id: u64,
+    pub outcome: Verdict,
 }
 
 pub(crate) fn epoch(time: SystemTime) -> Option<u64> {

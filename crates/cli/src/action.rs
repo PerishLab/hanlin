@@ -74,14 +74,18 @@ pub enum Team {
         #[command(flatten)]
         observer: Observer,
     },
-    #[command(about = "Close a settled formation, allowing up to 30 seconds for its final review")]
+    #[command(
+        about = "Close a settled formation, allowing up to 30 seconds for its final review",
+        long_about = "Close a settled formation, allowing up to 30 seconds for its final review. The receipt records the turn outcome and report forwarding separately. An in-scope report received before the deadline is forwarded even if the turn ends abnormally."
+    )]
     Close {
         #[arg(long)]
         id: String,
     },
     #[command(
         name = "review-evidence",
-        about = "Read the formation's business history for a close review"
+        about = "Read the formation's business history for a close review",
+        long_about = "Read the formation's business history for a close review. The active observer's first successful generation is recorded. Ordinary queries are read-only."
     )]
     Evidence {
         #[arg(long)]
@@ -89,7 +93,8 @@ pub enum Team {
     },
     #[command(
         name = "review-report",
-        about = "Submit one findings report for the active close review"
+        about = "Submit one findings report before the active close review's deadline",
+        long_about = "Submit one findings report before the active close review's deadline. Resubmitting the same report preserves its original receipt. The close command waits for the turn or the original deadline before forwarding."
     )]
     Findings {
         #[arg(long)]

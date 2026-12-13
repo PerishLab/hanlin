@@ -36,12 +36,12 @@ pub fn close(home: &Path, id: &str, exe: &Path) -> Outcome<Formation> {
         deadline: (Instant::now() + remaining(deadline)).min(limit),
     };
     let gate = Store::exclusive(home, &format!("close-review-{}.lock", review.id))?;
-    let mut driving = false;
-    loop {
+    let mut driver = None;
+    let result = loop {
         let store = Store::read(home)?;
         let form = store.formation(id)?;
         if form.status == Status::Closed {
-            return Ok(form.clone());
+            break Ok(form.clone());
         }
         let pending = form
             .observer
@@ -53,7 +53,7 @@ pub fn close(home: &Path, id: &str, exe: &Path) -> Outcome<Formation> {
             .saturating_duration_since(Instant::now())
             .min(remaining(deadline));
         if !pending || budget.is_zero() {
-            return Store::mutate(home, |s| s.finalize(id, budget.is_zero()));
+            break Store::mutate(home, |s| s.finalize(id, budget.is_zero()));
         }
         if store
             .ledger()
@@ -63,12 +63,20 @@ pub fn close(home: &Path, id: &str, exe: &Path) -> Outcome<Formation> {
         {
             Store::mutate(home, |s| s.closable(id))?;
         }
-        if !driving && let Ok(permit) = gate.acquire(Wait::immediate()) {
-            task.clone().start(permit)?;
-            driving = true;
+        if driver.is_none()
+            && let Ok(permit) = gate.acquire(Wait::immediate())
+        {
+            driver = Some(task.clone().start(permit)?);
         }
         thread::sleep(POLL.min(budget));
+    };
+    if let Some(worker) = driver {
+        let until = Instant::now() + CLEANUP;
+        while !worker.is_finished() && Instant::now() < until {
+            thread::sleep(POLL.min(until.saturating_duration_since(Instant::now())));
+        }
     }
+    result
 }
 
 pub(super) fn now() -> u64 {
@@ -88,16 +96,12 @@ struct Reviewer {
 }
 
 impl Reviewer {
-    fn start(self, permit: Permit) -> Outcome<()> {
+    fn start(self, permit: Permit) -> Outcome<thread::JoinHandle<()>> {
         thread::Builder::new()
             .name("hanlin-close-review".into())
             .spawn(move || {
                 if let Err(err) = self.run() {
                     eprintln!("close review: {err}");
-                }
-                let budget = self.deadline.saturating_duration_since(Instant::now());
-                if budget <= CLEANUP {
-                    thread::sleep(budget);
                 }
                 drop(permit);
             })
@@ -106,8 +110,7 @@ impl Reviewer {
                     crate::error::Class::State,
                     format!("start close review: {err}"),
                 )
-            })?;
-        Ok(())
+            })
     }
 
     fn run(&self) -> Outcome<()> {
@@ -221,8 +224,7 @@ impl Reviewer {
             Ok(false) => return Ok(false),
             Ok(true) => {}
         }
-        let cutoff = self.deadline - CLEANUP;
-        while Instant::now() < cutoff {
+        while Instant::now() < self.deadline {
             if let Some(event) = session.poll() {
                 match event {
                     Event::Accepted(detail) => self.progress(id, Delivery::Accepted, detail)?,
@@ -230,7 +232,7 @@ impl Reviewer {
                     event => return self.conclude(id, event, session),
                 }
             } else {
-                thread::sleep(POLL.min(cutoff.saturating_duration_since(Instant::now())));
+                thread::sleep(POLL.min(self.deadline.saturating_duration_since(Instant::now())));
             }
         }
         Ok(false)
@@ -263,8 +265,15 @@ impl Reviewer {
     fn progress(&self, binding: u64, delivery: Delivery, detail: String) -> Outcome<()> {
         Store::mutate(&self.home, |s| {
             let form = s.formation(&self.formation)?;
-            if form.status == Status::Open && state::live(form).is_ok() {
-                s.reviewed(&self.formation, binding, (delivery, detail, None))?;
+            if form.status == Status::Open
+                && state::live(form).is_ok_and(|review| review.binding == Some(binding))
+            {
+                let item = s.reviewed(&self.formation, binding, (delivery, detail, None))?;
+                if delivery == Delivery::Started
+                    && let Some(receipt) = &mut s.reviewing(&self.formation)?.receipt
+                {
+                    receipt.start = receipt.start.or(item.at);
+                }
             }
             Ok(())
         })

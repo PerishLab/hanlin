@@ -1,5 +1,6 @@
 mod evidence;
 mod fixture;
+mod report;
 
 use super::{Env, until};
 use fixture::{closed, setup};
@@ -164,8 +165,7 @@ fn appended() {
     let binding = env.bind();
     env.approve(ob, Some(binding));
     env.duration(ob, 600_001, 0);
-    let first = env.launch("hold");
-    until(|| env.requests() == 1, 6);
+    let (first, accepted) = report::accepted(&env);
     let next = env
         .run("obligation assign --formation watch --seat author --duty implement --summary added")
         ["id"]
@@ -179,10 +179,15 @@ fn appended() {
     env.approve(next, Some(binding));
     let receipt = closed(env.launch("findings"));
     assert_eq!(receipt["status"], "closed");
-    assert_ne!(
-        receipt["observer"]["review"]["outcome"],
-        "completed_with_findings"
+    let review = &receipt["observer"]["review"];
+    assert_eq!(review["scope_changed"], true);
+    assert_eq!(review["report"], accepted["report"]);
+    assert_eq!(
+        review["receipt"]["received_at"],
+        accepted["receipt"]["received_at"]
     );
+    assert_eq!(review["deadline"], accepted["deadline"]);
+    assert!(review["post"].is_null());
     assert_eq!(env.requests(), 1);
     assert!(
         env.run("inbox --formation watch --reader coordinator")["posts"]
@@ -210,16 +215,65 @@ fn cold() {
 
 #[test]
 fn timeout() {
+    let (reported, first) = hanging("report-hold");
+    let (silent, second) = hanging("hold");
+    let received = &reported.run(STATUS)["close_review"];
+    assert!(received["receipt"]["received_at"].is_u64());
+    assert!(received["report"].is_string());
+    let mut duplicate = Some(reported.launch("report-hold"));
+    let cases = [
+        (silent, second, None),
+        (reported, first, Some(received.clone())),
+    ];
+    for (env, process, accepted) in cases {
+        let close = closed(process);
+        let review = &close["observer"]["review"];
+        assert_eq!(review["outcome"], "timed_out");
+        assert_eq!(env.run(STATUS)["close_review"], *review);
+        assert!(review["receipt"]["evidence_at"].is_u64());
+        assert!(review["receipt"]["started_at"].is_u64());
+        assert!(review["receipt"]["disposed_at"].is_u64());
+        assert!(review["receipt"]["turn_ended_at"].is_null());
+        assert_eq!(env.requests(), 1);
+        let inbox = env.run("inbox --formation watch --reader coordinator");
+        let posts = inbox["posts"].as_array().unwrap();
+        if let Some(accepted) = accepted {
+            assert_eq!(closed(duplicate.take().unwrap()), close);
+            assert_eq!(review["deadline"], accepted["deadline"]);
+            assert_eq!(
+                review["receipt"]["received_at"],
+                accepted["receipt"]["received_at"]
+            );
+            assert_eq!(
+                posts.len(),
+                1,
+                "the accepted report must be forwarded at timeout"
+            );
+            assert_eq!(posts[0]["body"], accepted["report"]);
+            assert_eq!(posts[0]["close_review"]["outcome"], "timed_out");
+            assert_eq!(posts[0]["sequence"], review["post"]);
+            assert_eq!(
+                review["receipt"]["report_wait_ms"],
+                review["deadline"].as_u64().unwrap()
+                    - accepted["receipt"]["received_at"].as_u64().unwrap()
+            );
+            assert!(review["report"].is_null());
+        } else {
+            assert!(review["receipt"]["received_at"].is_null());
+            assert!(review["post"].is_null());
+            assert!(posts.is_empty());
+        }
+    }
+}
+
+fn hanging(mode: &str) -> (Env, std::process::Child) {
     let (env, ob) = setup("");
     env.approve(ob, Some(env.bind()));
     env.duration(ob, 600_001, 0);
-    let start = Instant::now();
-    let first = env.launch("hold");
+    let first = env.launch(mode);
     until(|| env.requests() == 1, 6);
-    let second = env.launch("hold");
-    let receipt = closed(first);
-    assert_eq!(closed(second), receipt);
-    assert!(start.elapsed() < Duration::from_secs(32));
-    assert_eq!(receipt["observer"]["review"]["outcome"], "timed_out");
-    assert_eq!(env.requests(), 1);
+    if mode == "report-hold" {
+        until(|| env.run(STATUS)["close_review"]["report"].is_string(), 6);
+    }
+    (env, first)
 }

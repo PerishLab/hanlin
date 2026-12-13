@@ -4,7 +4,8 @@ use crate::engine::observer::business;
 use crate::engine::{Profile, Request};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Binding, Delivery, Formation, OBSERVER, Observation, Retrospective, Status, Usage, Verdict,
+    Binding, Delivery, Formation, OBSERVER, Observation, Retrospective, Review, Status, Usage,
+    Verdict,
 };
 use crate::store::Store;
 use std::path::Path;
@@ -43,6 +44,8 @@ impl Store {
             binding: None,
             post: None,
             detail: Some(detail.to_owned()),
+            receipt: Some(Default::default()),
+            outdated: false,
             failure: None,
             report: None,
             through: None,
@@ -170,33 +173,6 @@ impl Store {
         Ok(true)
     }
 
-    pub fn findings(&mut self, id: &str, binding: u64, body: &str) -> Outcome<()> {
-        let form = self.opened(id)?;
-        let review = live(form)?;
-        if review.outcome != Verdict::Sending || review.binding != Some(binding) {
-            return Err(inactive());
-        }
-        self.verify(id, OBSERVER, binding)?;
-        self.collaboration(id, body)?;
-        if body.trim().is_empty() {
-            return Err(Fault::new(
-                Class::Input,
-                "review report must contain findings",
-            ));
-        }
-        let review = self.reviewing(id)?;
-        if let Some(previous) = &review.report
-            && previous != body
-        {
-            return Err(Fault::new(
-                Class::Conflict,
-                "close review already has a report",
-            ));
-        }
-        review.report = Some(body.to_owned());
-        Ok(())
-    }
-
     pub(super) fn reviewed(
         &mut self,
         id: &str,
@@ -233,7 +209,7 @@ impl Store {
                     && obs.delivery == Delivery::Started
             });
             let (outcome, delivery, detail) = match review.outcome {
-                Verdict::Sending if !started => (
+                Verdict::Sending if !started && review.report.is_none() => (
                     Verdict::Unknown,
                     Delivery::Unknown,
                     "deadline elapsed with delivery unconfirmed",
@@ -259,34 +235,48 @@ impl Store {
             return Err(inactive());
         }
         let form = self.opened(id)?;
-        if matches!(review.outcome, Verdict::Findings | Verdict::Silent)
-            && let Some(through) = review.through
-            && (review.settlement != form.settlement
+        review.outdated = review.through.is_some_and(|through| {
+            review.settlement != form.settlement
                 || self
                     .ledger
                     .obligations
                     .values()
-                    .any(|ob| ob.id > through && business(form, ob)))
+                    .any(|ob| ob.id > through && business(form, ob))
+        });
+        if !review.outdated
+            && let Some(body) = review.report.take()
         {
-            review.outcome = Verdict::Failed;
-            review.detail = Some(
-                "business changed after dispatch; review no longer covers the final settlement"
-                    .into(),
-            );
-        }
-        if let (Verdict::Findings, Some(binding), Some(body)) =
-            (review.outcome, review.binding, review.report.take())
-        {
-            let post = self.append(Draft {
-                formation: id.to_owned(),
-                author: OBSERVER.to_owned(),
-                binding: Some(binding),
-                key: format!("close-review-{}", review.id),
-                body,
-                mentions: vec!["coordinator".into()],
-                reply: false,
-            })?;
+            let binding = review
+                .binding
+                .filter(|_| review.through.is_some())
+                .ok_or_else(inactive)?;
+            let post = self.forward(
+                Draft {
+                    formation: id.to_owned(),
+                    author: OBSERVER.to_owned(),
+                    binding: Some(binding),
+                    key: format!("close-review-{}", review.id),
+                    body,
+                    mentions: vec!["coordinator".into()],
+                    reply: false,
+                },
+                Review {
+                    id: review.id,
+                    outcome: review.outcome,
+                },
+            )?;
             review.post = Some(post.sequence);
+        }
+        if let Some(receipt) = &mut review.receipt {
+            receipt.disposed = Some(now());
+            let end = if review.outcome == Verdict::Timeout {
+                review.deadline
+            } else {
+                receipt.end
+            };
+            receipt.wait = end
+                .zip(receipt.received)
+                .and_then(|(end, received)| end.checked_sub(received));
         }
         if self.opened(id)?.seats.contains_key(OBSERVER) {
             self.revoke(id, OBSERVER)?;
@@ -297,13 +287,17 @@ impl Store {
 }
 
 pub(super) fn live(form: &Formation) -> Outcome<&Retrospective> {
+    valid(form, now())
+}
+
+pub(super) fn valid(form: &Formation, at: u64) -> Outcome<&Retrospective> {
     form.observer
         .review
         .as_ref()
-        .filter(|r| r.outcome.pending() && r.deadline.is_some_and(|deadline| now() < deadline))
+        .filter(|r| r.outcome.pending() && r.deadline.is_some_and(|deadline| at < deadline))
         .ok_or_else(inactive)
 }
 
-fn inactive() -> Fault {
+pub(super) fn inactive() -> Fault {
     Fault::new(Class::Conflict, "close review is no longer active")
 }

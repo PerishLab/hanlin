@@ -19,6 +19,11 @@ if observer:
     if mode == "cold":
         time.sleep(40)
 
+def hold():
+    end = time.monotonic() + 32
+    while not (root / "release").exists() and time.monotonic() < end:
+        time.sleep(.02)
+
 def send(**fields):
     print(json.dumps({"jsonrpc": "2.0", **fields}), flush=True)
 
@@ -32,7 +37,7 @@ for raw in sys.stdin:
     prompt = message["params"]["prompt"][0]["text"]
     if observer:
         commands = [json.loads(row) for row in re.findall(r"\[\s*\"[^\n]*?\]", prompt)]
-        evidence = subprocess.check_output(commands[0])
+        evidence = subprocess.check_output(commands[0]) if mode != "no-evidence" else b""
         if mode == "findings":
             guarded = commands[0][:4] + ["inbox", "--formation", "watch", "--reader", "coordinator", "--ack"]
             assert subprocess.run(guarded, capture_output=True).returncode != 0
@@ -41,18 +46,24 @@ for raw in sys.stdin:
             print("received", file=out)
         if mode == "unknown":
             sys.exit(0)
-        if mode == "hold":
+        if mode in ("hold", "report-hold"):
             send(method="session/update", params={"sessionId": "resident"})
-            end = time.monotonic() + 32
-            while not (root / "release").exists() and time.monotonic() < end:
-                time.sleep(.02)
-        if mode in ("findings", "hold"):
+        if mode == "hold":
+            hold()
+        if mode in ("findings", "hold") or mode.startswith("report-"):
             history = json.loads(evidence)
             oid = history["obligations"][0]["id"]
             body = f"Problem and strength from Obligation #{oid}. Impact: traceable handoff. Suggest recording both."
             command = commands[1] + ["--binding", os.environ["HANLIN_OBSERVER"], "--body", body]
             (root / "late.json").write_text(json.dumps(command), encoding="utf-8")
             subprocess.run(command, check=True)
+        if mode == "report-hold":
+            hold()
+        if mode == "report-disconnect":
+            sys.exit(0)
+        if mode == "report-failure":
+            send(id=message["id"], error={"code": -32603, "message": "fixture turn failed"})
+            continue
     else:
         command = re.search(r"`([^`]+obligation submit[^`]+)`", prompt).group(1)
         subprocess.run(command.replace("<concise-result-or-path>", "artifact"), shell=True, check=True)
