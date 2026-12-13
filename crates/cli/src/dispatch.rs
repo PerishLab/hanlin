@@ -207,10 +207,10 @@ impl Dispatcher {
                     &binary()?,
                 )?)
             }
-            Team::Evidence { id } => {
-                let scope = observer::scope()?;
-                self.query(|s| s.evidence(&id, scope))
-            }
+            Team::Evidence { id } => match observer::scope()? {
+                Some(binding) => self.mutate(|s| s.generate(&id, binding)),
+                None => self.query(|s| s.evidence(&id, None)),
+            },
             Team::Findings { id, binding, body } => {
                 self.mutate(|s| s.findings(&id, binding, &body))
             }

@@ -1,4 +1,4 @@
-use super::{Reviewer, state};
+use super::{Reviewer, now, state};
 use crate::adaptor::{Event, Session};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, OBSERVER, Status, Verdict};
@@ -6,6 +6,50 @@ use crate::store::Store;
 use serde_json::{Value, json};
 
 impl Store {
+    pub fn findings(&mut self, id: &str, binding: u64, body: &str) -> Outcome<()> {
+        let form = self.opened(id)?;
+        let review = state::live(form)?;
+        if review.outcome != Verdict::Sending || review.binding != Some(binding) {
+            return Err(state::inactive());
+        }
+        self.verify(id, OBSERVER, binding)?;
+        self.collaboration(id, body)?;
+        if body.trim().is_empty() {
+            return Err(Fault::new(
+                Class::Input,
+                "review report must contain findings",
+            ));
+        }
+        let received = now();
+        state::valid(form, received)?;
+        let review = self.reviewing(id)?;
+        if let Some(previous) = &review.report
+            && previous != body
+        {
+            return Err(Fault::new(
+                Class::Conflict,
+                "close review already has a report",
+            ));
+        }
+        if review.report.is_none() {
+            review.report = Some(body.to_owned());
+            if let Some(receipt) = &mut review.receipt {
+                receipt.received = Some(received);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn generate(&mut self, id: &str, binding: u64) -> Outcome<Value> {
+        let evidence = self.evidence(id, Some(binding))?;
+        let generated = now();
+        state::valid(self.formation(id)?, generated)?;
+        if let Some(receipt) = &mut self.reviewing(id)?.receipt {
+            receipt.evidence.get_or_insert(generated);
+        }
+        Ok(evidence)
+    }
+
     pub fn evidence(&self, id: &str, scope: Option<u64>) -> Outcome<Value> {
         let form = self.formation(id)?;
         if let Some(binding) = scope {
@@ -136,6 +180,9 @@ impl Reviewer {
             if review.outcome == Verdict::Preparing {
                 return Ok(None);
             }
+            if review.binding != Some(binding) {
+                return Ok(Some(false));
+            }
             let findings = review.report.is_some();
             let usage = if exhausted.is_some() {
                 s.reviewed(
@@ -157,6 +204,11 @@ impl Reviewer {
                 );
             }
             let review = s.reviewing(id)?;
+            if delivery != Delivery::Unknown
+                && let Some(receipt) = &mut review.receipt
+            {
+                receipt.end = item.at;
+            }
             review.detail = Some(detail.clone());
             review.outcome = match delivery {
                 Delivery::Completed if findings => Verdict::Findings,

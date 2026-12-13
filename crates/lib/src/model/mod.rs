@@ -15,7 +15,7 @@ pub use material::{Attempt, Basis, Decision, Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
-pub use observer::{OBSERVER, Observer, Retrospective, SCOPE, THRESHOLD, Verdict};
+pub use observer::{OBSERVER, Observer, Retrospective, Review, SCOPE, THRESHOLD, Times, Verdict};
 pub const SCOUT: &str = "HANLIN_SCOUT";
 pub(crate) use observer::epoch;
 pub use origin::Origin;
@@ -224,6 +224,9 @@ pub struct Post {
     pub mentions: Vec<String>,
     #[serde(default)]
     pub reply: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "close_review")]
+    pub review: Option<Review>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
