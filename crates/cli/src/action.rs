@@ -123,7 +123,10 @@ pub enum Team {
 
 #[derive(Subcommand)]
 pub enum Materials {
-    #[command(about = "Show or manage the formation's common decision")]
+    #[command(
+        about = "Show or manage the formation's common decision",
+        after_long_help = "Compare both generation and fixed reference. Editing the selected material can change only its revision. In-flight notices depend on the adaptor. Check decision show before writing, submitting or approving."
+    )]
     Decision {
         #[command(subcommand)]
         action: Decisions,
@@ -263,7 +266,10 @@ pub enum Roster {
 
 #[derive(Subcommand)]
 pub enum Work {
-    #[command(about = "Read one obligation, including historical submission and judgment")]
+    #[command(
+        about = "Read one obligation, including historical submission and judgment",
+        after_long_help = "For pending Verify work, decision_context compares the submission and review dispatch with the current decision when available. After approval, read decision_basis.approval for the historical comparison."
+    )]
     Read {
         #[arg(long)]
         obligation: u64,
@@ -317,6 +323,10 @@ pub enum Work {
         #[arg(long)]
         post: Option<u64>,
     },
+    #[command(
+        about = "Submit an artifact and declare the fixed revisions used",
+        after_long_help = "Repeat --basis NAME@REV for each revision used. Omission leaves adoption unknown. The submission captures the current decision independently of your declaration."
+    )]
     Submit {
         #[arg(long)]
         obligation: u64,
@@ -346,7 +356,10 @@ pub enum Work {
         #[arg(long)]
         key: String,
     },
-    #[command(about = "Judge a delivery or record a dispatcher's evidence-backed evaluation")]
+    #[command(
+        about = "Judge a delivery or record a dispatcher's evidence-backed evaluation",
+        after_long_help = "Read the Verify obligation before judging. Approval records the decision comparison at that instant when available. A change alone does not invalidate the delivery."
+    )]
     Judge(Judgment),
     #[command(about = "Read evaluation samples, evidence and independent counts")]
     Evaluations {

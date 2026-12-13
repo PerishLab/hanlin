@@ -3,7 +3,7 @@ mod decision;
 pub(super) use decision::Brief;
 
 use super::git;
-use crate::model::{Duty, Obligation, Post};
+use crate::model::{Decision, Duty, Obligation, Post};
 use crate::template::GUIDANCE;
 use std::path::Path;
 
@@ -18,6 +18,41 @@ pub struct Envelope<'a> {
 }
 
 impl Envelope<'_> {
+    pub(super) fn decision(&self) -> String {
+        format!(
+            "`{} --home {} --json material decision show --formation {}`",
+            self.exe.display(),
+            self.home.display(),
+            self.formation
+        )
+    }
+
+    pub(super) fn sequence(&self) -> String {
+        format!(
+            "\nBoard sequence gives publication order. Check later posts with `{} --home {} --json inbox --formation {} --reader {}` and the current common decision with {}. Apply each update within its stated scope.",
+            self.exe.display(),
+            self.home.display(),
+            self.formation,
+            self.seat,
+            self.decision()
+        )
+    }
+
+    pub(super) fn notice(&self, previous: &Decision, current: &Decision) -> String {
+        let mut text = format!(
+            "Hanlin common decision changed (designation generation {} to {}).\n- Previous common decision:",
+            previous.generation, current.generation
+        );
+        decision::reference(&mut text, previous.reference.as_deref());
+        text.push_str("- Common decision when this notice was prepared:");
+        decision::reference(&mut text, current.reference.as_deref());
+        text.push_str(&format!(
+            "Delivery timing depends on the adaptor. Check {} before writing, submitting or approving, and read fixed material references relevant to the obligation.",
+            self.decision()
+        ));
+        text
+    }
+
     pub(super) fn inquiry(&self, ob: &Obligation) -> String {
         let cli = format!(
             "{} --home {} --json",
@@ -126,12 +161,20 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
              2. Inspect the workspace and run verification checks non-destructively without modifying tracked source files under review.\n\
              3. Anchor judgment strictly to the stated task, acceptance criteria, claimed boundary, and repository gates: reject (`--approved false --repair {owner}`) only for concrete defects, regressions, out-of-claim edits, or unmet requirements/gate failures.\n\
              4. Do not block approval on out-of-scope enhancements, speculative refactors, or optional follow-up ideas; record non-blocking suggestions for `@coordinator` in the board post while settling `--approved true`.\n\
-             5. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-             6. When review is complete, settle the obligation before ending your turn:\n\
+             5. Before approval, refresh any common decision comparison with `{cli} obligation read --obligation {}` and compare it with the artifact you inspected.\n\
+             6. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
+             7. When review is complete, settle the obligation before ending your turn:\n\
                 `{action}`\n\
              (When approving as verifier, omit `--repair {owner}`.)\n\
              {pause}",
-            ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
+            ctx.formation,
+            ctx.seat,
+            ctx.formation,
+            ob.id,
+            ctx.formation,
+            ctx.seat,
+            ctx.binding,
+            ob.id,
         ),
         Duty::Implement | Duty::Repair => format!(
             "{header}\n\n\
@@ -180,9 +223,10 @@ fn pause(cli: &str, id: u64, binding: u64) -> String {
 }
 
 pub fn nudge(ctx: &Envelope<'_>, post: &Post, obligation: Option<u64>) -> String {
+    let check = ctx.sequence();
     if !post.reply {
         return format!(
-            "Live Hanlin board update (#{} from `{}`): {}",
+            "Hanlin board update (#{} from `{}`): {}{check}",
             post.sequence, post.author, post.body
         );
     }
@@ -192,7 +236,7 @@ pub fn nudge(ctx: &Envelope<'_>, post: &Post, obligation: Option<u64>) -> String
         format!("\nSubmit your answer before ending your turn. This records the board reply and settles obligation #{oid}: `{action}`")
     });
     format!(
-        "Live Hanlin board question (#{} from `{}` requiring a reply): {}{settle}",
+        "Hanlin board question (#{} from `{}` requiring a reply): {}{check}{settle}",
         post.sequence, post.author, post.body
     )
 }
@@ -201,4 +245,40 @@ fn answer(cli: &str, id: u64, binding: u64) -> String {
     format!(
         "{cli} obligation submit --obligation {id} --binding {binding} --artifact \"<concise-answer>\""
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed() {
+        let ctx = Envelope {
+            exe: Path::new("hanlin"),
+            home: Path::new("fixture"),
+            formation: "wave",
+            seat: "author",
+            binding: 42,
+        };
+        let post = Post {
+            id: 2,
+            formation: "wave".to_owned(),
+            sequence: 2,
+            reference: "#2".to_owned(),
+            binding: None,
+            key: "b2".to_owned(),
+            author: "coordinator".to_owned(),
+            mentions: vec!["author".to_owned()],
+            body: "Use B2".to_owned(),
+            reply: false,
+            review: None,
+        };
+        let text = nudge(&ctx, &post, None);
+        assert!(!text.contains("Live"), "{text}");
+        assert!(text.contains("#2") && text.contains("Use B2"), "{text}");
+        assert!(
+            text.contains("material decision show --formation wave"),
+            "{text}"
+        );
+    }
 }
