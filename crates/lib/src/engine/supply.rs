@@ -48,6 +48,10 @@ impl<'a> Supply<'a> {
         !matches!(self, Self::Any)
     }
 
+    pub(crate) fn soft(self) -> bool {
+        matches!(self, Self::Vendor(_))
+    }
+
     pub(crate) fn allows(self, cand: &Candidate) -> bool {
         cand.healthy
             && match self {
@@ -156,6 +160,32 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn pick(
+        &self,
+        req: &Request,
+        target: (&Seat, &crate::model::Binding),
+        avoid: &[String],
+        opt: (Tier, bool, bool),
+    ) -> Outcome<(Offer, bool)> {
+        let (slot, failed) = target;
+        let (tier, strict, limited) = opt;
+        let base = failed
+            .constraint
+            .as_ref()
+            .map_or(slot.supply(), Supply::from);
+        let excluded = failed.snapshot.lineage();
+        let lineages = (avoid, Some(excluded.as_str()));
+        let relax = limited && slot.pin.is_none() && base.soft();
+        match self.select(req, base, lineages, (tier, strict)) {
+            Ok(offer) => Ok((offer, false)),
+            Err(_) if relax => Ok((
+                self.select(req, Supply::Any, lineages, (tier, strict))?,
+                true,
+            )),
+            Err(err) => Err(err),
+        }
     }
 
     pub(super) fn select(

@@ -1,3 +1,5 @@
+mod sibling;
+mod vendor;
 use super::{assign, candidate, spec, task};
 use hanlin::board::{Review, Submit, Task};
 use hanlin::daemon::{Config, serve};
@@ -11,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
-static ENV: Mutex<()> = Mutex::new(());
+pub(super) static ENV: Mutex<()> = Mutex::new(());
 const FORM: &str = "failover";
 
 const CODEX: &str = r#"import json, pathlib, sys

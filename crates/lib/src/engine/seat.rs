@@ -23,24 +23,26 @@ impl Store {
         Ok(binding)
     }
 
-    pub(crate) fn reroute(&mut self, req: Request, failed: &Binding) -> Outcome<Binding> {
+    pub(crate) fn reroute(
+        &mut self,
+        req: Request,
+        failed: &Binding,
+        limited: bool,
+    ) -> Outcome<Binding> {
         self.holder(&req.formation, &req.seat, failed.id)?;
         let form = self.opened(&req.formation)?;
         let slot = &form.seats[&req.seat];
         let tier = req.tier.or(slot.tier).unwrap_or_default();
         let avoid = self.contrast(&req.formation, &req.seat, form.distinct);
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let offer = self.select(
-            &req,
-            failed
-                .constraint
-                .as_ref()
-                .map_or(slot.supply(), Supply::from),
-            (&avoid, Some(&failed.snapshot.lineage())),
-            (tier, form.distinct),
-        )?;
+        let (offer, widened) =
+            self.pick(&req, (slot, failed), &avoid, (tier, form.distinct, limited))?;
         self.revoke(&req.formation, &req.seat)?;
-        self.install(req, offer, failed.constraint.clone())
+        if widened {
+            self.slot(&req.formation, &req.seat)?.vendor = None;
+        }
+        let constraint = (!widened).then(|| failed.constraint.clone()).flatten();
+        self.install(req, offer, constraint)
     }
 
     pub(crate) fn substitute(
