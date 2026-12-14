@@ -77,6 +77,10 @@ pub struct View {
     pub reviews: Vec<Obligation>,
     pub awaiting: Vec<u64>,
     pub closable: bool,
+    #[serde(default, rename = "runner_active")]
+    pub serving: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     pub unknowns: Vec<Observation>,
     #[serde(default)]
     pub progress: Vec<Progress>,

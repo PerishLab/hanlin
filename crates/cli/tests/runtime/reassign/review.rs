@@ -15,7 +15,7 @@ fn independent() {
         "obligation|submit|--obligation|{original}|--binding|{author}|--artifact|{artifact}"
     ));
     let binding = bind(&env, "verifier", GROK);
-    let check = env.run(&format!("obligation|assign|--formation|handoff|--seat|verifier|--duty|verify|--summary|review|--artifact|{artifact}|--against|{original}"));
+    let mut check = env.run(&format!("obligation|assign|--formation|handoff|--seat|verifier|--duty|verify|--summary|review|--artifact|{artifact}|--against|{original}"));
     let desk = Desk {
         env,
         task: check["id"].clone(),
@@ -33,6 +33,10 @@ fn independent() {
     assert_eq!(preview["tier"], "standard");
     let receipt = desk.env.run(&desk.apply(&preview));
     let before = ledger(&desk.env.home);
+    if let Some(map) = check.as_object_mut() {
+        map.remove("runner_active");
+        map.remove("warning");
+    }
     assert_eq!(before["obligations"][desk.task.to_string()], check);
     let script = SCRIPT.replace(
         "if jm:",

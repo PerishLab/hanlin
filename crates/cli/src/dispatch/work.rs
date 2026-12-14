@@ -19,6 +19,16 @@ struct Read<T> {
     context: Option<T>,
 }
 
+#[derive(Serialize)]
+struct Lease {
+    #[serde(flatten)]
+    obligation: Obligation,
+    #[serde(rename = "runner_active")]
+    serving: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+}
+
 impl Dispatcher {
     pub(super) fn work(&self, action: Work) -> Outcome<String> {
         match action {
@@ -71,10 +81,17 @@ impl Dispatcher {
                         artifact,
                         against,
                     };
-                    match link {
-                        Some(link) => s.continuation(task, window, link),
-                        None => s.place(task, window, standalone().is_ok()),
-                    }
+                    let obligation = match link {
+                        Some(link) => s.continuation(task, window, link)?,
+                        None => s.place(task, window, standalone().is_ok())?,
+                    };
+                    let serving = s.serving(&obligation.formation);
+                    let warning = Store::warning(&obligation.formation, serving);
+                    Ok(Lease {
+                        obligation,
+                        serving,
+                        warning,
+                    })
                 })
             }
             Work::Reassign(change) => self.reassign(change),
