@@ -113,6 +113,17 @@ impl Store {
         .unwrap_or(false)
     }
 
+    pub fn serving(&self, formation: &str) -> bool {
+        self.path.parent().is_some_and(|home| {
+            claim(home, formation).is_none()
+                && home.join(format!("serve-{formation}.lock")).is_file()
+        })
+    }
+
+    pub fn warning(formation: &str, serving: bool) -> Option<String> {
+        (!serving).then(|| format!("hanlin serve --formation {formation} ..."))
+    }
+
     pub(crate) fn sweep(&self, formation: &str) {
         let Some(home) = self.path.parent() else {
             return;
