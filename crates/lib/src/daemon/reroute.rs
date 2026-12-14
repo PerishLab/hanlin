@@ -183,9 +183,10 @@ fn retire(
     req.template.clone_from(&failed.snapshot.template);
     req.tier = Some(failed.snapshot.tier);
     req.cwd.clone_from(&failed.snapshot.cwd);
-    match store.reroute(req, failed) {
+    let limited = item.delivery == Delivery::Limited;
+    match store.reroute(req, failed, limited) {
         Ok(next) => {
-            if evidence.is_some() {
+            if evidence.is_some() || limited {
                 store.redirect(
                     (&item.formation, &item.seat, next.id),
                     item.binding,
@@ -234,23 +235,54 @@ fn eligible<'a>(store: &'a Store, item: &Observation, recovery: Recovery) -> Opt
     let allowed = match (ob.duty, ob.artifact.as_ref(), recovery) {
         (Duty::Verify, _, _) => verifier(slot),
         (Duty::Implement, None, Recovery::Pristine) if slot.role == "author" => {
-            slot.history.iter().all(|b| {
-                b.id == item.binding
-                    || store.ledger.supply.iter().any(|event| {
-                        event.kind == crate::model::Disposition::Rerouted
-                            && event.previous == Some(b.id)
-                            && event.observation.is_none()
-                    })
-            }) && form.sequence == 0
-                && !store
-                    .ledger
-                    .posts
-                    .iter()
-                    .any(|p| p.formation == item.formation)
+            pristine(store, item, slot, oid)
         }
         _ => false,
     };
     (!previous && allowed).then_some(slot)
+}
+
+fn pristine(store: &Store, item: &Observation, slot: &Seat, oid: u64) -> bool {
+    let ledger = &store.ledger;
+    let fresh = slot.history.iter().all(|b| {
+        b.id == item.binding
+            || ledger.supply.iter().any(|event| {
+                event.kind == crate::model::Disposition::Rerouted
+                    && event.previous == Some(b.id)
+                    && event.observation.is_none()
+            })
+    });
+    let clean = !ledger
+        .obligations
+        .values()
+        .any(|other| other.id != oid && dirty(&ledger.observations, item, other));
+    let silent = !posted(&ledger.posts, item);
+    fresh && clean && silent
+}
+
+fn posted(posts: &[crate::model::Post], item: &Observation) -> bool {
+    posts.iter().any(|p| {
+        if p.formation != item.formation {
+            return false;
+        }
+        p.author == item.seat || (item.delivery != Delivery::Limited && p.author == "coordinator")
+    })
+}
+
+fn dirty(observations: &[Observation], item: &Observation, other: &Obligation) -> bool {
+    if (other.formation.as_str(), other.seat.as_str())
+        != (item.formation.as_str(), item.seat.as_str())
+    {
+        return false;
+    }
+    let settled = other.state != State::Pending || other.artifact.is_some();
+    settled || other.verdict.is_some() || observed(observations, item, other.id)
+}
+
+fn observed(observations: &[Observation], item: &Observation, oid: u64) -> bool {
+    observations.iter().any(|obs| {
+        obs.formation == item.formation && obs.seat == item.seat && obs.obligation == Some(oid)
+    })
 }
 
 fn recoverable(delivery: Delivery) -> bool {
