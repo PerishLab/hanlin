@@ -79,6 +79,21 @@ impl Envelope<'_> {
             self.binding
         )
     }
+
+    pub(super) fn remind(&self, ob: &Obligation) -> String {
+        let cli = self.cli();
+        let submit = format!(
+            "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
+            ob.id, self.binding
+        );
+        format!(
+            "{SCOUT}\n\nScout investigation #{} for seat `{}` (binding `{}`) is still pending (--formation {}).\n\
+             - Task: {}\n\
+             Plain text replies and board posts (`post`) do not settle this obligation. Run this command now before ending this turn:\n\
+             - Submit: `{submit}`",
+            ob.id, self.seat, self.binding, self.formation, ob.summary
+        )
+    }
 }
 
 pub struct Origin<'a> {
@@ -204,20 +219,30 @@ pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation, asked: bool, owner: Option<
     if ob.duty == Duty::Verify {
         return verify(&cli, (ob.id, ctx.binding), asked, owner.unwrap_or("author"));
     }
-    let action = format!(
-        "{cli} obligation submit --obligation {} --binding {} --artifact \"...\"",
+    let submit = format!(
+        "{cli} obligation submit --obligation {} --binding {} --artifact \"<concise-result-or-path>\"",
         ob.id, ctx.binding
     );
-    if asked {
-        return format!(
-            "Obligation #{} is still pending after your @coordinator post. {} If your work is complete, run `{action}` now to settle it.",
+    let block = format!(
+        "{cli} obligation block --obligation {} --binding {} --reason \"<summary>\"",
+        ob.id, ctx.binding
+    );
+    let head = if asked {
+        format!(
+            "Obligation #{} is still pending after your @coordinator post. {} If your work is complete, settle it before ending this turn. Plain text replies and board posts (`post`) do not settle this obligation.",
             ob.id,
             pause(&cli, ob.id, ctx.binding)
-        );
-    }
+        )
+    } else {
+        format!(
+            "Obligation #{} is still pending. Plain text replies and board posts (`post`) do not settle this obligation.",
+            ob.id
+        )
+    };
     format!(
-        "Obligation #{} is still pending. Run `{action}` now to settle it.",
-        ob.id
+        "{head} Run one of these commands now before ending this turn:\n\
+         - Submit: `{submit}`\n\
+         - Block (after posting to @coordinator when waiting for a coordinator decision): `{block}`"
     )
 }
 

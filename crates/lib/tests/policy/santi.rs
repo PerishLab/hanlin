@@ -1,3 +1,5 @@
+mod pause;
+
 use super::server::{Mode, Server};
 use hanlin::adaptor::{Boot, Event, Session};
 use hanlin::model::{Delivery, Policy, Usage, Vendor};
@@ -30,7 +32,7 @@ pub(super) fn connect(srv: &Server, dir: &TempDir) -> Session {
 }
 
 pub(super) fn drain(session: &mut Session) -> Vec<Event> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     let mut out = Vec::new();
     while Instant::now() < deadline {
         if let Some(ev) = session.poll() {

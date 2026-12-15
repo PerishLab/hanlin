@@ -54,7 +54,7 @@ fn posted() {
     }
     env.run("template|set|--name|craft|--supply|agy:gemini-test|--supply|grok:grok-test");
     let out = env
-        .command("commission|--tier|standard|--formation|verify-post|--goal|ship|--cwd|CWD|--template|craft|--seat|builder|--summary|work|--verify|--no-observer|--no-serve|--caller|agy:upstream")
+        .command("commission|--tier|standard|--formation|verify-post|--goal|ship|--cwd|CWD|--template|craft|--seat|builder|--summary|work|--verify|--no-serve|--caller|agy:upstream")
         .env("HANLIN_MOCK_CALLER", dir.join("caller.py"))
         .output()
         .expect("commission");

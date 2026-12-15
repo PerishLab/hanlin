@@ -244,7 +244,7 @@ fn crash(form: &str, holdobs: bool) {
     fs::write(env.2.join("hold.turn"), "1").expect("hold");
     env.run("template|set|--name|rec|--supply|agy:gemini-4-argon-medium");
     env.run(&f(
-        "formation|create|--id|F|--goal|crash|--no-observer|--seat|author:author",
+        "formation|create|--id|F|--goal|crash|--seat|author:author",
     ));
     let ob = env.run(&f(
         "obligation|assign|--formation|F|--seat|author|--duty|implement|--summary|work",
@@ -293,7 +293,7 @@ fn unconfirmed() {
     let hold = env.2.join("hold.submitted");
     fs::write(&hold, "1").expect("hold");
     env.run("template|set|--name|rec|--supply|agy:gemini-4-argon-medium");
-    env.run("commission|--tier|standard|--formation|f-lost|--goal|ship|--no-observer|--cwd|CWD|--template|rec|--summary|work|--no-serve");
+    env.run("commission|--tier|standard|--formation|f-lost|--goal|ship|--cwd|CWD|--template|rec|--summary|work|--no-serve");
     let serve = "serve|--formation|f-lost|--cwd|CWD|--template|rec|--idle|1";
     let daemon = env.spawn(serve, None);
     until(|| env.2.join("submitted.seen").exists());

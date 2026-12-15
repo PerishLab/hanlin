@@ -1,4 +1,3 @@
-use crate::engine;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Assessment, Binding, Classification, Dispatch, Evaluator, Formation, Ledger, Obligation, Proof,
@@ -28,7 +27,6 @@ impl Store {
             .get(&req.obligation)
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
         let form = self.opened(&ob.formation)?;
-        self.business(&ob.formation, &ob.seat)?;
         let subject = subject(form, ob, req.subject).ok_or_else(|| {
             Fault::new(Class::Missing, "subject binding is not in the seat history")
         })?;
@@ -78,7 +76,7 @@ impl Store {
                 let slot = form
                     .seats
                     .values()
-                    .find(|slot| slot.current == Some(id) && !engine::observer(slot))
+                    .find(|slot| slot.current == Some(id))
                     .ok_or_else(denied)?;
                 let worker = self.verify(&form.id, &slot.name, id)?;
                 if slot.name == ob.seat || worker == subject.worker {
@@ -178,10 +176,7 @@ fn replay(book: &Ledger, next: &Assessment) -> Outcome<Option<Assessment>> {
 }
 
 pub(crate) fn subject<'a>(form: &'a Formation, ob: &Obligation, id: u64) -> Option<&'a Binding> {
-    let slot = form
-        .seats
-        .get(&ob.seat)
-        .filter(|slot| !engine::observer(slot))?;
+    let slot = form.seats.get(&ob.seat)?;
     slot.history.iter().find(|binding| binding.id == id)
 }
 

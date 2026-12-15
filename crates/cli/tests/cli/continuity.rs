@@ -6,7 +6,7 @@ fn admission() {
     let host = Host::new(false);
     for form in ["original", "other"] {
         host.run(&format!(
-            "formation|create|--id|{form}|--goal|fixture|--seat|author:author|--no-observer"
+            "formation|create|--id|{form}|--goal|fixture|--seat|author:author"
         ));
     }
     let assign =

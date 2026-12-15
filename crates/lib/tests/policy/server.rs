@@ -35,6 +35,8 @@ pub enum Mode {
     Stalled,
     Delayed,
     Drop,
+    Blank,
+    Ambiguous,
 }
 
 pub struct Server {
@@ -178,7 +180,9 @@ impl Conn {
             | Mode::Driving
             | Mode::Turnless
             | Mode::Stalled
-            | Mode::Delayed => self.stream(":keepalive\n", stop),
+            | Mode::Delayed
+            | Mode::Blank
+            | Mode::Ambiguous => self.stream(":keepalive\n", stop),
             Mode::Noisy => self.stream("event: delta\ndata: {\"chunk\":\"x\"}\n\n", stop),
             Mode::Flaky => self.flaky(state, stop),
             Mode::Status(_, _) | Mode::Denied(_, _) | Mode::Truncated(_) => {}
@@ -230,6 +234,15 @@ impl Conn {
             self.truncate(*code);
             return;
         }
+        if matches!(state.mode, Mode::Blank) {
+            state.sent.store(true, Ordering::Release);
+            self.respond(200, "{}");
+            return;
+        }
+        if matches!(state.mode, Mode::Ambiguous) {
+            state.sent.store(true, Ordering::Release);
+            return;
+        }
         let strand = path
             .strip_prefix("/api/v1/strands/")
             .and_then(|s| s.strip_suffix("/send"))
@@ -252,9 +265,12 @@ impl Conn {
             Mode::Complete { transitions, .. } => self.done(transitions),
             Mode::Chain(_) => self.done(&json!([{"state": "completed", "turn": "turn-1"}])),
             Mode::Heartbeat | Mode::Noisy => self.done(&json!([])),
-            Mode::Driving | Mode::Turnless | Mode::Stalled | Mode::Delayed => {
-                self.respond(200, r#"{"state":"driving"}"#)
-            }
+            Mode::Driving
+            | Mode::Turnless
+            | Mode::Stalled
+            | Mode::Delayed
+            | Mode::Blank
+            | Mode::Ambiguous => self.respond(200, r#"{"state":"driving"}"#),
             Mode::Flaky if seen < 3 => self.respond(503, r#"{"error":"transient"}"#),
             Mode::Flaky => self.done(&json!([])),
             Mode::Failed { receipt, .. } => self.respond(200, &receipt.to_string()),

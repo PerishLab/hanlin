@@ -21,7 +21,6 @@ fn delayed() {
         mentions: vec!["author".to_owned()],
         body: "Use B2".to_owned(),
         reply: false,
-        review: None,
     };
     let text = nudge(&ctx, &post, None);
     assert!(!text.contains("Live"), "{text}");
@@ -116,4 +115,65 @@ fn verify() {
         "{asked}"
     );
     assert!(asked.contains("do not rerun full checks"), "{asked}");
+}
+
+#[test]
+fn author() {
+    let ctx = Envelope {
+        exe: Path::new("hanlin"),
+        home: Path::new("fixture"),
+        formation: "wave",
+        seat: "author",
+        binding: 17,
+    };
+    for duty in [Duty::Implement, Duty::Repair] {
+        let ob = item(5, duty);
+        let plain = reminder(&ctx, &ob, false, None);
+        assert!(
+            plain.starts_with("Obligation #5 is still pending."),
+            "{plain}"
+        );
+        assert!(
+            plain.contains(
+                "Plain text replies and board posts (`post`) do not settle this obligation."
+            ),
+            "{plain}"
+        );
+        assert!(
+            plain.contains(
+                "hanlin --home fixture --json obligation submit --obligation 5 --binding 17 --artifact \"<concise-result-or-path>\""
+            ),
+            "{plain}"
+        );
+        assert!(
+            plain.contains(
+                "hanlin --home fixture --json obligation block --obligation 5 --binding 17 --reason \"<summary>\""
+            ),
+            "{plain}"
+        );
+        let asked = reminder(&ctx, &ob, true, None);
+        assert!(
+            asked.starts_with("Obligation #5 is still pending after your @coordinator post."),
+            "{asked}"
+        );
+        assert!(
+            asked.contains(
+                "Plain text replies and board posts (`post`) do not settle this obligation."
+            ),
+            "{asked}"
+        );
+    }
+    let scout = ctx.remind(&item(8, Duty::Implement));
+    assert!(
+        scout
+            .contains("Plain text replies and board posts (`post`) do not settle this obligation."),
+        "{scout}"
+    );
+    assert!(
+        scout.contains(
+            "hanlin --home fixture --json obligation submit --obligation 8 --binding 17 --artifact \"<concise-result-or-path>\""
+        ),
+        "{scout}"
+    );
+    assert!(!scout.contains("obligation block"), "{scout}");
 }

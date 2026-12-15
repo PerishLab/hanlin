@@ -139,7 +139,7 @@ fn metric<'a>(row: &'a Value, field: &str) -> &'a Value {
 }
 
 fn read(home: &Path) -> Value {
-    Store::query(home, |s| s.evidence("f1", None)).expect("review evidence")
+    Store::query(home, |s| s.evidence("f1")).expect("review evidence")
 }
 
 fn row<'a>(evidence: &'a Value, kind: &str) -> &'a Value {
@@ -255,7 +255,6 @@ fn reverification() {
         metric(delivery, "elapsed_ms")["change"]["direction"],
         "unchanged"
     );
-    assert!(Store::query(home, |s| s.evidence("f1", Some(review.binding))).is_err());
     assert_eq!(fs::read(path).expect("read-only ledger"), before);
 }
 

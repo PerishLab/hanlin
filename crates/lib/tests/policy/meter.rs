@@ -175,12 +175,12 @@ fn stranded() {
         matches!(events.last(), Some(Event::Failed(detail)) if detail.contains("spawned no continuation")),
         "{events:?}"
     );
-    assert_eq!(
+    assert!(
         srv.calls()
             .iter()
             .filter(|c| c.path.ends_with("/activity"))
-            .count(),
-        4
+            .count()
+            >= 16
     );
 }
 

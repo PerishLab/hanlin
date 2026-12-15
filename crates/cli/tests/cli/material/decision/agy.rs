@@ -83,7 +83,6 @@ impl Env {
             "verifier:verifier",
             "--caller",
             "none",
-            "--no-observer",
         ]);
         self.create("scope", "MATERIAL ONE");
         self.select("0", "scope@1");

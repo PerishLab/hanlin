@@ -89,7 +89,6 @@ impl Store {
             .ok_or_else(|| {
                 Fault::new(Class::Missing, "unknown obligation; check formation status")
             })?;
-        self.business(&ob.formation, &ob.seat)?;
         if ob.state != State::Pending || ob.author.is_some() || ob.verdict.is_some() {
             return Err(Fault::new(
                 Class::Conflict,

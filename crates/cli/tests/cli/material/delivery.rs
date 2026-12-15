@@ -73,7 +73,6 @@ fn quiet() {
         "standard",
         "--summary",
         "wait for material",
-        "--no-observer",
         "--no-serve",
     ]);
     let view = value(

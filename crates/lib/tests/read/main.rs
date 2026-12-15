@@ -251,7 +251,6 @@ fn prompts() {
         body: "check diff".to_owned(),
         mentions: vec!["author".to_owned()],
         reply: true,
-        review: None,
     };
     let n = nudge(&ctx, &post, Some(ob.id));
     assert!(n.contains("#2"));
@@ -278,7 +277,6 @@ fn reflexive() {
         body: "note".to_owned(),
         mentions: vec!["author".to_owned(), "beta".to_owned()],
         reply: false,
-        review: None,
     };
     assert!(!fresh(&passive, "author", 0, &steered));
     assert!(fresh(&passive, "beta", 0, &steered));

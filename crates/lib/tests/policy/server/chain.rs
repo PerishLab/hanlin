@@ -53,6 +53,28 @@ impl Script {
         }
     }
 
+    pub fn send() -> Self {
+        let mut frame = snapshot(2, 1, "completed", Value::Null);
+        if let Some(turns) = frame.get_mut("turns").and_then(Value::as_array_mut)
+            && let Some(turn) = turns.iter_mut().find(|t| t["id"] == "turn-2")
+        {
+            turn["trigger"] = json!("strand_send");
+        }
+        Self {
+            frames: vec![snapshot(1, 1, "completed", Value::Null), frame],
+            settled: None,
+            active: Some(("turn-2", 1)),
+        }
+    }
+
+    pub fn orphan() -> Self {
+        Self {
+            frames: vec![snapshot(1, 1, "completed", Value::Null)],
+            settled: None,
+            active: Some(("turn-99", 1)),
+        }
+    }
+
     pub fn failure(error: Value) -> Self {
         Self {
             frames: vec![snapshot(2, 1, "failed", error)],

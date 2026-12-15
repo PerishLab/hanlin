@@ -23,7 +23,6 @@ impl Store {
             .cloned()
             .ok_or_else(|| Fault::new(Class::Missing, "unknown obligation"))?;
         self.opened(&original.formation)?;
-        self.business(&original.formation, &original.seat)?;
         scan::keyed(&order.key)?;
         if order.reason.trim().is_empty() {
             return Err(Fault::new(Class::Input, "relief reason required"));

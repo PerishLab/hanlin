@@ -1,3 +1,5 @@
+mod upgrade;
+
 use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::engine::Request;
 use hanlin::error::Class;

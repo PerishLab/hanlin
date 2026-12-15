@@ -5,7 +5,7 @@ use super::mount::{Response, Row, Scope};
 use super::text::{Frame, Text, paginate};
 use super::token::{Target, key, stableid};
 use crate::error::Outcome;
-use crate::model::{Activity, Formation, OBSERVER, Post, Status, View};
+use crate::model::{Activity, Formation, Post, Status, View};
 
 struct Builder {
     rows: Vec<Row>,
@@ -52,7 +52,7 @@ impl Builder {
                 page: None,
             });
         }
-        for slot in view.seats.iter().filter(|slot| slot.seat != OBSERVER) {
+        for slot in &view.seats {
             if let Some(bind) = &slot.active
                 && bind.activity == Activity::Unknown
                 && !view.unknowns.iter().any(|obs| obs.seat == slot.seat)

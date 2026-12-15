@@ -1,7 +1,6 @@
 pub mod assist;
 pub(crate) mod distinct;
 mod guard;
-pub(crate) mod observer;
 pub(crate) mod profile;
 pub(crate) mod quota;
 mod reassign;
@@ -12,7 +11,6 @@ mod verification;
 pub use distinct::{designation, paired, reserved, verifier};
 pub use verification::{Override, reviewer};
 
-pub use observer::observer;
 pub use reassign::Reassign;
 pub use supply::Supply;
 
@@ -57,14 +55,6 @@ pub struct Profile<'a> {
     pub cwd: &'a Path,
 }
 
-#[derive(Default)]
-pub struct Settings<'a> {
-    pub origin: Option<Origin>,
-    pub disabled: bool,
-    pub after: Option<u64>,
-    pub template: Option<&'a str>,
-}
-
 impl Store {
     pub fn create(
         &mut self,
@@ -82,24 +72,6 @@ impl Store {
         specs: Vec<(String, String)>,
         origin: Option<Origin>,
     ) -> Outcome<Formation> {
-        self.found(
-            id,
-            goal,
-            specs,
-            Settings {
-                origin,
-                ..Settings::default()
-            },
-        )
-    }
-
-    pub fn found(
-        &mut self,
-        id: &str,
-        goal: &str,
-        specs: Vec<(String, String)>,
-        settings: Settings<'_>,
-    ) -> Outcome<Formation> {
         if id.trim().is_empty() || goal.trim().is_empty() {
             return Err(Fault::new(Class::Input, "formation id and goal required"));
         }
@@ -111,7 +83,6 @@ impl Store {
         }
         let mut seats = BTreeMap::new();
         for (name, role) in specs {
-            observer::ordinary(&name, Some(&role))?;
             if name.trim().is_empty() || role.trim().is_empty() {
                 return Err(Fault::new(Class::Input, "seat name and role required"));
             }
@@ -134,7 +105,6 @@ impl Store {
                 },
             );
         }
-        let observer = self.observer(&settings)?;
         let formation = Formation {
             id: id.to_owned(),
             goal: goal.to_owned(),
@@ -142,11 +112,10 @@ impl Store {
             sequence: 0,
             seats,
             caller: None,
-            origin: settings.origin,
+            origin,
             distinct: false,
             verification: None,
             repairs: allowance(),
-            observer,
             settlement: None,
             assist: false,
             decision: Default::default(),
@@ -201,7 +170,6 @@ impl Store {
     }
 
     pub fn ensure(&mut self, formation: &str, name: &str, role: &str) -> Outcome<()> {
-        observer::ordinary(name, Some(role))?;
         self.insert(formation, name, role)
     }
 

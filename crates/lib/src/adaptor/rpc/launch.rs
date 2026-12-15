@@ -50,6 +50,8 @@ pub fn launch(
     } else {
         let mut c = Command::new(bin);
         inject(&mut c, spec.env);
+        #[cfg(target_os = "linux")]
+        super::sandbox::apply(&mut c, spec.cwd, spec.env);
         c
     };
     cmd.args(args)

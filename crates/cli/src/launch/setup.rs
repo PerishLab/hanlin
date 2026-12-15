@@ -1,8 +1,7 @@
-use crate::action::Observer;
 use crate::process::{Boot, validcwd, validtpl};
 use hanlin::engine::{Override, Pin, Profile, Supply, reserved};
 use hanlin::error::{Class, Fault, Outcome};
-use hanlin::model::{OBSERVER, Origin, Status, Vendor, Window};
+use hanlin::model::{Origin, Status, Vendor, Window};
 use hanlin::store::Store;
 
 pub struct Request {
@@ -15,7 +14,6 @@ pub struct Request {
     pub verification: Option<Override>,
     pub distinct: bool,
     pub repairs: Option<usize>,
-    pub observer: Observer,
     pub window: Option<Window>,
     pub caller: String,
     pub origin: Vec<String>,
@@ -27,7 +25,7 @@ pub struct Request {
 }
 
 pub fn guarded(store: &Store, req: &Request) -> Outcome<()> {
-    if reserved(&req.seat) || req.seat == OBSERVER {
+    if reserved(&req.seat) {
         return Err(Fault::new(
             Class::Policy,
             format!("seat {} is reserved", req.seat),
@@ -69,25 +67,6 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
                 ),
             ));
         }
-        if (req.observer.disabled && form.observer.enabled)
-            || req
-                .observer
-                .after
-                .is_some_and(|seconds| seconds != form.observer.after)
-            || req.observer.selection.as_ref().is_some_and(|name| {
-                !form.observer.enabled
-                    || form
-                        .observer
-                        .template
-                        .as_ref()
-                        .is_none_or(|current| &current.name != name)
-            })
-        {
-            return Err(Fault::new(
-                Class::Conflict,
-                "observer options do not match existing formation",
-            ));
-        }
         if let Some(origin) = origin
             && match &form.origin {
                 Some(current) => current != origin,
@@ -121,12 +100,7 @@ pub fn prepare(store: &Store, req: &Request, origin: Option<&Origin>) -> Outcome
 pub fn setup(store: &mut Store, req: &mut Request, origin: Option<Origin>) -> Outcome<()> {
     if !store.ledger().formations.contains_key(&req.boot.formation) {
         let seats = vec![(req.seat.clone(), "author".to_owned())];
-        store.found(
-            &req.boot.formation,
-            &req.goal,
-            seats,
-            req.observer.settings(origin),
-        )?;
+        store.establish(&req.boot.formation, &req.goal, seats, origin)?;
         if let Some(limit) = req.repairs {
             store.limit(&req.boot.formation, limit)?;
         }

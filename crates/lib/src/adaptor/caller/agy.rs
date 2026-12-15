@@ -34,13 +34,23 @@ where
 {
     fn list(&self) -> Vec<(&'static str, String, bool)> {
         let mut list = Vec::new();
-        if let Some(exe) = self.nonblank("ANTIGRAVITY_AGENTAPI_EXE") {
-            list.push(("agy agentapi", exe, true));
+        let mut push = |tag: &'static str, exe: String, nested: bool| {
+            if !list
+                .iter()
+                .any(|(_, cur, flag)| *cur == exe && *flag == nested)
+            {
+                list.push((tag, exe, nested));
+            }
+        };
+        if let Some(exe) = self.nonblank("ANTIGRAVITY_AGENTAPI_EXE")
+            && !obsolete(&exe)
+        {
+            push("agy agentapi", exe, true);
         }
-        list.push(("agentapi", "agentapi".to_owned(), false));
-        list.push(("agy agentapi", "agy".to_owned(), true));
+        push("agentapi", "agentapi".to_owned(), false);
+        push("agy agentapi", "agy".to_owned(), true);
         if let Some(bin) = self.home() {
-            list.push(("agy agentapi", bin, true));
+            push("agy agentapi", bin, true);
         }
         list
     }
@@ -59,20 +69,26 @@ where
     }
 }
 
+fn obsolete(path: &str) -> bool {
+    path.ends_with(".old") || path.contains(".old/") || path.contains(".old\\")
+}
+
 pub fn attempt(bins: &[(&str, String, &[&str])]) -> Outcome<()> {
+    let mut last = None;
     for (tag, exe, args) in bins {
         let mut cmd = Command::new(exe);
         cmd.args(*args);
         match cmd.output() {
-            Ok(out) => return check(&out, tag),
+            Ok(out) => match check(&out, tag) {
+                Ok(()) => return Ok(()),
+                Err(fault) => last = Some(fault),
+            },
             Err(err) if err.kind() == ErrorKind::NotFound => continue,
-            Err(err) => return Err(Fault::new(Class::State, format!("spawn {tag}: {err}"))),
+            Err(err) => last = Some(Fault::new(Class::State, format!("spawn {tag}: {err}"))),
         }
     }
-    Err(Fault::new(
-        Class::State,
-        "spawn agy agentapi: executable not found",
-    ))
+    Err(last
+        .unwrap_or_else(|| Fault::new(Class::State, "spawn agy agentapi: executable not found")))
 }
 
 fn check(out: &Output, tag: &str) -> Outcome<()> {

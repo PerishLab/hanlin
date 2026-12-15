@@ -1,4 +1,4 @@
-use super::{designation, missing, observer, reserved, verifier};
+use super::{designation, missing, reserved, verifier};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
     Duty, Formation, Obligation, Provision, Route, Seat, Settings, Source, State, Verification,
@@ -20,8 +20,7 @@ pub fn reviewer<'a>(form: &'a Formation, ob: &'a Obligation) -> Option<&'a str> 
 }
 
 fn author(slot: &Seat) -> bool {
-    let service = observer(slot) || verifier(slot);
-    !service && !reserved(&slot.name) && slot.role != "scout"
+    !verifier(slot) && !reserved(&slot.name) && slot.role != "scout"
 }
 
 impl Formation {

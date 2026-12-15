@@ -8,12 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 impl Store {
     pub fn bind(&mut self, req: Request) -> Outcome<Binding> {
-        super::observer::ordinary(&req.seat, req.role.as_deref())?;
         self.enroll(req, None)
     }
 
     pub fn enlist(&mut self, req: Request, vendor: Option<Vendor>) -> Outcome<Binding> {
-        super::observer::ordinary(&req.seat, req.role.as_deref())?;
         let Some(cwd) = req.cwd.clone() else {
             return self.enroll(req, vendor);
         };
@@ -55,7 +53,7 @@ impl Store {
         let form = self.opened(&req.formation)?;
         let slot = &form.seats[&req.seat];
         let tier = binding.snapshot.tier;
-        let strict = !super::observer(slot) && form.distinct;
+        let strict = form.distinct;
         let avoid = self.contrast(&req.formation, &req.seat, strict);
         self.guard(&req.formation, &req.seat, &req.worker)?;
         let supply = binding
@@ -100,7 +98,7 @@ impl Store {
         }
         let explicit = Supply::prefer(vendor, req.pin.as_ref());
         let supply = explicit.fallback(slot.supply());
-        let strict = !super::observer(slot) && (req.distinct || form.distinct);
+        let strict = req.distinct || form.distinct;
         let avoid = self.contrast(&req.formation, &req.seat, strict);
         if let Some(cur) = slot.current
             && let Some(existing) = slot.history.iter().find(|b| b.id == cur)
@@ -164,15 +162,10 @@ impl Store {
             at,
         } = offer;
         let tier = snapshot.tier;
-        let observer = self.observing(&req);
         if let Some(next) = next
             && let Some(tpl) = self.ledger.templates.get_mut(&req.template)
         {
-            if observer {
-                tpl.observer.insert(tier, next);
-            } else if req.seat != crate::model::OBSERVER {
-                advance(tpl, tier, next);
-            }
+            advance(tpl, tier, next);
         }
         let id = self.allocate();
         let slot = self.slot(&req.formation, &req.seat)?;
@@ -228,7 +221,6 @@ impl Store {
     }
 
     pub fn flight(&mut self, formation: &str, seat: &str, pair: (u64, u64)) -> Outcome<()> {
-        self.business(formation, seat)?;
         let slot = self.holder(formation, seat, pair.0)?;
         let item = entry(slot, pair.0)?;
         let worker = item.worker.clone();
@@ -244,7 +236,6 @@ impl Store {
     }
 
     pub fn release(&mut self, formation: &str, seat: &str, binding: u64) -> Outcome<Binding> {
-        super::observer::ordinary(seat, None)?;
         let out = {
             let slot = self.holder(formation, seat, binding)?;
             slot.current = None;

@@ -194,12 +194,12 @@ fn extensions() {
     let receipt = env.ok(&mut commission(
         &env,
         "tagged",
-        &format!("--no-serve --no-observer --caller none {filter}"),
+        &format!("--no-serve --caller none {filter}"),
     ));
     env.ok(&mut commission(
         &env,
         "legacy",
-        "--no-serve --no-observer --caller none --no-origin",
+        "--no-serve --caller none --no-origin",
     ));
     env.run("post --formation tagged --author coordinator --key first --body before");
 

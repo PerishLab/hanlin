@@ -26,9 +26,7 @@ for raw in sys.stdin:
         send(id=request, result={"modelId": message["params"]["modelId"]})
     elif method == "session/prompt":
         prompt = message["params"]["prompt"][0]["text"]
-        observer = "HANLIN_OBSERVER" in os.environ
-        name = "observer.turns" if observer else "agy.turns"
-        with Path(name).open("a") as turns:
+        with Path("agy.turns").open("a") as turns:
             turns.write("prompt\n")
         if mode == "unknown":
             sys.exit(0)
@@ -38,7 +36,7 @@ for raw in sys.stdin:
         if mode == "auth":
             send(id=request, error={"code": 403, "message": "permission denied"})
             continue
-        if mode in ("partial", "unknown-reset", "quota") or (observer and mode == "observer-quota"):
+        if mode in ("partial", "unknown-reset", "quota"):
             if mode == "partial":
                 Path("tracked.txt").write_text("partial work\n")
             duration = "" if mode == "unknown-reset" else " Resets in 1h."
@@ -53,7 +51,7 @@ for raw in sys.stdin:
             Path("tracked.txt").write_text("partial work\n")
             command = re.search(r"`([^`]+obligation block[^`]+)`", prompt).group(1)
             subprocess.run(command.replace("<summary>", "waiting"), shell=True, check=True)
-        elif not observer:
+        else:
             while mode == "hold" and not Path("complete").exists():
                 if not Path("mode").exists():
                     sys.exit(0)

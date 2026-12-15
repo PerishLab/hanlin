@@ -135,3 +135,100 @@ impl<'a> Comparison<'a> {
         }
     }
 }
+
+impl crate::store::Store {
+    pub fn evidence(&self, id: &str) -> crate::error::Outcome<serde_json::Value> {
+        use crate::error::{Class, Fault};
+        let form = self
+            .ledger
+            .formations
+            .get(id)
+            .ok_or_else(|| Fault::new(Class::Missing, format!("unknown formation: {id}")))?;
+        let ledger = &self.ledger;
+        let bindings: Vec<_> = form
+            .seats
+            .values()
+            .flat_map(|seat| seat.history.iter().map(move |bound| binding(seat, bound)))
+            .collect();
+        let obligations: Vec<_> = ledger
+            .obligations
+            .values()
+            .filter(|ob| ob.formation == id)
+            .collect();
+        let observations: Vec<_> = ledger
+            .observations
+            .iter()
+            .filter(|obs| obs.formation == id)
+            .collect();
+        let posts: Vec<_> = ledger
+            .posts
+            .iter()
+            .filter(|post| post.formation == id)
+            .collect();
+        let supply: Vec<_> = ledger
+            .supply
+            .iter()
+            .filter(|row| row.formation == id)
+            .collect();
+        let reassignments: Vec<_> = ledger
+            .reassignments
+            .values()
+            .filter(|row| row.plan.formation == id)
+            .map(|row| {
+                serde_json::json!({
+                    "obligation": row.plan.obligation,
+                    "previous": row.plan.previous,
+                    "binding": row.binding
+                })
+            })
+            .collect();
+        let evaluations: Vec<_> = ledger
+            .assessments
+            .iter()
+            .filter(|event| {
+                ledger
+                    .obligations
+                    .get(&event.obligation)
+                    .is_some_and(|ob| ob.formation == id)
+            })
+            .collect();
+        let reliefs: Vec<_> = ledger
+            .reliefs
+            .iter()
+            .filter(|row| row.formation == id)
+            .collect();
+        Ok(serde_json::json!({
+            "formation": id,
+            "goal": form.goal,
+            "business_settled_at": form.settlement,
+            "obligations": obligations,
+            "bindings": bindings,
+            "observations": observations,
+            "posts": posts,
+            "supply_events": supply,
+            "reassignments": reassignments,
+            "evaluations": evaluations,
+            "reliefs": reliefs,
+            "materials": self.materials(id)?,
+            "comparisons": collect(ledger, form)
+        }))
+    }
+}
+
+fn binding(seat: &crate::model::Seat, bound: &crate::model::Binding) -> serde_json::Value {
+    let selected = bound.snapshot.selected();
+    serde_json::json!({
+        "seat": seat.name,
+        "id": bound.id,
+        "role": bound.role,
+        "lifecycle": bound.lifecycle,
+        "current": seat.current == Some(bound.id),
+        "vendor": selected.map(|snap| snap.vendor),
+        "request_model": selected.map(|snap| snap.model.as_str()),
+        "effort": selected.and_then(|snap| snap.effort.as_deref()),
+        "confirmed_model": selected.and_then(|snap| snap.confirmed.as_deref()),
+        "tier": bound.snapshot.tier,
+        "sponsor": bound.sponsor,
+        "constraint": bound.constraint
+    })
+}

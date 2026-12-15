@@ -1,4 +1,4 @@
-use crate::action::{Materials, Mount, Observer, Preset, Roster, Team, Work};
+use crate::action::{Materials, Mount, Preset, Roster, Team, Work};
 use crate::parse::{Level, Runtime, Signal};
 use clap::{ArgAction, Parser, Subcommand};
 use hanlin::model::Window;
@@ -220,8 +220,6 @@ pub enum Command {
         distinct: bool,
         #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,
-        #[command(flatten)]
-        observer: Observer,
         #[arg(long, value_name = "short|medium", help = crate::parse::window())]
         window: Option<Window>,
         #[arg(long, default_value_t = 180)]
@@ -243,7 +241,6 @@ pub enum Command {
         manual: bool,
         #[arg(
             long,
-            conflicts_with = "selection",
             help = "Open one light scout for investigation. Requires an active depth-1 heavy author binding, formation assist, --tier light, --caller none and --no-origin. The model receives read-only instructions and keeps its investigation tools."
         )]
         assist: bool,
