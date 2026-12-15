@@ -1,5 +1,6 @@
 mod cwd;
 mod empty;
+mod verify;
 
 use serde_json::Value;
 use std::fs;

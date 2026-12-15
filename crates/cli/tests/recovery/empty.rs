@@ -160,6 +160,10 @@ fn diagnostic(item: &Value, delivery: &str, session: &str, git: &str) {
             detail.contains("reminder turn ended without settling obligation"),
             "{detail}"
         );
+        assert!(
+            !detail.contains("board post published without settlement command"),
+            "{detail}"
+        );
         assert!(detail.contains("stop=end_turn"), "{detail}");
     } else {
         assert!(detail.contains("closed while turn active"), "{detail}");

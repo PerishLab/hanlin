@@ -2,7 +2,7 @@ use super::prompt::reminder;
 use super::{Runner, Worker};
 use crate::adaptor::Exhaustion;
 use crate::error::Outcome;
-use crate::model::{Delivery, Obligation, Observation, State, Usage};
+use crate::model::{Delivery, Duty, Obligation, Observation, State, Usage};
 use crate::store::Store;
 use std::time::{Instant, SystemTime};
 
@@ -30,8 +30,20 @@ impl Runner {
                 .earliest(&self.cfg.formation, seat, &ids)
                 .filter(|ob| !resuming(w, ob))
                 .map(|ob| {
-                    let asked = appealed(s, w, &ob);
-                    (ob, asked)
+                    let (asked, posted) = activity(s, w, &ob);
+                    let owner = (ob.duty == Duty::Verify)
+                        .then(|| {
+                            ob.against
+                                .and_then(|pid| s.ledger.obligations.get(&pid))
+                                .map(|p| p.seat.clone())
+                        })
+                        .flatten();
+                    Pending {
+                        ob,
+                        asked,
+                        posted,
+                        owner,
+                    }
                 });
             Ok((pending, reset, s.owed(&self.cfg.formation, binding)))
         })?;
@@ -58,7 +70,7 @@ impl Runner {
         item.usage = usage.and_then(Usage::present);
         item.elapsed = elapsed;
         if let Some(detail) = limited {
-            let obligation = pending.as_ref().map(|(ob, _)| ob.id).or(item.obligation);
+            let obligation = pending.as_ref().map(|p| p.ob.id).or(item.obligation);
             return self.exhaust(item, obligation, detail);
         }
         self.ackdispatch(seat, None, item)?;
@@ -66,7 +78,7 @@ impl Runner {
             return Ok(());
         }
         match pending {
-            Some((ob, asked)) => self.remind(seat, binding, (&ob, asked)),
+            Some(work) => self.remind(seat, binding, work),
             None if scout => {
                 if let Some(mut worker) = self.workers.remove(seat) {
                     worker.session.shutdown();
@@ -77,34 +89,38 @@ impl Runner {
         }
     }
 
-    fn remind(&mut self, seat: &str, binding: u64, work: (&Obligation, bool)) -> Outcome<()> {
+    fn remind(&mut self, seat: &str, binding: u64, work: Pending) -> Outcome<()> {
         if self.closed()? || !self.workers.contains_key(seat) {
             return Ok(());
         }
-        let (ob, asked) = work;
+        let Pending {
+            ob,
+            asked,
+            posted,
+            owner,
+        } = work;
         let first = self
             .workers
             .get_mut(seat)
             .is_some_and(|w| w.reminded.insert(ob.id));
         if !first {
+            let detail = if posted {
+                "reminder turn ended without settling obligation (board post published without settlement command)"
+            } else {
+                "reminder turn ended without settling obligation"
+            };
             return self.freeze(
                 seat,
                 binding,
-                (
-                    Some(ob.id),
-                    (
-                        Delivery::Failed,
-                        "reminder turn ended without settling obligation".to_owned(),
-                    ),
-                ),
+                (Some(ob.id), (Delivery::Failed, detail.to_owned())),
                 true,
             );
         }
         let ctx = self.ctx(seat, binding);
         let mut text = if self.workers[seat].scout {
-            ctx.inquiry(ob)
+            ctx.inquiry(&ob)
         } else {
-            reminder(&ctx, ob, asked)
+            reminder(&ctx, &ob, asked, owner.as_deref())
         };
         let Some(context) = self.claim(seat, (binding, ob.id))? else {
             return Ok(());
@@ -140,20 +156,36 @@ fn resuming(worker: &Worker, ob: &Obligation) -> bool {
         .is_some_and(|seq| seq > worker.outstanding.get(&ob.id).copied().unwrap_or(0))
 }
 
-fn appealed(store: &Store, worker: &Worker, ob: &Obligation) -> bool {
+struct Pending {
+    ob: Obligation,
+    asked: bool,
+    posted: bool,
+    owner: Option<String>,
+}
+
+fn activity(store: &Store, worker: &Worker, ob: &Obligation) -> (bool, bool) {
     let start = worker
         .outstanding
         .get(&ob.id)
         .copied()
         .unwrap_or(worker.watermark);
-    store
+    let mut posted = false;
+    let mut asked = false;
+    for post in store
         .ledger
         .posts
         .iter()
         .rev()
         .filter(|post| post.formation == ob.formation && post.sequence > start && post.id > ob.id)
         .filter(|post| post.binding == Some(worker.binding))
-        .any(|post| post.mentions.iter().any(|mention| mention == "coordinator"))
+    {
+        posted = true;
+        if post.mentions.iter().any(|mention| mention == "coordinator") {
+            asked = true;
+            break;
+        }
+    }
+    (asked, posted)
 }
 
 fn millis(start: Instant) -> u64 {

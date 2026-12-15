@@ -18,6 +18,14 @@ pub struct Envelope<'a> {
 }
 
 impl Envelope<'_> {
+    fn cli(&self) -> String {
+        format!(
+            "{} --home {} --json",
+            self.exe.display(),
+            self.home.display()
+        )
+    }
+
     pub(super) fn decision(&self) -> String {
         format!(
             "`{} --home {} --json material decision show --formation {}`",
@@ -191,18 +199,15 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
     }
 }
 
-pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation, asked: bool) -> String {
-    let cli = format!("{} --home {} --json", ctx.exe.display(), ctx.home.display());
-    let action = match ob.duty {
-        Duty::Verify => format!(
-            "{cli} obligation judge --obligation {} --binding {} --approved <true|false> --detail \"...\"",
-            ob.id, ctx.binding
-        ),
-        _ => format!(
-            "{cli} obligation submit --obligation {} --binding {} --artifact \"...\"",
-            ob.id, ctx.binding
-        ),
-    };
+pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation, asked: bool, owner: Option<&str>) -> String {
+    let cli = ctx.cli();
+    if ob.duty == Duty::Verify {
+        return verify(&cli, (ob.id, ctx.binding), asked, owner.unwrap_or("author"));
+    }
+    let action = format!(
+        "{cli} obligation submit --obligation {} --binding {} --artifact \"...\"",
+        ob.id, ctx.binding
+    );
     if asked {
         return format!(
             "Obligation #{} is still pending after your @coordinator post. {} If your work is complete, run `{action}` now to settle it.",
@@ -213,6 +218,35 @@ pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation, asked: bool) -> String {
     format!(
         "Obligation #{} is still pending. Run `{action}` now to settle it.",
         ob.id
+    )
+}
+
+fn verify(cli: &str, ids: (u64, u64), asked: bool, owner: &str) -> String {
+    let (id, binding) = ids;
+    let approve = format!(
+        "{cli} obligation judge --obligation {id} --binding {binding} --approved true --detail \"<summary>\""
+    );
+    let reject = format!(
+        "{cli} obligation judge --obligation {id} --binding {binding} --approved false --detail \"<findings>\" --repair {owner}"
+    );
+    let block = format!(
+        "{cli} obligation block --obligation {id} --binding {binding} --reason \"<summary>\""
+    );
+    let head = if asked {
+        format!(
+            "Obligation #{id} is still pending after your @coordinator post. {} If your work is complete, settle it before ending this turn. Plain text replies and board posts (`post`) do not settle this obligation.",
+            pause(cli, id, binding)
+        )
+    } else {
+        format!(
+            "Obligation #{id} is still pending. Plain text replies and board posts (`post`) do not settle this obligation."
+        )
+    };
+    format!(
+        "{head} If you already completed verification checks in the previous turn, do not rerun full checks; run one of these commands now before ending this turn:\n\
+         - Approve: `{approve}`\n\
+         - Reject: `{reject}`\n\
+         - Block (after posting to @coordinator when waiting for a coordinator decision): `{block}`"
     )
 }
 
@@ -248,37 +282,4 @@ fn answer(cli: &str, id: u64, binding: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn delayed() {
-        let ctx = Envelope {
-            exe: Path::new("hanlin"),
-            home: Path::new("fixture"),
-            formation: "wave",
-            seat: "author",
-            binding: 42,
-        };
-        let post = Post {
-            id: 2,
-            formation: "wave".to_owned(),
-            sequence: 2,
-            reference: "#2".to_owned(),
-            binding: None,
-            key: "b2".to_owned(),
-            author: "coordinator".to_owned(),
-            mentions: vec!["author".to_owned()],
-            body: "Use B2".to_owned(),
-            reply: false,
-            review: None,
-        };
-        let text = nudge(&ctx, &post, None);
-        assert!(!text.contains("Live"), "{text}");
-        assert!(text.contains("#2") && text.contains("Use B2"), "{text}");
-        assert!(
-            text.contains("material decision show --formation wave"),
-            "{text}"
-        );
-    }
-}
+mod tests;
