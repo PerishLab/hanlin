@@ -1,4 +1,4 @@
-use super::{AGY, CODEX, Sandbox, kinds, until};
+use super::{AGY, Sandbox, kinds, until};
 use std::fs;
 
 #[test]
@@ -90,64 +90,6 @@ fn warm() {
     assert_eq!(later["seats"][0]["active"]["id"], binding);
     assert_eq!(later["reviews"][1]["artifact"], "artifact:agy");
     assert!(env.book()["quotas"].is_object());
-}
-
-#[test]
-fn observer() {
-    let env = Sandbox::new();
-    env.mixed("both");
-    let close = |name: &str, template: &str, mode: &str| {
-        let work = env.work(name, "ok");
-        env.ok(&format!(
-            "{}|--observer-after|1|--pin|{CODEX}",
-            env.commission(name, template, &work)
-                .replace("|--no-observer", "")
-        ));
-        let view = env.status(name);
-        let id = view["waiting"][0]["id"].as_u64().unwrap();
-        env.ok(&format!(
-            "obligation|judge|--obligation|{id}|--approved|true|--detail|settled"
-        ));
-        let ledger = env.root.path().join("ledger");
-        let cwd = ledger.join("observer");
-        fs::create_dir_all(&cwd).unwrap();
-        fs::write(cwd.join("mode"), mode).unwrap();
-        let mut book = env.book();
-        let end = book["formations"][name]["business_settled_at"]
-            .as_u64()
-            .unwrap();
-        book["obligations"][id.to_string()]["created"] = (end - 1001).into();
-        fs::write(
-            ledger.join("ledger.json"),
-            serde_json::to_vec(&book).unwrap(),
-        )
-        .unwrap();
-        env.ok(&format!("formation|close|--id|{name}"))
-    };
-    assert_eq!(
-        close("origin", "both", "observer-quota")["observer"]["review"]["outcome"],
-        "failed"
-    );
-    assert!(
-        env.status("origin")["supply_events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|event| event["seat"] == "observer" && event["kind"] == "exhausted")
-    );
-    env.due();
-    assert_eq!(
-        close("trial", "both", "ok")["observer"]["review"]["outcome"],
-        "completed_without_findings"
-    );
-    assert!(
-        env.status("trial")["supply_events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|event| event["seat"] == "observer" && event["kind"] == "recovered")
-    );
-    assert!(env.book()["quotas"].is_null());
 }
 
 #[test]

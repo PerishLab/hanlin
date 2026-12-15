@@ -57,7 +57,7 @@ fn receipt() {
             ..initial
         };
         fx.turn(current, 120, 13, 25)?;
-        let evidence = fx.0.evidence("f1", None)?;
+        let evidence = fx.0.evidence("f1")?;
         let comparison = row(&evidence, "reassignment");
         assert_eq!(metric(comparison, "elapsed_ms")["change"]["amount"], 1);
         assert!(metric(comparison, "total")["change"].is_null());

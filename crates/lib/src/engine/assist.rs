@@ -5,7 +5,7 @@ pub(crate) use reply::{Recipient, handoff};
 
 use crate::board::Task;
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Binding, Dispatch, Duty, Lifecycle, OBSERVER, Obligation, State, Tier};
+use crate::model::{Binding, Dispatch, Duty, Lifecycle, Obligation, State, Tier};
 use crate::store::Store;
 use std::path::PathBuf;
 
@@ -42,7 +42,7 @@ impl Holder {
     }
 
     fn heavy(&self) -> bool {
-        self.item.snapshot.tier == Tier::Heavy && self.name != OBSERVER
+        self.item.snapshot.tier == Tier::Heavy
     }
 }
 
@@ -85,7 +85,7 @@ impl Store {
             ));
         }
         self.collaboration(&req.formation, &req.summary)?;
-        if reserved(&req.seat) || req.seat == OBSERVER || req.seat == parent.name {
+        if reserved(&req.seat) || req.seat == parent.name {
             return Err(Fault::new(Class::Policy, "scout seat is reserved"));
         }
         self.ensure(&req.formation, &req.seat, "scout")?;

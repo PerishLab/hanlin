@@ -4,11 +4,10 @@ pub mod meter;
 mod sse;
 mod stream;
 
-use super::Fence;
 use super::trace::{Evidence, Trace};
 use super::{Boot, Event};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Delivery, SCOPE, Vendor};
+use crate::model::{Delivery, Vendor};
 use http::Client;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +17,6 @@ use std::thread;
 
 struct Prompt {
     text: String,
-    before: Option<Fence>,
 }
 
 pub struct Santi {
@@ -57,7 +55,7 @@ impl Santi {
         Ok(Self {
             strand,
             confirmed,
-            cwd: (!boot.env.contains_key(SCOPE)).then_some(boot.cwd),
+            cwd: Some(boot.cwd),
             primer,
             cmd: Some(ctx),
             rx: erx,
@@ -74,10 +72,6 @@ impl Santi {
     }
 
     pub fn send(&mut self, text: &str) -> Outcome<Delivery> {
-        self.queue(text, None)
-    }
-
-    pub(super) fn queue(&mut self, text: &str, before: Option<Fence>) -> Outcome<Delivery> {
         let Some(tx) = self.cmd.as_ref() else {
             return Err(Fault::new(Class::State, "santi session closed"));
         };
@@ -85,11 +79,8 @@ impl Santi {
             || text.to_owned(),
             |cwd| anchor(cwd, self.primer.take().as_deref(), text),
         );
-        tx.send(Prompt {
-            text: prompt,
-            before,
-        })
-        .map_err(|_| Fault::new(Class::State, "santi worker thread exited"))?;
+        tx.send(Prompt { text: prompt })
+            .map_err(|_| Fault::new(Class::State, "santi worker thread exited"))?;
         self.active = self.active.saturating_add(1);
         self.trace.begin();
         Ok(Delivery::Queued)

@@ -1,4 +1,5 @@
 mod chain;
+mod client;
 mod receipt;
 use super::Prompt;
 use super::http::{Client, brief};
@@ -8,7 +9,6 @@ use crate::adaptor::Event;
 use chain::Chain;
 use receipt::receipt;
 use serde_json::Value;
-use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -75,10 +75,12 @@ impl Worker {
         if self.stop.load(Ordering::Acquire) {
             return None;
         }
-        if prompt.before.is_some_and(|before| !before()) {
-            return Some(Event::Closed);
-        }
-        let reply = match self.client.send(&self.strand, &prompt.text) {
+        let event = self.exchange(&mut sse, &prompt.text);
+        self.settle(event)
+    }
+
+    fn exchange(&self, sse: &mut Option<Stream>, text: &str) -> Option<Event> {
+        let reply = match self.client.send(&self.strand, text) {
             Ok(reply) => reply,
             Err(err) => {
                 return Some(Event::Unknown(format!(
@@ -109,10 +111,27 @@ impl Worker {
             checked: Instant::now(),
             misses: 0,
         };
-        let event = watch.observe(&mut sse);
-        if event.is_some() {
+        watch.observe(sse)
+    }
+
+    fn settle(&self, event: Option<Event>) -> Option<Event> {
+        let tracked = if event.is_some() {
             let mut slot = self.turn.lock().unwrap_or_else(|err| err.into_inner());
-            *slot = None;
+            slot.take()
+        } else {
+            None
+        };
+        if let Some(ev) = &event
+            && !matches!(ev, Event::Completed(_))
+        {
+            let active = self.client.activity(&self.strand);
+            if active.is_some() {
+                self.client.interrupt(&self.strand, active);
+            } else if let Some(turn) = tracked
+                && matches!(ev, Event::Unknown(_) | Event::Closed)
+            {
+                self.client.interrupt(&self.strand, Some(turn));
+            }
         }
         event
     }
@@ -254,82 +273,5 @@ impl Watch<'_> {
             "santi connection lost for strand {} receipt {}: {err}",
             self.worker.strand, self.inbox
         ))
-    }
-}
-
-impl Client {
-    fn scrub(&self, event: Event) -> Event {
-        match event {
-            Event::Accepted(d) => Event::Accepted(self.redact(d)),
-            Event::Started(d) => Event::Started(self.redact(d)),
-            Event::Completed(u) => Event::Completed(u),
-            event @ Event::Exhausted(..) => event,
-            Event::Unknown(d) => Event::Unknown(self.redact(d)),
-            Event::Failed(d) => Event::Failed(self.redact(d)),
-            Event::Limited(d) => Event::Limited(self.redact(d)),
-            Event::Auth(d) => Event::Auth(self.redact(d)),
-            Event::Closed => Event::Closed,
-        }
-    }
-
-    fn rejected(&self, reply: &super::http::Reply) -> Option<Event> {
-        let body = self.redact(reply.body.chars().take(LIMIT as usize).collect());
-        match reply.status {
-            200..=299 => None,
-            401 | 403 => Some(Event::Auth(format!(
-                "santi send HTTP {}: {}",
-                reply.status,
-                brief(&body)
-            ))),
-            429 => Some(Event::Limited(format!(
-                "santi send HTTP 429: {}",
-                brief(&body)
-            ))),
-            code => Some(Event::Failed(format!(
-                "santi send HTTP {code}: {}",
-                brief(&body)
-            ))),
-        }
-    }
-
-    fn listen(&self, strand: &str) -> Open {
-        let Ok(mut resp) = self.events(strand) else {
-            return Open::Ready(None);
-        };
-        let status = resp.status().as_u16();
-        match status {
-            200..=299 => Open::Ready(Some(Stream::new(resp.into_body().into_reader()))),
-            401 | 403 => {
-                let body = Self::read(resp.body_mut());
-                let body = self.redact(body);
-                Open::Halt(Event::Auth(format!(
-                    "santi events HTTP {status}: {}",
-                    brief(&body)
-                )))
-            }
-            429 => {
-                let body = Self::read(resp.body_mut());
-                let body = self.redact(body);
-                Open::Halt(Event::Limited(format!(
-                    "santi events HTTP 429: {}",
-                    brief(&body)
-                )))
-            }
-            _ => Open::Ready(None),
-        }
-    }
-
-    fn read(body: &mut ureq::Body) -> String {
-        let mut text = String::new();
-        let _ = body.as_reader().take(LIMIT).read_to_string(&mut text);
-        text
-    }
-
-    fn snapshot(&self, strand: &str) -> Option<Value> {
-        let reply = self.runtime(strand).ok()?;
-        if !(200..300).contains(&reply.status) {
-            return None;
-        }
-        serde_json::from_str(&reply.body).ok()
     }
 }

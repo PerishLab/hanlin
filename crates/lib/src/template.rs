@@ -31,7 +31,6 @@ impl Store {
                 cursor: 0,
                 tiers: BTreeMap::new(),
                 cursors: BTreeMap::new(),
-                observer: BTreeMap::new(),
                 policy: Policy::Autonomous,
                 charter: String::new(),
                 charters: BTreeMap::new(),
@@ -180,9 +179,6 @@ fn charter(item: &mut Template, tier: Option<Tier>, text: &str) {
 fn replace(item: &mut Template, tier: Tier, supply: Vec<Candidate>) {
     migrate(item);
     let cursor = cursor(item, tier) % supply.len();
-    if let Some(position) = item.observer.get_mut(&tier) {
-        *position %= supply.len();
-    }
     item.tiers.insert(tier, supply.clone());
     item.cursors.insert(tier, cursor);
     if tier == Tier::Standard {
@@ -222,7 +218,5 @@ pub(crate) fn rules(avoid: &[String], distinct: bool) -> Vec<&[String]> {
 }
 
 pub fn reserved(key: &str) -> bool {
-    key.eq_ignore_ascii_case("HANLIN_DEPTH")
-        || key.eq_ignore_ascii_case(crate::model::SCOPE)
-        || key.eq_ignore_ascii_case(crate::model::SCOUT)
+    key.eq_ignore_ascii_case("HANLIN_DEPTH") || key.eq_ignore_ascii_case(crate::model::SCOUT)
 }

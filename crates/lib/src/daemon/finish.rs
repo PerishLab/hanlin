@@ -118,7 +118,7 @@ impl Runner {
         }
         let ctx = self.ctx(seat, binding);
         let mut text = if self.workers[seat].scout {
-            ctx.inquiry(&ob)
+            ctx.remind(&ob)
         } else {
             reminder(&ctx, &ob, asked, owner.as_deref())
         };

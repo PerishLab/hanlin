@@ -1,6 +1,5 @@
 mod evaluation;
 mod material;
-mod observer;
 mod origin;
 mod reassignment;
 mod supply;
@@ -15,12 +14,7 @@ pub use material::{Attempt, Basis, Decision, Material, Revision};
 pub use usage::Usage;
 pub use window::{Timing, Window};
 
-pub use observer::{
-    Designation, OBSERVER, Observer, Provenance, Retrospective, Review, SCOPE, THRESHOLD, Times,
-    Verdict,
-};
 pub const SCOUT: &str = "HANLIN_SCOUT";
-pub(crate) use observer::epoch;
 pub use origin::Origin;
 pub use reassignment::{Plan, Reassignment};
 pub use view::receipt;
@@ -30,6 +24,7 @@ pub use view::{Provision, Route, Settings, Source, Verification};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 pub use supply::{Audit, Constraint, Disposition, Pin, Snapshot, Template, Vendor, lineage};
 pub use supply::{Quota, Trial};
 
@@ -194,8 +189,6 @@ pub struct Formation {
     pub verification: Option<bool>,
     #[serde(default = "allowance")]
     pub repairs: usize,
-    #[serde(default)]
-    pub observer: Observer,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "business_settled_at")]
     pub settlement: Option<u64>,
@@ -235,9 +228,6 @@ pub struct Post {
     pub mentions: Vec<String>,
     #[serde(default)]
     pub reply: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "close_review")]
-    pub review: Option<Review>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -383,9 +373,6 @@ pub struct Ledger {
     pub revision: u64,
     pub counter: u64,
     pub templates: BTreeMap<String, Template>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "observer_template")]
-    pub observer: Option<String>,
     pub formations: BTreeMap<String, Formation>,
     pub posts: Vec<Post>,
     pub cursors: BTreeMap<String, u64>,
@@ -404,4 +391,8 @@ pub struct Ledger {
     pub supply: Vec<Audit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reassignments: BTreeMap<String, Reassignment>,
+}
+
+pub(crate) fn epoch(time: SystemTime) -> Option<u64> {
+    u64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
 }

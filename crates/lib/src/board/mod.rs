@@ -65,7 +65,6 @@ impl Store {
                 "scout must return evidence through its obligation",
             ));
         }
-        self.business(&draft.formation, &draft.author)?;
         self.collaboration(&draft.formation, &draft.body)?;
         self.append(draft)
     }
@@ -75,24 +74,6 @@ impl Store {
     }
 
     pub(crate) fn address(&mut self, draft: Draft, recipient: Option<u64>) -> Outcome<Post> {
-        self.addressed(draft, recipient, None)
-    }
-
-    pub(crate) fn forward(
-        &mut self,
-        mut draft: Draft,
-        review: crate::model::Review,
-    ) -> Outcome<Post> {
-        draft.key = self.deduplicate(&draft.formation, draft.key);
-        self.addressed(draft, None, Some(review))
-    }
-
-    fn addressed(
-        &mut self,
-        draft: Draft,
-        recipient: Option<u64>,
-        review: Option<crate::model::Review>,
-    ) -> Outcome<Post> {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
@@ -128,7 +109,6 @@ impl Store {
             body: draft.body,
             mentions: draft.mentions,
             reply: draft.reply,
-            review,
         };
         self.ledger.posts.push(post.clone());
         self.resume(&post, recipient);
@@ -171,7 +151,6 @@ impl Store {
         window: Option<Window>,
         dispatcher: Option<Dispatch>,
     ) -> Outcome<Obligation> {
-        self.business(&task.formation, &task.seat)?;
         let form = self.opened(&task.formation)?;
         let seat = form
             .seats

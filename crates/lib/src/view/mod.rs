@@ -12,14 +12,13 @@ mod usage;
 use crate::engine;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Activity, Binding, Delivery, Duty, Formation, Lifecycle, OBSERVER, Obligation, Observation,
-    Origin, Slot, State, Status, View, epoch,
+    Activity, Binding, Delivery, Duty, Formation, Lifecycle, Obligation, Observation, Origin, Slot,
+    State, Status, View, epoch,
 };
 use crate::store::Store;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-pub(crate) use usage::comparisons;
 pub use usage::responsibility;
 pub use usage::{Accounting, Billing, Card, Probe, Report, instant};
 
@@ -207,8 +206,6 @@ impl Store {
                 .cloned()
                 .collect(),
             reassignments,
-            observer: form.observer.template.clone(),
-            retrospective: form.observer.review.clone(),
         })
     }
 
@@ -220,7 +217,7 @@ impl Store {
             .seats
             .get(&obs.seat)
             .is_some_and(|s| s.current == Some(obs.binding));
-        if !active || obs.seat == OBSERVER {
+        if !active {
             return false;
         }
         match obs.obligation {
@@ -257,11 +254,9 @@ pub fn settled(view: &View) -> bool {
         return false;
     }
     if view.seats.iter().any(|s| {
-        s.seat != OBSERVER
-            && s.active.as_ref().is_some_and(|b| {
-                b.lifecycle == Lifecycle::Active
-                    && (b.activity == Activity::Running || outstanding(b))
-            })
+        s.active.as_ref().is_some_and(|b| {
+            b.lifecycle == Lifecycle::Active && (b.activity == Activity::Running || outstanding(b))
+        })
     }) {
         return false;
     }

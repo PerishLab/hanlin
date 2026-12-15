@@ -204,12 +204,7 @@ impl Store {
             return Err(supply.unavailable(&req.template));
         }
         let total = pool.len();
-        let observer = self.observing(req);
-        let position = if observer {
-            tpl.observer.get(&tier).copied().unwrap_or_default()
-        } else {
-            cursor(tpl, tier)
-        };
+        let position = cursor(tpl, tier);
         let start = if pin { 0 } else { position % total };
         let at = quota::now();
         let mut skipped = Vec::new();
@@ -223,11 +218,7 @@ impl Store {
                     supply.allows(cand) && excluded != Some(key.as_str()) && !blocked.contains(&key)
                 });
             for idx in options {
-                let mut snap = snapshot(req, tpl, tier, &pool[idx]);
-                if observer {
-                    snap.charter = None;
-                    snap.env.clear();
-                }
+                let snap = snapshot(req, tpl, tier, &pool[idx]);
                 let Err(fault) = self.assess(req, &snap, at) else {
                     return Ok(Offer {
                         snapshot: snap,

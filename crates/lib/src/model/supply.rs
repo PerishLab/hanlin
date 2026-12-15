@@ -81,9 +81,6 @@ pub struct Template {
     pub tiers: BTreeMap<Tier, Vec<Candidate>>,
     #[serde(default)]
     pub cursors: BTreeMap<Tier, usize>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(rename = "observer_cursors")]
-    pub observer: BTreeMap<Tier, usize>,
     #[serde(default)]
     pub policy: Policy,
     #[serde(default)]

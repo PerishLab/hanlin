@@ -109,7 +109,6 @@ impl Env {
             "ship",
             "--seat",
             "author:author",
-            "--no-observer",
         ]);
         if entry == "resident" {
             seats.extend(words(&[

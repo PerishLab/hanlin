@@ -179,14 +179,6 @@ impl<'a> Index<'a> {
         let Some(form) = self.book.formations.get(&ob.formation) else {
             return;
         };
-        if ob.seat == crate::model::OBSERVER
-            || form
-                .seats
-                .get(&ob.seat)
-                .is_some_and(crate::engine::observer)
-        {
-            return;
-        }
         let observations = self.observations.get(&ob.id).map_or(&[][..], Vec::as_slice);
         let mut bindings: BTreeSet<u64> = observations
             .iter()

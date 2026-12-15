@@ -47,48 +47,6 @@ pub enum Preset {
         healthy: bool,
     },
     List,
-    #[command(about = "Manage the deployment default template for close reviews")]
-    Observer {
-        #[command(subcommand)]
-        action: Deployment,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum Deployment {
-    Show,
-    Set {
-        #[arg(long, help = "Template name (its standard pool is resolved at close)")]
-        name: String,
-    },
-    Clear,
-}
-
-#[derive(Args)]
-pub struct Observer {
-    #[arg(long = "no-observer", help = "Disable the final close review")]
-    pub disabled: bool,
-    #[arg(long = "observer-after", value_name = "SECS", value_parser = clap::value_parser!(u64).range(1..),
-        help = format!("Review on close when settled business exceeds SECS (default {})", hanlin::model::THRESHOLD))]
-    pub after: Option<u64>,
-    #[arg(
-        long = "observer-template",
-        value_name = "NAME",
-        conflicts_with = "disabled",
-        help = "Set the close-review template for this formation at creation"
-    )]
-    pub selection: Option<String>,
-}
-
-impl Observer {
-    pub fn settings(&self, origin: Option<hanlin::model::Origin>) -> hanlin::engine::Settings<'_> {
-        hanlin::engine::Settings {
-            origin,
-            disabled: self.disabled,
-            after: self.after,
-            template: self.selection.as_deref(),
-        }
-    }
 }
 
 #[derive(Args)]
@@ -154,8 +112,6 @@ pub enum Team {
         caller: Option<String>,
         #[arg(long, help = crate::parse::repairs())]
         repairs: Option<usize>,
-        #[command(flatten)]
-        observer: Observer,
         #[arg(
             long = "verify-default",
             help = "Enable automatic verification by default for future obligations"
@@ -171,35 +127,18 @@ pub enum Team {
         #[arg(long)]
         disable: bool,
     },
-    #[command(
-        about = "Close a settled formation, allowing up to 30 seconds for its final review",
-        long_about = "Close a settled formation, allowing up to 30 seconds for its final review. The receipt records the turn outcome and report forwarding separately. An in-scope report received before the deadline is forwarded even if the turn ends abnormally."
-    )]
+    #[command(about = "Close a settled formation")]
     Close {
         #[arg(long)]
         id: String,
     },
     #[command(
         name = "review-evidence",
-        about = "Read the formation's business history for a close review",
-        long_about = "Read the formation's business history for a close review of evidence-backed actions and measured changes. The active observer's first successful generation is recorded. Ordinary queries are read-only."
+        about = "Read the formation's business history and measured comparisons"
     )]
     Evidence {
         #[arg(long)]
         id: String,
-    },
-    #[command(
-        name = "review-report",
-        about = "Report evidenced metric changes before the active close review's deadline",
-        long_about = "Submit one report of evidenced actions and measured changes, including baseline, scope, units and evidence IDs. Keep missing measurements unknown and finish silently when no evidenced change warrants reporting. The direct dispatcher evaluates performance. Resubmitting the same report preserves its original receipt. The close command waits for the turn or the original deadline before forwarding."
-    )]
-    Findings {
-        #[arg(long)]
-        id: String,
-        #[arg(long)]
-        binding: u64,
-        #[arg(long, help = hanlin::material::HELP)]
-        body: String,
     },
     List {
         #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]

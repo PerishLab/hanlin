@@ -2,7 +2,6 @@ mod finish;
 mod git;
 mod mention;
 mod notify;
-mod observer;
 pub mod prompt;
 mod provision;
 mod reroute;
@@ -12,10 +11,9 @@ mod work;
 use crate::adaptor::{Evidence, Session};
 use crate::error::Outcome;
 use crate::model::{
-    Activity, Binding, Decision, Delivery, Duty, OBSERVER, Obligation, Observation, Tier, Vendor,
+    Activity, Binding, Decision, Delivery, Duty, Obligation, Observation, Tier, Vendor,
 };
 use crate::store::Store;
-pub use observer::close;
 pub use provision::{preflight, provision};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -232,15 +230,13 @@ impl Runner {
             self.dispatch(&snap, ob)?;
         }
         let seats: Vec<String> = self.workers.keys().cloned().collect();
-        for seat in seats.into_iter().filter(|seat| seat != OBSERVER) {
+        for seat in seats {
             for post in &snap.posts {
                 self.push(&seat, post, &snap)?;
             }
             self.advise(&seat, &snap)?;
         }
-        let stalled = !self.staled.is_empty()
-            && snap.pending.is_empty()
-            && self.workers.keys().all(|seat| seat == OBSERVER);
+        let stalled = !self.staled.is_empty() && snap.pending.is_empty() && self.workers.is_empty();
         let failed = !self.failures.settlements.is_empty() || !self.failures.mentions.is_empty();
         Ok((self.blocked(&snap) || stalled || failed, snap.held))
     }
@@ -296,7 +292,7 @@ impl Runner {
         for (seat, b) in snap
             .bindings
             .iter()
-            .filter(|(seat, b)| seat.as_str() != OBSERVER && (b.depth == 1 || b.survey))
+            .filter(|(_, b)| b.depth == 1 || b.survey)
         {
             let live = self.workers.get(seat).is_some_and(|w| w.binding == b.id);
             if !live && (b.activity == Activity::Running || crate::view::outstanding(b)) {

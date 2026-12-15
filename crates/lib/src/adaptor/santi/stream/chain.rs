@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 const HOPS: u8 = 8;
-const PROBES: u8 = 4;
+const PROBES: u8 = 16;
 
 pub(super) struct Chain {
     receipt: Value,
@@ -98,7 +98,7 @@ impl Chain {
             if !worker.track(&active) {
                 return Err(Verdict::Pending);
             }
-            return Err(self.wait());
+            return Err(self.wait(worker, active));
         };
         let next = Some(next);
         if !worker.track(&next) {
@@ -112,10 +112,13 @@ impl Chain {
         Ok(())
     }
 
-    fn wait(&mut self) -> Verdict {
+    fn wait(&mut self, worker: &Worker, active: Option<String>) -> Verdict {
         self.probes += 1;
         if self.probes < PROBES {
             return Verdict::Pending;
+        }
+        if let Some(turn) = active.or_else(|| worker.client.activity(&worker.strand)) {
+            worker.client.interrupt(&worker.strand, Some(turn));
         }
         Verdict::Settled(Event::Failed(format!(
             "santi execution_pause spawned no continuation for turn {}",
@@ -132,7 +135,8 @@ impl Chain {
     }
 
     fn position(&self, turn: &Value, pause: Pause) -> Option<i64> {
-        if self.ids.contains(identity(turn)?) || turn.get("trigger")?.as_str()? != "system" {
+        let trigger = turn.get("trigger")?.as_str()?;
+        if self.ids.contains(identity(turn)?) || !matches!(trigger, "system" | "strand_send") {
             return None;
         }
         let from = turn.get("from")?.as_i64()?;

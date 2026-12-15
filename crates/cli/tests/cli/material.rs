@@ -38,7 +38,6 @@ impl Env {
             .arg(&self.home)
             .args(args)
             .env_remove("HANLIN_DEPTH")
-            .env_remove("HANLIN_OBSERVER")
             .env_remove("CODEX_THREAD_ID")
             .env_remove("CODEX_SESSION_ID")
             .env_remove("HANLIN_CODEX_NAMESPACE")
@@ -74,7 +73,6 @@ impl Env {
             "alpha:author",
             "--seat",
             "beta:author",
-            "--no-observer",
         ]);
     }
 

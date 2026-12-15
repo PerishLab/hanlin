@@ -36,7 +36,6 @@ impl Store {
 
     pub fn adjudicate(&mut self, req: Review, coordinator: bool) -> Outcome<Obligation> {
         let item = self.target(req.obligation)?;
-        self.business(&item.form, &item.seat)?;
         self.collaboration(&item.form, &req.detail)?;
         let form = self.opened(&item.form)?;
         let limit = form.repairs;
@@ -48,11 +47,9 @@ impl Store {
         }
         if !req.approved
             && let Some(owner) = req.repair.as_deref()
+            && !form.seats.contains_key(owner)
         {
-            self.business(&item.form, owner)?;
-            if !form.seats.contains_key(owner) {
-                return Err(Fault::new(Class::Missing, "unknown seat"));
-            }
+            return Err(Fault::new(Class::Missing, "unknown seat"));
         }
         if let Some(target) = item.against {
             let _ = self.origin(&item.form, target)?;

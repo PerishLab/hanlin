@@ -1,12 +1,11 @@
 mod assist;
 mod evaluation;
 mod material;
-mod observer;
 mod roster;
 mod work;
-pub use observer::guard;
+pub use assist::guard;
 
-use crate::action::{Deployment, Mount, Preset, Team};
+use crate::action::{Mount, Preset, Team};
 use crate::command::{Cli, Command};
 use crate::launch::control;
 use crate::mount::read;
@@ -14,7 +13,6 @@ use crate::parse::{
     candidates, home, level, origin, policy, render, runtime, signal, split, target,
 };
 use crate::post::{Notice, publish};
-use crate::process::{binary, resolve};
 use hanlin::adaptor::caller::standalone;
 use hanlin::board::Draft;
 use hanlin::error::{Class, Fault, Outcome};
@@ -175,17 +173,6 @@ impl Dispatcher {
             Preset::List => {
                 self.query(|s| Ok(s.ledger().templates.values().cloned().collect::<Vec<_>>()))
             }
-            Preset::Observer { action } => match action {
-                Deployment::Show => self.query(|s| Ok(s.ledger().observer.clone())),
-                Deployment::Set { name } => {
-                    standalone()?;
-                    self.mutate(|s| s.appoint(Some(&name)))
-                }
-                Deployment::Clear => {
-                    standalone()?;
-                    self.mutate(|s| s.appoint(None))
-                }
-            },
         }
     }
 
@@ -197,7 +184,6 @@ impl Dispatcher {
                 seat,
                 caller: spec,
                 repairs,
-                observer,
                 default,
             } => {
                 if default {
@@ -208,7 +194,7 @@ impl Dispatcher {
                 let caller = target(spec.as_deref())?;
                 self.mutate(|s| {
                     s.collaboration(&id, &goal)?;
-                    s.found(&id, &goal, specs?, observer.settings(None))?;
+                    s.establish(&id, &goal, specs?, None)?;
                     if default {
                         s.verification(&id, true)?;
                     }
@@ -229,16 +215,12 @@ impl Dispatcher {
             }
             Team::Close { id } => {
                 standalone()?;
-                let form = hanlin::daemon::close(&resolve(&self.dir)?, &id, &binary()?)?;
-                self.emit(&receipt::formation(&form)?)
+                self.mutate(|s| {
+                    let form = s.close(&id)?;
+                    receipt::formation(&form)
+                })
             }
-            Team::Evidence { id } => match observer::scope()? {
-                Some(binding) => self.mutate(|s| s.generate(&id, binding)),
-                None => self.query(|s| s.evidence(&id, None)),
-            },
-            Team::Findings { id, binding, body } => {
-                self.mutate(|s| s.findings(&id, binding, &body))
-            }
+            Team::Evidence { id } => self.query(|s| s.evidence(&id)),
 
             Team::List { origin: parts } => {
                 let source = origin(&parts)?;

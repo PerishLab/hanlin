@@ -49,7 +49,6 @@ impl Store {
     }
 
     pub fn revise(&mut self, edition: Edition) -> Outcome<Revision> {
-        self.business(&edition.formation, &edition.author)?;
         match edition.binding {
             Some(binding) => {
                 self.verify(&edition.formation, &edition.author, binding)?;

@@ -79,11 +79,7 @@ impl Sandbox {
         fs::create_dir(&cwd).expect("work");
         fs::write(cwd.join("mode"), mode).expect("mode");
         fs::write(cwd.join("tracked.txt"), "baseline\n").expect("baseline");
-        fs::write(
-            cwd.join(".gitignore"),
-            "agy.turns\ncodex.turns\nobserver.turns\ncomplete\n",
-        )
-        .expect("ignore");
+        fs::write(cwd.join(".gitignore"), "agy.turns\ncodex.turns\ncomplete\n").expect("ignore");
         git(&cwd, &["init", "-q"]);
         git(&cwd, &["add", "."]);
         git(
@@ -103,7 +99,7 @@ impl Sandbox {
 
     pub(super) fn commission(&self, name: &str, template: &str, cwd: &Path) -> String {
         format!(
-            "commission|--formation|{name}|--goal|goal|--cwd|{}|--template|{template}|--tier|standard|--summary|task|--no-serve|--no-observer|--no-origin|--caller|none",
+            "commission|--formation|{name}|--goal|goal|--cwd|{}|--template|{template}|--tier|standard|--summary|task|--no-serve|--no-origin|--caller|none",
             cwd.display()
         )
     }

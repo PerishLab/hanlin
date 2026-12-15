@@ -11,7 +11,7 @@ struct Bound {
 impl Fixture<'_> {
     fn call(&self, line: &str) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        cmd.env_remove("HANLIN_DEPTH").env_remove("HANLIN_OBSERVER");
+        cmd.env_remove("HANLIN_DEPTH");
         cmd.arg("--home")
             .arg(self.0)
             .arg("--json")

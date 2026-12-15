@@ -161,7 +161,7 @@ fn exhaustion() {
     let caller = format!("agy:{}", log.display());
     let mut cmd = env.command(&commission(&env, "author"));
     let out = cmd
-        .args(["--caller", &caller, "--no-observer"])
+        .args(["--caller", &caller])
         .env("HANLIN_MOCK_CALLER", mock)
         .output()
         .expect("commission");

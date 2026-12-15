@@ -123,6 +123,28 @@ fn stale() {
     ];
     attempt(&ok).expect("fallback after NotFound");
 
+    let aged = fallbacks(lookup(&[
+        (
+            "ANTIGRAVITY_AGENTAPI_EXE",
+            "/home/perish/.local/bin/agy.1797330000.old",
+        ),
+        ("HOME", "/home/perish"),
+    ]));
+    assert_eq!(aged.len(), 3);
+    assert!(aged.iter().all(|(_, exe, _)| !exe.ends_with(".old")));
+
+    let dup = fallbacks(lookup(&[
+        ("ANTIGRAVITY_AGENTAPI_EXE", "agy"),
+        ("HOME", "/home/perish"),
+    ]));
+    assert_eq!(dup.len(), 3);
+
+    let recover = [
+        ("cargo", cargo.clone(), &["--definitely-invalid-flag"][..]),
+        ("cargo", cargo.clone(), &["--version"][..]),
+    ];
+    attempt(&recover).expect("fallback after non-zero exit");
+
     let bad = [
         (
             "agy agentapi",
@@ -130,7 +152,7 @@ fn stale() {
             &["agentapi"][..],
         ),
         ("cargo", cargo.clone(), &["--definitely-invalid-flag"][..]),
-        ("cargo", cargo, &["--version"][..]),
+        ("cargo", cargo, &["--another-invalid-flag"][..]),
     ];
     let err = attempt(&bad).expect_err("real exit error preserved");
     assert_eq!(err.class, Class::State);

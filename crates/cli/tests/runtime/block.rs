@@ -65,7 +65,7 @@ impl Env {
         let target = format!("agy:{}", self.home.join("callbacks").display());
         fs::write(&self.agy, WORKER).expect("mock worker");
         fs::write(&caller, CALLER).expect("mock caller");
-        let out = self.cmd("commission|--formation|hold|--goal|ship|--cwd|CWD|--template|solo|--tier|standard|--summary|scope|--idle|1|--no-origin|--no-observer")
+        let out = self.cmd("commission|--formation|hold|--goal|ship|--cwd|CWD|--template|solo|--tier|standard|--summary|scope|--idle|1|--no-origin")
         .args(["--caller", &target])
         .env("HANLIN_MOCK_CALLER", &caller)
         .env("HANLIN_TEST_CLI", env!("CARGO_BIN_EXE_hanlin"))

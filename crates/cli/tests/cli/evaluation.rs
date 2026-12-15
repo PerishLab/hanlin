@@ -8,7 +8,7 @@ struct Fixture<'a>(&'a Path);
 impl Fixture<'_> {
     fn call(&self, line: &str, scope: Option<(&str, &str)>) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hanlin"));
-        cmd.env_remove("HANLIN_DEPTH").env_remove("HANLIN_OBSERVER");
+        cmd.env_remove("HANLIN_DEPTH");
         if let Some((name, value)) = scope {
             cmd.env(name, value);
         }
@@ -114,11 +114,6 @@ fn lifecycle() {
         &format!("{base}|--proof|submission"),
         Some(("HANLIN_DEPTH", "1")),
         "evaluation write failed",
-    );
-    f.refuse(
-        &format!("{base}|--proof|submission"),
-        Some(("HANLIN_OBSERVER", "999")),
-        "observer may only read",
     );
     f.refuse(
         &format!("{base}|--proof|999"),

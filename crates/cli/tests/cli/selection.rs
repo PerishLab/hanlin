@@ -18,7 +18,6 @@ fn supply(host: &Host) -> Value {
         "craft",
         &[
             "--no-serve",
-            "--no-observer",
             "--caller",
             "none",
             "--no-origin",
@@ -89,7 +88,7 @@ fn unselected() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success() && stderr.contains(reason), "{stderr}");
 
-        host.run("formation|create|--id|control|--goal|Control|--seat|author:author|--no-observer");
+        host.run("formation|create|--id|control|--goal|Control|--seat|author:author");
         let path = host.home.join("ledger.json");
         let mut ledger: Value =
             serde_json::from_slice(&fs::read(&path).expect("ledger")).expect("ledger JSON");

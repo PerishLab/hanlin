@@ -104,7 +104,7 @@ impl Fixture {
         );
         let head = git(work, &["rev-parse", "HEAD"]);
         env.run("template|set|--name|craft|--supply|agy:gemini-test|--supply|grok:grok-test");
-        let out = env.command("commission|--tier|standard|--formation|empty|--goal|ship|--cwd|CWD|--template|craft|--summary|work|--verify|--distinct|--no-observer|--no-serve|--caller|agy:upstream")
+        let out = env.command("commission|--tier|standard|--formation|empty|--goal|ship|--cwd|CWD|--template|craft|--summary|work|--verify|--distinct|--no-serve|--caller|agy:upstream")
             .env("HANLIN_MOCK_CALLER", dir.join("caller.py"))
             .output().expect("commission");
         assert!(

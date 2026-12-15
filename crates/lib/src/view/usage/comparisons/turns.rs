@@ -1,7 +1,5 @@
 use super::super::{reconcile::activity::History, scope};
-use crate::model::{
-    Binding, Delivery, Duty, Formation, Ledger, OBSERVER, Obligation, Observation, Snapshot,
-};
+use crate::model::{Binding, Delivery, Duty, Formation, Ledger, Obligation, Observation, Snapshot};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -138,10 +136,8 @@ fn run<'a, 'b>(index: &'b mut Index<'a>, obligation: u64, bound: &'a Binding) ->
 }
 
 fn business<'a>(form: &'a Formation, obs: &Observation) -> Option<&'a Binding> {
-    form.seats
-        .get(&obs.seat)
-        .filter(|seat| !crate::engine::observer(seat))?;
-    scope::bound(form, obs).filter(|bound| bound.role != OBSERVER)
+    form.seats.get(&obs.seat)?;
+    scope::bound(form, obs)
 }
 
 fn direct(obs: &Observation) -> bool {
@@ -163,20 +159,14 @@ pub(super) fn resolve<'a>(
     form: &'a Formation,
     index: &Index<'a>,
 ) -> Option<Side<'a>> {
-    let seat = form
-        .seats
-        .get(&ob.seat)
-        .filter(|seat| !crate::engine::observer(seat))?;
+    let seat = form.seats.get(&ob.seat)?;
     let proved = if ob.duty == Duty::Verify {
         ob.judged
     } else {
         ob.author.filter(|_| ob.artifact.is_some())
     };
     if let Some(id) = proved {
-        let bound = seat
-            .history
-            .iter()
-            .find(|bound| bound.id == id && bound.role != OBSERVER)?;
+        let bound = seat.history.iter().find(|bound| bound.id == id)?;
         if ob.duty == Duty::Verify
             || ob
                 .worker
@@ -201,11 +191,7 @@ pub(super) fn reassignments<'a>(book: &'a Ledger, form: &'a Formation) -> Change
         .filter(|change| change.plan.formation == form.id)
     {
         let plan = &change.plan;
-        let Some(seat) = form
-            .seats
-            .get(&plan.seat)
-            .filter(|seat| !crate::engine::observer(seat))
-        else {
+        let Some(seat) = form.seats.get(&plan.seat) else {
             continue;
         };
         let valid = book
@@ -218,11 +204,11 @@ pub(super) fn reassignments<'a>(book: &'a Ledger, form: &'a Formation) -> Change
         if !valid {
             continue;
         }
-        if let Some(pair) = seat.history.windows(2).find(|pair| {
-            pair[0].id == plan.previous
-                && pair[1].id == change.binding
-                && pair.iter().all(|bound| bound.role != OBSERVER)
-        }) {
+        if let Some(pair) = seat
+            .history
+            .windows(2)
+            .find(|pair| pair[0].id == plan.previous && pair[1].id == change.binding)
+        {
             changes
                 .entry(plan.obligation)
                 .or_insert_with(Vec::new)
