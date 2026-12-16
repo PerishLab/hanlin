@@ -37,6 +37,8 @@ pub struct Stats {
     pub unreported: u64,
     pub limited: u64,
     pub failed: u64,
+    #[serde(skip_serializing_if = "zero")]
+    pub policy: u64,
     pub unknown: u64,
     pub duties: Counts,
     #[serde(rename = "elapsed_ms")]
@@ -168,4 +170,8 @@ impl Store {
 
 fn tally(ledger: &Ledger, probe: &Probe, selected: Option<&BTreeSet<String>>) -> Report {
     walk::collect(ledger, probe, selected, None)
+}
+
+fn zero(n: &u64) -> bool {
+    *n == 0
 }

@@ -102,8 +102,20 @@ for raw in sys.stdin:
     )
     .expect("send");
     assert!(
-        matches!(event(&mut sess), Event::Failed(detail) if detail.starts_with("policy refusal:"))
+        matches!(event(&mut sess), Event::Policy(detail) if detail.contains("stage=session/prompt") && detail.contains("code=moderation_blocked"))
     );
+    sess.send(
+        r#"{"code":-32600,"data":{"error":{"code":"invalid_prompt","message":"Invalid prompt: we've limited access to this content for safety reasons."}}}"#,
+    )
+    .expect("send");
+    assert!(
+        matches!(event(&mut sess), Event::Policy(detail) if detail.contains("code=invalid_prompt"))
+    );
+    sess.send(
+        r#"{"code":-32600,"data":{"error":{"code":"invalid_prompt","message":"prompt must be a non-empty string"}}}"#,
+    )
+    .expect("send");
+    assert!(matches!(event(&mut sess), Event::Failed(_)));
     sess.shutdown();
 
     let saved: Value = serde_json::from_str(&fs::read_to_string(&rec).expect("r")).expect("j");

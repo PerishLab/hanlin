@@ -32,6 +32,7 @@ impl Runner {
             Event::Unknown(d) => self.halt(seat, (Delivery::Unknown, d)),
             Event::Limited(d) => self.halt(seat, (Delivery::Limited, d)),
             Event::Auth(d) => self.halt(seat, (Delivery::Auth, d)),
+            Event::Policy(d) => self.halt(seat, (Delivery::Policy, d)),
             Event::Failed(d) => self.halt(seat, (Delivery::Failed, d)),
             Event::Closed => {
                 self.workers.remove(seat);

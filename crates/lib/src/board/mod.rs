@@ -201,6 +201,7 @@ impl Store {
             dispatcher,
             judged: None,
             blocks: Default::default(),
+            refusal: None,
             relief: None,
             basis: None,
             attempts: Vec::new(),
@@ -239,7 +240,7 @@ impl Store {
         }
     }
 
-    fn deduplicate(&self, formation: &str, base: String) -> String {
+    pub(crate) fn deduplicate(&self, formation: &str, base: String) -> String {
         if !self.published(formation, &base) {
             return base;
         }

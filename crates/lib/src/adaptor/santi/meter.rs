@@ -1,4 +1,4 @@
-use crate::adaptor::{Event, classify};
+use crate::adaptor::{Event, classify, fault};
 use crate::model::Usage;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -17,15 +17,18 @@ const TOTAL: &[&str] = &["total", "total_tokens", "totalTokens"];
 const AUTH: &[&str] = &["auth", "unauthor", "credential", "forbidden"];
 const LIMIT: &[&str] = &["rate", "quota", "limit"];
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Kind {
     Auth,
+    Policy,
     Limited,
 }
 
 #[derive(Default)]
 struct Report {
     kind: Option<Kind>,
+    tag: Option<String>,
+    server: bool,
     notes: Vec<String>,
 }
 
@@ -76,6 +79,11 @@ impl Report {
 
     fn receipt(&mut self, receipt: &Value) {
         let node = receipt.get("receipt").unwrap_or(receipt);
+        let (server, limited) = fault::guard(node);
+        self.server |= server;
+        if limited {
+            self.promote(Kind::Limited);
+        }
         self.code(node.get("code").or_else(|| node.get("status")));
         for key in ["error", "reason", "detail", "message"] {
             self.detail(node.get(key));
@@ -93,13 +101,19 @@ impl Report {
             match num {
                 401 | 403 => self.promote(Kind::Auth),
                 429 => self.promote(Kind::Limited),
+                500..=599 => self.server = true,
                 _ => {}
             }
             self.push(format!("code {num}"));
             return;
         }
         if let Some(text) = val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(found) = tag(text) {
+            if fault::label(text) {
+                self.promote(Kind::Policy);
+                self.tag.get_or_insert_with(|| text.to_owned());
+            } else if matches!(text, "invalid_prompt" | "invalidPrompt") {
+                self.tag.get_or_insert_with(|| text.to_owned());
+            } else if let Some(found) = tag(text) {
                 self.promote(found);
             }
             self.push(text.to_owned());
@@ -115,21 +129,38 @@ impl Report {
             return;
         }
         if let Some(obj) = val.as_object() {
+            let (server, limited) = fault::guard(val);
+            self.server |= server;
+            if limited {
+                self.promote(Kind::Limited);
+            }
             self.code(obj.get("code").or_else(|| obj.get("status")));
+            if !self.server
+                && self.kind != Some(Kind::Limited)
+                && let Some(found) = fault::inspect(val)
+            {
+                self.promote(Kind::Policy);
+                if let Some(code) = found {
+                    self.tag = Some(code);
+                }
+            }
             for key in ["message", "detail", "error", "reason"] {
                 if let Some(text) = obj.get(key).and_then(Value::as_str).map(str::trim)
                     && !text.is_empty()
                 {
                     self.push(text.to_owned());
+                } else if key == "error"
+                    && let Some(nested) = obj.get(key)
+                    && nested.is_object()
+                {
+                    self.detail(Some(nested));
                 }
             }
         }
     }
 
     fn promote(&mut self, next: Kind) {
-        if self.kind != Some(Kind::Auth) {
-            self.kind = Some(next);
-        }
+        self.kind = self.kind.max(Some(next));
     }
 
     fn push(&mut self, text: String) {
@@ -144,10 +175,27 @@ impl Report {
         } else {
             format!("santi turn failed: {}", self.notes.join("; "))
         };
+        if self.kind == Some(Kind::Limited) {
+            return Event::Limited(summary);
+        }
+        if self.server {
+            return Event::Failed(summary);
+        }
+        if self.kind == Some(Kind::Policy) {
+            return fault::refusal(summary, Some("turn"), self.tag.as_deref());
+        }
+        let classified = classify(summary.clone());
+        if matches!(classified, Event::Limited(_)) {
+            return classified;
+        }
+        if fault::flagged(&summary) {
+            return fault::refusal(summary, Some("turn"), self.tag.as_deref());
+        }
         match self.kind {
             Some(Kind::Auth) => Event::Auth(summary),
             Some(Kind::Limited) => Event::Limited(summary),
-            None => classify(summary),
+            Some(Kind::Policy) => fault::refusal(summary, Some("turn"), self.tag.as_deref()),
+            None => classified,
         }
     }
 }

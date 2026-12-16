@@ -1,3 +1,4 @@
+mod block;
 mod pause;
 
 use super::server::{Mode, Server};

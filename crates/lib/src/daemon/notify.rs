@@ -256,10 +256,17 @@ fn summary(view: &View, home: &Path) -> (String, String) {
     }
     for ob in &view.blocked {
         let reason = ob.verdict.as_deref().unwrap_or("");
-        lines.push(format!(
-            "- Obligation #{} is blocked on seat `{}`: {reason}. Mention `@{}` in a board post to resume it.",
-            ob.id, ob.seat, ob.seat
-        ));
+        if let Some(refusal) = &ob.refusal {
+            lines.push(format!(
+                "- Obligation #{} is blocked by upstream policy refusal on seat `{}` (binding {}, Observation #{}): {reason}. Run `hanlin obligation reassign --obligation {} --binding {} --vendor <other>` or revise the triggering wording.",
+                ob.id, ob.seat, refusal.binding, refusal.observation, ob.id, refusal.binding
+            ));
+        } else {
+            lines.push(format!(
+                "- Obligation #{} is blocked on seat `{}`: {reason}. Mention `@{}` in a board post to resume it.",
+                ob.id, ob.seat, ob.seat
+            ));
+        }
     }
     if !view.awaiting.is_empty() {
         let ids: Vec<String> = view.awaiting.iter().map(|id| format!("#{id}")).collect();

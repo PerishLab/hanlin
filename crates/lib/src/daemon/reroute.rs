@@ -1,3 +1,4 @@
+use super::policy::quarantine;
 use super::provision::assignment;
 use super::step::failure;
 use super::{Config, Runner, git};
@@ -162,6 +163,12 @@ fn retire(
         store.deplete(&item, evidence);
     } else {
         store.conclude(&item, false);
+    }
+    if item.delivery == Delivery::Policy {
+        if current {
+            quarantine(store, &item)?;
+        }
+        return Ok(false);
     }
     if matches!(recovery, Recovery::Local) || !recoverable(item.delivery) {
         return Ok(false);

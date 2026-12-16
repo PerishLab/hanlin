@@ -116,6 +116,7 @@ pub(super) fn delivery(val: Delivery) -> &'static str {
         Delivery::Completed => "completed",
         Delivery::Unknown => "执行未知(unknown)",
         Delivery::Failed => "执行失败(failed)",
+        Delivery::Policy => "策略拒绝(policy)",
         Delivery::Limited => "触发限流(limited)",
         Delivery::Auth => "鉴权受阻(auth)",
     }

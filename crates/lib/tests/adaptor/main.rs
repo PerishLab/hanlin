@@ -1,14 +1,15 @@
-#[path = "caller/confirmation.rs"]
+#[path = "../caller/confirmation.rs"]
 mod controlled;
-#[path = "policy/verdict.rs"]
+#[path = "../policy/verdict.rs"]
 mod verdict;
 use hanlin::adaptor::{Boot, Event, Session};
 use hanlin::error::Class;
 use hanlin::model::{Delivery, Policy, Vendor};
 
-#[path = "policy/evidence.rs"]
+#[path = "../policy/evidence.rs"]
 mod evidence;
-#[path = "policy/tokens.rs"]
+mod refusal;
+#[path = "../policy/tokens.rs"]
 mod tokens;
 use serde_json::{Value, json};
 use std::fs;

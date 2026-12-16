@@ -34,6 +34,7 @@ pub enum Signal {
     Completed,
     Unknown,
     Failed,
+    Policy,
     Limited,
     Auth,
 }
@@ -254,6 +255,7 @@ pub fn signal(val: Signal) -> Delivery {
         Signal::Completed => Delivery::Completed,
         Signal::Unknown => Delivery::Unknown,
         Signal::Failed => Delivery::Failed,
+        Signal::Policy => Delivery::Policy,
         Signal::Limited => Delivery::Limited,
         Signal::Auth => Delivery::Auth,
     }

@@ -54,7 +54,7 @@ impl Store {
             if ob.seat == post.author || !post.mentions.contains(&ob.seat) {
                 continue;
             }
-            if ob.state == State::Blocked {
+            if ob.state == State::Blocked && ob.refusal.is_none() {
                 ob.state = State::Pending;
                 ob.verdict = None;
                 ob.post = ob.prior.take();

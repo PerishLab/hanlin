@@ -257,6 +257,27 @@ pub struct Continuation {
     pub reason: String,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Blockage {
+    #[serde(rename = "policy_refusal")]
+    Policy,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub classification: Blockage,
+    pub binding: u64,
+    pub observation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<Vendor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    pub detail: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Obligation {
     pub id: u64,
@@ -297,6 +318,12 @@ pub struct Obligation {
     pub(crate) judged: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) blocks: BTreeMap<u64, String>,
+    #[serde(
+        default,
+        rename = "policy_refusal",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub refusal: Option<Refusal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relief: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -342,6 +369,7 @@ pub enum Delivery {
     Completed,
     Unknown,
     Failed,
+    Policy,
     Limited,
     Auth,
 }

@@ -98,8 +98,13 @@ fn block(stats: &Stats, pad: usize) -> String {
     };
     let d = &stats.duties;
     let cover = stats.coverage.map(showf).unwrap_or_else(|| "-".to_owned());
+    let policy = if stats.policy > 0 {
+        format!(" policy={}", stats.policy)
+    } else {
+        String::new()
+    };
     let mut out = format!(
-        "{indent}completed={} reported={} unreported={} limited={} failed={} unknown={}\n\
+        "{indent}completed={} reported={} unreported={} limited={} failed={}{policy} unknown={}\n\
          {indent}coverage={cover}\n\
          {indent}duties implement={} verify={} repair={} decide={}\n\
          {indent}elapsed_ms={}\n\

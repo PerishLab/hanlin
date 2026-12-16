@@ -56,6 +56,7 @@ fn item(id: u64, duty: Duty) -> Obligation {
         dispatcher: None,
         judged: None,
         blocks: Default::default(),
+        refusal: None,
         relief: None,
         basis: None,
         attempts: Vec::new(),
