@@ -71,6 +71,14 @@ impl Store {
         seat.pin = Some(pin);
         seat.template = Some(plan.template.clone());
         seat.cwd = Some(plan.cwd.clone());
+        if let Some(ob) = self.ledger.obligations.get_mut(&plan.obligation)
+            && ob.state == State::Blocked
+            && ob.refusal.is_some()
+        {
+            ob.state = State::Pending;
+            ob.verdict = None;
+            ob.refusal = None;
+        }
         let receipt = Reassignment {
             plan,
             binding: binding.id,
@@ -89,7 +97,7 @@ impl Store {
             .ok_or_else(|| {
                 Fault::new(Class::Missing, "unknown obligation; check formation status")
             })?;
-        if ob.state != State::Pending || ob.author.is_some() || ob.verdict.is_some() {
+        if !eligible(ob) {
             return Err(Fault::new(
                 Class::Conflict,
                 "obligation is not pending and unfulfilled; inspect its state and resolve any hold first",
@@ -258,6 +266,17 @@ impl Store {
             request,
             offer,
         })
+    }
+}
+
+fn eligible(ob: &Obligation) -> bool {
+    if ob.author.is_some() {
+        return false;
+    }
+    match ob.state {
+        State::Pending => ob.verdict.is_none(),
+        State::Blocked => ob.refusal.is_some(),
+        _ => false,
     }
 }
 

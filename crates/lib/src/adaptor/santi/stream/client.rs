@@ -1,7 +1,7 @@
 use super::Open;
-use crate::adaptor::Event;
 use crate::adaptor::santi::http::{Client, Reply, brief};
 use crate::adaptor::santi::sse::Stream;
+use crate::adaptor::{Event, fault};
 use serde_json::Value;
 use std::io::Read;
 
@@ -16,6 +16,7 @@ impl Client {
             event @ Event::Exhausted(..) => event,
             Event::Unknown(d) => Event::Unknown(self.redact(d)),
             Event::Failed(d) => Event::Failed(self.redact(d)),
+            Event::Policy(d) => Event::Policy(self.redact(d)),
             Event::Limited(d) => Event::Limited(self.redact(d)),
             Event::Auth(d) => Event::Auth(self.redact(d)),
             Event::Closed => Event::Closed,
@@ -24,21 +25,12 @@ impl Client {
 
     pub(super) fn rejected(&self, reply: &Reply) -> Option<Event> {
         let body = self.redact(reply.body.chars().take(LIMIT as usize).collect());
+        let summary = format!("santi send HTTP {}: {}", reply.status, brief(&body));
         match reply.status {
             200..=299 => None,
-            401 | 403 => Some(Event::Auth(format!(
-                "santi send HTTP {}: {}",
-                reply.status,
-                brief(&body)
-            ))),
-            429 => Some(Event::Limited(format!(
-                "santi send HTTP 429: {}",
-                brief(&body)
-            ))),
-            code => Some(Event::Failed(format!(
-                "santi send HTTP {code}: {}",
-                brief(&body)
-            ))),
+            429 => Some(Event::Limited(summary)),
+            400..=499 => Some(fault::http(reply.status, summary, &body, "send")),
+            _ => Some(Event::Failed(summary)),
         }
     }
 

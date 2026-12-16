@@ -28,6 +28,24 @@ pub(super) fn examples(session: &mut Session) {
         ("usageLimitExceeded", "401", "limited"),
         ("unauthorized", "429", "auth"),
         ("cyberPolicy", "429", "policy"),
+        ("policy_violation", "Blocked by safety filter", "policy"),
+        ("PROHIBITED_CONTENT", "Response blocked", "policy"),
+        ("SAFETY", "blocked", "policy"),
+        (
+            "invalidPrompt",
+            "Prompt rejected due to safety guidelines",
+            "policy",
+        ),
+        (
+            "invalid_prompt",
+            "Invalid prompt: we've limited access to this content for safety reasons.",
+            "policy",
+        ),
+        (
+            "invalid_prompt",
+            "prompt must be a non-empty string",
+            "failed",
+        ),
     ] {
         let error = json!({"codexErrorInfo": code, "message": message});
         verdict(session, &error.to_string(), expected);
@@ -40,18 +58,63 @@ pub(super) fn examples(session: &mut Session) {
             "failed",
         ),
         (r#"{"rpc":{"code":-32603,"data":{"status":401}}}"#, "auth"),
+        (
+            r#"{"rpc":{"code":-32600,"data":{"error":{"type":"invalid_request_error","code":"invalid_prompt","message":"Invalid prompt: your prompt was flagged as potentially violating our usage policy."}}}}"#,
+            "policy",
+        ),
+        (
+            r#"{"rpc":{"code":-32600,"data":{"error":{"type":"invalid_request_error","code":"invalid_prompt","message":"missing required field: input"}}}}"#,
+            "failed",
+        ),
+        (
+            r#"{"rpc":{"code":-32600,"data":{"error":{"type":"invalid_request_error","message":"Output blocked by content filtering policy"}}}}"#,
+            "policy",
+        ),
+        (
+            r#"{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":503}},"message":"upstream moderation service 503"}"#,
+            "failed",
+        ),
+        (
+            r#"{"rpc":{"code":-32603,"data":{"httpStatusCode":429,"message":"moderation service rate limit exceeded"}}}"#,
+            "limited",
+        ),
+        (
+            r#"{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":429}},"message":"safety filter rate limit exceeded"}"#,
+            "limited",
+        ),
+        (
+            r#"{"rpc":{"code":-32600,"data":{"error":{"type":"invalid_request_error","code":"invalid_prompt","message":"Invalid type for safety_identifier"}}}}"#,
+            "failed",
+        ),
+        (
+            r#"{"rpc":{"code":-32600,"data":{"error":{"type":"invalid_request_error","code":"invalid_prompt","message":"Invalid value for safety settings"}}}}"#,
+            "failed",
+        ),
+        (
+            r#"{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":503}},"message":"moderation service unavailable"}"#,
+            "failed",
+        ),
     ] {
         verdict(session, error, expected);
     }
     let refusal = r#"{"message":"policy refusal: blocked"}"#;
     session.send(refusal).expect("send");
-    let expected = Event::Failed("policy refusal: blocked".to_owned());
-    assert_eq!(event(session), expected);
+    assert!(
+        matches!(event(session), Event::Policy(detail) if detail == "policy refusal [stage=turn/completed]: blocked")
+    );
     session.send(r#"{"hold":true}"#).expect("start");
     verdict(
         session,
         r#"{"code":403,"message":"safety system"}"#,
         "policy",
+    );
+    assert!(!session.busy());
+    session.send(r#"{"hold":true}"#).expect("start");
+    session
+        .send(r#"{"code":"invalid_prompt","message":"Invalid prompt: we've limited access to this content for safety reasons."}"#)
+        .expect("steer");
+    assert!(
+        matches!(event(session), Event::Policy(detail) if detail.contains("stage=turn/steer") && detail.contains("code=invalid_prompt"))
     );
     assert!(!session.busy());
 }
@@ -61,7 +124,7 @@ fn verdict(session: &mut Session, error: &str, expected: &str) {
     let kind = match event(session) {
         Event::Auth(_) => "auth",
         Event::Limited(_) => "limited",
-        Event::Failed(detail) if detail.starts_with("policy refusal:") => "policy",
+        Event::Policy(detail) if detail.starts_with("policy refusal") => "policy",
         Event::Failed(_) => "failed",
         other => panic!("unexpected event for {error}: {other:?}"),
     };

@@ -192,7 +192,11 @@ impl Grok {
         };
         if self.handoff.remove(&id) {
             if let Some(err) = msg.get("error") {
-                return Some(failure(err, Vendor::Grok));
+                let ev = failure(err, Vendor::Grok, "session/prompt");
+                if matches!(ev, Event::Policy(_)) {
+                    self.clear();
+                }
+                return Some(ev);
             }
             return Some(Event::Accepted("prompt handoff".to_owned()));
         }
@@ -201,7 +205,7 @@ impl Grok {
         }
         if let Some(err) = msg.get("error") {
             self.clear();
-            return Some(failure(err, Vendor::Grok));
+            return Some(failure(err, Vendor::Grok, "session/prompt"));
         }
         if !msg.get("result").is_some_and(Value::is_object) {
             return None;

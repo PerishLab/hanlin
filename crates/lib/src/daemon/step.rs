@@ -76,11 +76,10 @@ pub fn snapshot(store: &Store, formation: &str) -> Outcome<Frame> {
         .filter(|o| o.formation == formation && o.state == State::Pending)
         .cloned()
         .collect();
-    let held = store
-        .ledger
-        .obligations
-        .values()
-        .any(|ob| ob.formation == formation && ob.state == State::Blocked);
+    let held =
+        store.ledger.obligations.values().any(|ob| {
+            ob.formation == formation && ob.state == State::Blocked && ob.refusal.is_none()
+        });
     let posts: Vec<Post> = store
         .ledger
         .posts
@@ -152,6 +151,7 @@ pub fn failure(err: &Fault) -> (Delivery, String) {
     match classify(err.to_string()) {
         Event::Limited(d) => (Delivery::Limited, d),
         Event::Auth(d) => (Delivery::Auth, d),
+        Event::Policy(d) => (Delivery::Policy, d),
         Event::Failed(d) | Event::Unknown(d) => (Delivery::Failed, d),
         Event::Accepted(_)
         | Event::Started(_)

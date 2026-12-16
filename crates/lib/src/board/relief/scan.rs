@@ -253,7 +253,7 @@ fn current<'a>(form: &'a Formation, seat: &str) -> Option<&'a Binding> {
 fn terminal(delivery: Delivery) -> bool {
     matches!(
         delivery,
-        Delivery::Failed | Delivery::Limited | Delivery::Auth
+        Delivery::Failed | Delivery::Policy | Delivery::Limited | Delivery::Auth
     )
 }
 

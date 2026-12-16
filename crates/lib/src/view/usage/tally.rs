@@ -24,6 +24,7 @@ pub fn turn(stats: &mut Stats, obs: &Observation, comparison: Option<Comparable>
         }
         Delivery::Limited => stats.limited = stats.limited.saturating_add(1),
         Delivery::Failed => stats.failed = stats.failed.saturating_add(1),
+        Delivery::Policy => stats.policy = stats.policy.saturating_add(1),
         Delivery::Unknown => stats.unknown = stats.unknown.saturating_add(1),
         _ => {}
     }

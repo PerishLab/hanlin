@@ -2,6 +2,7 @@ mod finish;
 mod git;
 mod mention;
 mod notify;
+mod policy;
 pub mod prompt;
 mod provision;
 mod reroute;

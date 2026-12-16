@@ -125,6 +125,16 @@ impl Builder {
             if !desc.is_empty() {
                 parts.push(desc);
             }
+            if let Some(refusal) = &ob.refusal {
+                let mut note = String::from("策略拒绝(policy_refusal)");
+                if let Some(stage) = &refusal.stage {
+                    note.push_str(&format!(" stage={}", Text(stage).inline()));
+                }
+                if let Some(code) = &refusal.code {
+                    note.push_str(&format!(" code={}", Text(code).inline()));
+                }
+                parts.push(note);
+            }
             if let Some(reason) = &ob.verdict {
                 parts.push(format!("挂起原因：{}", Text(reason).preview(160)));
             }

@@ -11,6 +11,8 @@ use std::ffi::OsStr;
 use std::process::{Child, ChildStdin};
 use std::sync::mpsc::Receiver;
 
+const PROMPT: &str = "session/prompt";
+
 pub struct Agy {
     child: Child,
     stdin: ChildStdin,
@@ -211,17 +213,18 @@ impl Agy {
                 .and_then(|_| self.confirm(&msg));
         };
         if self.handoff.remove(&id) {
-            if let Some(err) = msg.get("error") {
-                return Some(failure(err, Vendor::Agy));
+            let ev = msg.get("error").map(|e| failure(e, Vendor::Agy, PROMPT));
+            if matches!(ev, Some(Event::Policy(_))) {
+                self.clear();
             }
-            return Some(Event::Accepted("prompt handoff".to_owned()));
+            return Some(ev.unwrap_or_else(|| Event::Accepted("prompt handoff".to_owned())));
         }
         if Some(id) != self.active {
             return None;
         }
         if let Some(err) = msg.get("error") {
             self.clear();
-            return Some(failure(err, Vendor::Agy));
+            return Some(failure(err, Vendor::Agy, PROMPT));
         }
         let result = msg.get("result").filter(|result| result.is_object())?;
         self.trace.acp(&msg);

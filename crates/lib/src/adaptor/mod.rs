@@ -13,8 +13,8 @@ use crate::error::{Class, Fault, Outcome};
 use crate::model::{Delivery, Policy, Usage, Vendor};
 use agy::Agy;
 use codex::Codex;
-pub(crate) use fault::classify;
-use fault::{failure, prefixed, report};
+pub(crate) use fault::{classify, metadata};
+use fault::{failure, report};
 use grok::Grok;
 pub use rpc::{annotate, isolated};
 use santi::Santi;
@@ -69,6 +69,7 @@ pub enum Event {
     Exhausted(Option<Usage>, Exhaustion),
     Unknown(String),
     Failed(String),
+    Policy(String),
     Limited(String),
     Auth(String),
     Closed,

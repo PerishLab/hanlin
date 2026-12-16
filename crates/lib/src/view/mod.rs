@@ -72,7 +72,7 @@ impl Store {
             Delivery::Completed if active && continuing => Activity::Waiting,
             Delivery::Completed => Activity::Idle,
             Delivery::Started | Delivery::Queued | Delivery::Accepted => entry.activity,
-            Delivery::Limited | Delivery::Auth => Activity::Waiting,
+            Delivery::Limited | Delivery::Auth | Delivery::Policy => Activity::Waiting,
             Delivery::Unknown | Delivery::Failed => Activity::Unknown,
         };
         match item.delivery {
@@ -238,7 +238,11 @@ fn submitted(ob: &Obligation) -> bool {
 pub(crate) fn abnormal(delivery: Delivery) -> bool {
     matches!(
         delivery,
-        Delivery::Unknown | Delivery::Failed | Delivery::Limited | Delivery::Auth
+        Delivery::Unknown
+            | Delivery::Failed
+            | Delivery::Policy
+            | Delivery::Limited
+            | Delivery::Auth
     )
 }
 

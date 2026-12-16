@@ -94,6 +94,7 @@ impl Santi {
             }
             Event::Unknown(_)
             | Event::Failed(_)
+            | Event::Policy(_)
             | Event::Limited(_)
             | Event::Exhausted(..)
             | Event::Auth(_)

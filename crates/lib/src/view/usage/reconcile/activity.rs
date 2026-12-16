@@ -71,7 +71,11 @@ impl<'a> History<'a> {
                 }
                 attribution
             }
-            Delivery::Failed | Delivery::Unknown | Delivery::Limited | Delivery::Auth => {
+            Delivery::Failed
+            | Delivery::Policy
+            | Delivery::Unknown
+            | Delivery::Limited
+            | Delivery::Auth => {
                 self.active.remove(&key);
                 if let Some(id) = obligation {
                     self.origin.entry(id).or_insert((obs.binding, obs.id));

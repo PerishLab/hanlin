@@ -1,5 +1,6 @@
 use super::Codex;
-use crate::adaptor::{Event, failure, prefixed, report};
+use crate::adaptor::fault::prefixed;
+use crate::adaptor::{Event, failure, report};
 use crate::model::Vendor;
 use serde_json::Value;
 use std::mem;
@@ -96,7 +97,8 @@ impl Codex {
                 self.turn = None;
                 self.steers.clear();
                 self.release();
-                self.ready.push_back(failure(err, Vendor::Codex));
+                self.ready
+                    .push_back(failure(err, Vendor::Codex, "turn/start"));
                 return self.ready.pop_front();
             }
             self.release();
@@ -118,8 +120,8 @@ impl Codex {
         }
         let saved = self.steers.remove(&id)?;
         if let Some(error) = msg.get("error") {
-            let event = failure(error, Vendor::Codex);
-            if !matches!(&event, Event::Failed(detail) if !prefixed(detail)) {
+            let event = failure(error, Vendor::Codex, "turn/steer");
+            if !matches!(&event, Event::Failed(_)) {
                 self.clear();
                 return Some(event);
             }
@@ -206,5 +208,5 @@ fn rejected(status: &str, error: &Value) -> Event {
         (None, Some(a)) => format!("turn {status}: {a}"),
         (None, None) => format!("turn {status}"),
     };
-    report(detail, error, Vendor::Codex)
+    report(detail, error, Vendor::Codex, "turn/completed")
 }

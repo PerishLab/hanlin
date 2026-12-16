@@ -48,7 +48,11 @@ pub(super) fn confirmed<'a>(
 fn terminal(delivery: Delivery) -> bool {
     matches!(
         delivery,
-        Delivery::Completed | Delivery::Failed | Delivery::Limited | Delivery::Auth
+        Delivery::Completed
+            | Delivery::Failed
+            | Delivery::Policy
+            | Delivery::Limited
+            | Delivery::Auth
     )
 }
 
