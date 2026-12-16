@@ -1,6 +1,7 @@
 mod chain;
 mod evidence;
 mod text;
+mod timeline;
 
 use super::Probe;
 use crate::model::{Duty, Formation, Ledger, Obligation, State};
@@ -10,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use chain::{Actions, Chain, Handoff, Outcome, Span};
 pub use evidence::{Actor, Attempt, Entry, Event, Kind, Link, Receipt, Reroute, Signal};
+pub use timeline::{Endpoint, Interval, Timeline};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Responsibility {

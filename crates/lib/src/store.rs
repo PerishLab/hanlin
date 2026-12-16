@@ -1,6 +1,6 @@
 use crate::error::{Class, Fault, Outcome};
 use crate::model::wire::{VERSION, decode, encode};
-use crate::model::{Caller, Formation, Held, Ledger, Status};
+use crate::model::{Caller, Change, Formation, Held, Ledger, Status, Transition, epoch};
 use radicula_lock::file::{Gate, Permit};
 use radicula_lock::{Policy, Wait};
 use std::fmt::Display;
@@ -68,6 +68,25 @@ impl Store {
     pub fn allocate(&mut self) -> u64 {
         self.ledger.counter = self.ledger.counter.saturating_add(1);
         self.ledger.counter
+    }
+
+    pub(crate) fn transition(
+        &mut self,
+        obligation: u64,
+        binding: Option<u64>,
+        change: Change,
+    ) -> Outcome<u64> {
+        let at = epoch(std::time::SystemTime::now())
+            .ok_or_else(|| Fault::new(Class::State, "transition time unavailable"))?;
+        let id = self.allocate();
+        self.ledger.transitions.push(Transition {
+            id,
+            obligation,
+            binding,
+            at,
+            change,
+        });
+        Ok(id)
     }
 
     pub fn exclusive(home: &Path, name: &str) -> Outcome<Gate> {

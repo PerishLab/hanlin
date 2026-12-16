@@ -1,5 +1,5 @@
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Obligation, Post, State};
+use crate::model::{Change, Obligation, Post, State};
 use crate::store::Store;
 
 pub struct Block {
@@ -36,7 +36,8 @@ impl Store {
         {
             return Err(Fault::new(Class::Missing, "unknown post in formation"));
         }
-        ob.blocks.insert(self.allocate(), reason.to_owned());
+        let id = self.transition(ob.id, Some(req.binding), Change::Blocked)?;
+        ob.blocks.insert(id, reason.to_owned());
         ob.state = State::Blocked;
         ob.verdict = Some(reason.to_owned());
         ob.prior = ob.post;
@@ -45,7 +46,8 @@ impl Store {
         Ok(ob)
     }
 
-    pub(super) fn resume(&mut self, post: &Post, recipient: Option<u64>) {
+    pub(super) fn resume(&mut self, post: &Post, recipient: Option<u64>) -> Outcome<()> {
+        let mut resumed = Vec::new();
         for ob in
             self.ledger.obligations.values_mut().filter(|ob| {
                 ob.formation == post.formation && recipient.is_none_or(|id| ob.id == id)
@@ -55,6 +57,11 @@ impl Store {
                 continue;
             }
             if ob.state == State::Blocked && ob.refusal.is_none() {
+                let binding = self.ledger.formations[&ob.formation]
+                    .seats
+                    .get(&ob.seat)
+                    .and_then(|seat| seat.current);
+                resumed.push((ob.id, binding, ob.blocks.keys().next_back().copied()));
                 ob.state = State::Pending;
                 ob.verdict = None;
                 ob.post = ob.prior.take();
@@ -63,5 +70,16 @@ impl Store {
                 ob.resume = Some(post.sequence);
             }
         }
+        for (id, binding, block) in resumed {
+            self.transition(
+                id,
+                binding,
+                Change::Resumed {
+                    block,
+                    post: Some(post.sequence),
+                },
+            )?;
+        }
+        Ok(())
     }
 }

@@ -126,7 +126,13 @@ fn contrast() {
         assert_eq!(chain.span.bound, Some(50));
         assert_eq!(chain.span.source, Some(review));
         assert_eq!(chain.span.elapsed, Some(40));
-        assert!(chain.span.verdict.is_none());
+        let decision = s
+            .ledger()
+            .transitions
+            .iter()
+            .find(|e| e.obligation == review)
+            .unwrap();
+        assert_eq!(chain.span.verdict, Some(decision.at));
         let pending = &view.chains[1];
         assert_eq!(pending.original, blocked);
         assert_eq!(pending.outcome, Outcome::Unsettled);

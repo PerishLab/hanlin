@@ -1,6 +1,6 @@
 use super::{Draft, Submit};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Duty, Obligation, State};
+use crate::model::{Change, Duty, Obligation, State};
 use crate::store::Store;
 
 impl Store {
@@ -64,6 +64,7 @@ impl Store {
                 None => ob.post,
             };
             ob.state = State::Submitted;
+            self.transition(ob.id, ob.author, Change::Submitted)?;
         }
         self.ledger.obligations.insert(ob.id, ob.clone());
         self.retire(&ob.formation, &ob.seat, Some(req.binding), ob.id);

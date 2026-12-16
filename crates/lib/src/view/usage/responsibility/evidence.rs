@@ -1,4 +1,5 @@
 use super::super::scope;
+use super::timeline::{History, Timeline};
 use crate::model::{
     Binding, Delivery, Disposition, Duty, Formation, Ledger, Lifecycle, Obligation, Observation,
     Post, Relief, State,
@@ -13,6 +14,7 @@ pub(super) struct Evidence<'a> {
     observations: BTreeMap<u64, Vec<&'a Observation>>,
     reroutes: BTreeMap<u64, Vec<Reroute>>,
     reliefs: BTreeMap<u64, &'a Relief>,
+    history: History,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -27,6 +29,8 @@ pub struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub continues: Option<u64>,
     pub created: Option<u64>,
+    #[serde(flatten)]
+    pub timeline: Timeline,
     pub open: bool,
     #[serde(rename = "active_binding")]
     pub active: Option<u64>,
@@ -194,6 +198,7 @@ impl<'a> Evidence<'a> {
             observations,
             reroutes,
             reliefs,
+            history: History::new(book, &form.id),
         }
     }
 
@@ -231,6 +236,7 @@ impl<'a> Evidence<'a> {
         for attempt in attempts.values_mut() {
             attempt.observations.sort_by_key(|obs| obs.id);
         }
+        let attempts: Vec<_> = attempts.into_values().collect();
         Entry {
             id: ob.id,
             seat: ob.seat.clone(),
@@ -240,11 +246,12 @@ impl<'a> Evidence<'a> {
             investigation: ob.investigation,
             continues: ob.continuation.as_ref().map(|link| link.predecessor),
             created: ob.created,
+            timeline: self.history.timeline(ob, &attempts),
             open: super::open(ob),
             active,
             submission: submission.map(|b| b.id),
             judge,
-            attempts: attempts.into_values().collect(),
+            attempts,
             posts: self.references(ob),
             reroutes: self.reroutes.get(&ob.id).cloned().unwrap_or_default(),
             basis: self.reliefs.get(&ob.id).map(|item| Basis {
@@ -331,22 +338,4 @@ fn attempt(binding: &Binding, submitted: bool) -> Attempt {
 
 fn binding<'a>(form: &'a Formation, seat: &str, id: u64) -> Option<&'a Binding> {
     form.seats.get(seat)?.history.iter().find(|b| b.id == id)
-}
-
-impl Entry {
-    pub(super) fn attempts(&self) -> impl Iterator<Item = &Attempt> + Clone {
-        self.attempts
-            .iter()
-            .filter(|attempt| self.submission.is_none_or(|id| attempt.binding <= id))
-    }
-
-    pub(super) fn worked(&self) -> bool {
-        self.attempts().any(|attempt| {
-            attempt.submitted
-                || attempt
-                    .observations
-                    .iter()
-                    .any(|obs| matches!(obs.delivery, Delivery::Started | Delivery::Completed))
-        })
-    }
 }
