@@ -23,7 +23,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-fn initrepo(cwd: &Path) -> (String, String) {
+fn initrepo(cwd: &Path) -> (String, String, String) {
     git(cwd, &["init"]);
     git(cwd, &["config", "user.name", "Hanlin Test"]);
     git(cwd, &["config", "user.email", "hanlin@example.com"]);
@@ -33,7 +33,8 @@ fn initrepo(cwd: &Path) -> (String, String) {
     git(cwd, &["commit", "-m", "initial"]);
     let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
     let sha: String = git(cwd, &["rev-parse", "HEAD"]).chars().take(12).collect();
-    (branch, sha)
+    let tree = git(cwd, &["--no-optional-locks", "write-tree"]);
+    (branch, sha, tree)
 }
 
 #[test]
@@ -41,7 +42,7 @@ fn snapshot() {
     let home = tempdir().expect("home");
     let repo = tempdir().expect("repo");
     let plain = tempdir().expect("plain");
-    let (branch, sha) = initrepo(repo.path());
+    let (branch, sha, tree) = initrepo(repo.path());
     let ob = Store::mutate(home.path(), |s| {
         s.create(
             "f-git",
@@ -80,7 +81,7 @@ fn snapshot() {
     );
     assert!(clean.contains(&format!("- Target cwd: {}", repo.path().display())));
     assert!(clean.contains(&format!(
-        "- Git snapshot: branch `{branch}`, HEAD `{sha}`, staged 0, unstaged 0, untracked 0"
+        "- Git snapshot: branch `{branch}`, HEAD `{sha}`, tree `{tree}`, staged 0, unstaged 0, untracked 0"
     )));
     assert!(clean.contains("- Triggering post: #7"));
     assert!(!repo.path().join(".git/index.lock").exists());
@@ -91,6 +92,8 @@ fn snapshot() {
     fs::write(repo.path().join("other.txt"), "unstaged\n").expect("edit other");
     fs::write(repo.path().join("scratch.txt"), "untracked\n").expect("write untracked");
 
+    let next = git(repo.path(), &["--no-optional-locks", "write-tree"]);
+    assert_ne!(next, tree);
     let dirty = brief(
         &ctx,
         &ob,
@@ -100,7 +103,7 @@ fn snapshot() {
         }),
     );
     assert!(dirty.contains(&format!(
-        "- Git snapshot: branch `{branch}`, HEAD `{sha}`, staged 2, unstaged 1, untracked 1"
+        "- Git snapshot: branch `{branch}`, HEAD `{sha}`, tree `{next}`, staged 2, unstaged 1, untracked 1"
     )));
     assert!(!repo.path().join(".git/index.lock").exists());
 
