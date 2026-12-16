@@ -24,7 +24,7 @@ const FILEMASK: u64 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 14);
 const READEXEC: u64 = (1 << 0) | (1 << 2) | (1 << 3);
 
 const SYSTEMRO: &[&str] = &[
-    "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/var", "/run", "/sys", "/proc",
+    "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/run", "/sys", "/proc",
 ];
 const SYSTEMRW: &[&str] = &["/tmp", "/var/tmp", "/dev"];
 const HOMERO: &[&str] = &[
@@ -85,6 +85,11 @@ unsafe extern "C" {
 }
 
 pub(super) fn apply(cmd: &mut Command, cwd: &Path, vars: &BTreeMap<String, String>) {
+    let roots: Vec<&Path> = SYSTEMRW.iter().map(Path::new).collect();
+    scoped(cmd, cwd, vars, &roots);
+}
+
+fn scoped(cmd: &mut Command, cwd: &Path, vars: &BTreeMap<String, String>, writable: &[&Path]) {
     if disabled(vars) {
         return;
     }
@@ -93,7 +98,7 @@ pub(super) fn apply(cmd: &mut Command, cwd: &Path, vars: &BTreeMap<String, Strin
         return;
     }
     let handled = mask(abi);
-    let rules = collect(cwd, vars, handled);
+    let rules = collect(cwd, vars, handled, writable);
     if rules.is_empty() {
         return;
     }
@@ -126,14 +131,19 @@ fn lookup(vars: &BTreeMap<String, String>, key: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn collect(cwd: &Path, vars: &BTreeMap<String, String>, handled: u64) -> Vec<Rule> {
+fn collect(
+    cwd: &Path,
+    vars: &BTreeMap<String, String>,
+    handled: u64,
+    writable: &[&Path],
+) -> Vec<Rule> {
     let mut rules = Vec::new();
     let ro = READEXEC & handled;
     for path in SYSTEMRO {
         push(&mut rules, Path::new(path), ro, handled);
     }
-    for path in SYSTEMRW {
-        push(&mut rules, Path::new(path), handled, handled);
+    for path in writable {
+        push(&mut rules, path, handled, handled);
     }
     let work = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     push(&mut rules, &work, handled, handled);

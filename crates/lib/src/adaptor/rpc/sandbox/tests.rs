@@ -7,18 +7,14 @@ fn restrict() {
     if abi <= 0 {
         return;
     }
-    let exe = env::current_exe().expect("exe");
-    let base = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("target")
-        .to_path_buf();
-    let dir = tempfile::tempdir_in(&base).expect("tempdir");
+    let dir = tempdir().expect("tempdir");
     let home = dir.path().join("home");
     let work = dir.path().join("work");
+    let temp = dir.path().join("tmp");
     let ssh = home.join(".ssh");
     let vault = home.join(".runseal");
     fs::create_dir_all(&work).expect("work");
+    fs::create_dir_all(&temp).expect("tmp");
     fs::create_dir_all(&ssh).expect("ssh");
     fs::create_dir_all(&vault).expect("vault");
     let key = ssh.join("id_ed25519");
@@ -36,7 +32,10 @@ fn restrict() {
         &format!("work = pathlib.Path({:?})", work.to_string_lossy()),
         "(work / 'ok.txt').write_text('yes')",
         "assert (work / 'ok.txt').read_text() == 'yes'",
-        "tmp = pathlib.Path('/tmp') / f'hl-ll-{os.getpid()}'",
+        &format!(
+            "tmp = pathlib.Path({:?}) / f'hl-ll-{{os.getpid()}}'",
+            temp.to_string_lossy()
+        ),
         "tmp.write_text('tmp')",
         "tmp.unlink()",
         "assert os.listdir('/usr')",
@@ -61,7 +60,8 @@ fn restrict() {
     ];
     let mut cmd = Command::new("python3");
     cmd.arg("-c").arg(lines.join("\n")).current_dir(&work);
-    apply(&mut cmd, &work, &vars);
+    let roots = [temp.as_path(), Path::new("/dev")];
+    scoped(&mut cmd, &work, &vars, &roots);
     let out = cmd.output().expect("spawn");
     assert!(
         out.status.success(),
