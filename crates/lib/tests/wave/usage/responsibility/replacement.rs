@@ -126,7 +126,14 @@ fn replacement() {
         assert_eq!(chain.transfers, 3);
         assert_eq!(chain.span.dispatch.as_ref().expect("dispatch").at, Some(20));
         assert_eq!(chain.span.start.as_ref().expect("start").at, Some(21));
-        assert_eq!(chain.span.verdict, None);
+        let decision = s
+            .ledger()
+            .transitions
+            .iter()
+            .rev()
+            .find(|e| e.obligation == original)
+            .unwrap();
+        assert_eq!(chain.span.verdict, Some(decision.at));
         let work = &chain.obligations[0];
         assert_eq!(work.active, None);
         assert_eq!(

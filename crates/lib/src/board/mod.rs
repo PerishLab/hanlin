@@ -111,7 +111,7 @@ impl Store {
             reply: draft.reply,
         };
         self.ledger.posts.push(post.clone());
-        self.resume(&post, recipient);
+        self.resume(&post, recipient)?;
         if post.reply {
             self.route(&post)?;
         } else {

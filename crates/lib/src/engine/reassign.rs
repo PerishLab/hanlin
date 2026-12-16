@@ -6,7 +6,7 @@ use super::supply::Offer;
 use super::{Profile, Request, Supply, verifier};
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{
-    Constraint, Obligation, Observation, Plan, Reassignment, Seat, Snapshot, State,
+    Change, Constraint, Obligation, Observation, Plan, Reassignment, Seat, Snapshot, State,
 };
 use crate::store::Store;
 use crate::view::hash::digest256;
@@ -78,6 +78,12 @@ impl Store {
             ob.state = State::Pending;
             ob.verdict = None;
             ob.refusal = None;
+            let block = ob.blocks.keys().next_back().copied();
+            self.transition(
+                plan.obligation,
+                Some(binding.id),
+                Change::Resumed { block, post: None },
+            )?;
         }
         let receipt = Reassignment {
             plan,

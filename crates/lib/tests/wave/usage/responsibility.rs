@@ -11,6 +11,7 @@ use std::path::Path;
 mod continuity;
 mod contrast;
 mod replacement;
+mod timeline;
 
 struct Fixture<'a>(&'a mut Store);
 

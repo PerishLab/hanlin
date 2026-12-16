@@ -1,6 +1,6 @@
 use super::{Draft, Review, Task};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Dispatch, Duty, Obligation, State};
+use crate::model::{Change, Dispatch, Duty, Obligation, State};
 use crate::store::Store;
 use std::collections::BTreeSet;
 
@@ -73,16 +73,18 @@ impl Store {
             .against
             .and_then(|id| self.ledger.obligations.get(&id))
             .and_then(|o| o.artifact.clone());
-        let next = if req.approved {
-            State::Approved
+        let target = item.against;
+        let (next, change) = if req.approved {
+            (State::Approved, Change::Approved { target })
         } else {
-            State::Rejected
+            (State::Rejected, Change::Rejected { target })
         };
         let basis = if req.approved {
             self.approval(self.origin(&item.form, item.id)?, req.binding)?
         } else {
             None
         };
+        self.transition(item.id, req.binding, change)?;
         let updated = {
             let ob = self
                 .ledger

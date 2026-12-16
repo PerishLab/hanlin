@@ -3,7 +3,8 @@ use hanlin::board::{Draft, Review, Submit, Task};
 use hanlin::daemon::{Config, serve};
 use hanlin::engine::Reassign;
 use hanlin::model::{
-    Blockage, Caller, Constraint, Delivery, Duty, Lifecycle, Obligation, State, Tier, Vendor,
+    Blockage, Caller, Change, Constraint, Delivery, Duty, Lifecycle, Obligation, State, Tier,
+    Vendor,
 };
 use hanlin::store::Store;
 use hanlin::view::settled;
@@ -241,6 +242,7 @@ fn quarantine() {
         };
         let plan = s.preview(&req)?;
         let receipt = s.reassign(&req, &plan.confirmation)?;
+        assert_eq!(s.reassign(&req, &plan.confirmation)?, receipt);
         Ok(receipt.binding)
     })
     .expect("reassign to grok");
@@ -250,6 +252,15 @@ fn quarantine() {
     assert_eq!(moved.state, State::Pending);
     assert!(moved.refusal.is_none());
     assert!(moved.verdict.is_none());
+    let [_, block, resume] = reassigned.ledger().transitions.as_slice() else {
+        panic!("expected one submission and one block/resume pair");
+    };
+    assert_eq!((block.obligation, resume.obligation), (oid, oid));
+    assert_eq!((block.binding, resume.binding), (Some(first), Some(next)));
+    assert_eq!(block.change, Change::Blocked);
+    assert!(
+        matches!(resume.change, Change::Resumed { block: Some(id), post: None } if id == block.id)
+    );
 
     thread::scope(|scope| {
         let runner = scope.spawn(|| run(dir.path(), &tree));

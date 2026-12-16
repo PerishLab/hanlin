@@ -1,4 +1,5 @@
 use super::evidence::{Actor, Entry, Event, Evidence, Kind, Link};
+use super::{Attempt, Endpoint, Interval};
 use crate::model::{Delivery, Duty, Obligation, State};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -75,6 +76,8 @@ pub struct Span {
     pub start: Option<Event>,
     #[serde(rename = "last_required_verdict_at")]
     pub verdict: Option<u64>,
+    #[serde(rename = "enrollment_to_verdict")]
+    pub delivery: Interval,
     #[serde(rename = "verdict_lower_bound_obligation")]
     pub source: Option<u64>,
     #[serde(rename = "verdict_at_least")]
@@ -218,22 +221,43 @@ fn span(root: &Entry, obligations: &[Entry], settled: bool) -> Span {
                 at: obs.at,
             })
     };
+    let required = obligations
+        .iter()
+        .filter(|ob| matches!(ob.duty, Duty::Implement | Duty::Repair | Duty::Verify))
+        .filter(|ob| matches!(ob.state, State::Approved | State::Rejected));
     let bound = settled
         .then(|| {
-            obligations
-                .iter()
-                .filter(|ob| matches!(ob.duty, Duty::Implement | Duty::Repair | Duty::Verify))
-                .filter(|ob| matches!(ob.state, State::Approved | State::Rejected))
+            required
+                .clone()
                 .filter_map(|ob| Some((ob.created?, ob.id)))
                 .max()
         })
         .flatten();
     let (bound, source) = bound.unzip();
+    let open = obligations
+        .iter()
+        .any(|ob| ob.duty != Duty::Decide && (ob.open || ob.state == State::Submitted));
+    let verdict = (settled && !open && required.clone().all(|ob| ob.timeline.verdict.is_some()))
+        .then(|| {
+            required
+                .filter_map(|ob| ob.timeline.verdict)
+                .max_by_key(|e| e.id)
+        })
+        .flatten();
     Span {
         enrollment: root.created,
         dispatch: first(|obs| obs.kind == Kind::Dispatch),
         start: first(|obs| obs.delivery == Delivery::Started),
-        verdict: None,
+        verdict: verdict.and_then(|e| e.at),
+        delivery: Interval::new(
+            "enrollment_to_verdict",
+            Some(Endpoint {
+                id: root.id,
+                at: root.created,
+            }),
+            verdict,
+            open,
+        ),
         source,
         bound,
         elapsed: bound
@@ -252,4 +276,22 @@ fn resumes(obligations: &[Entry], actor: Actor) -> Vec<u64> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
+}
+
+impl Entry {
+    pub(super) fn attempts(&self) -> impl Iterator<Item = &Attempt> + Clone {
+        self.attempts
+            .iter()
+            .filter(|attempt| self.submission.is_none_or(|id| attempt.binding <= id))
+    }
+
+    pub(super) fn worked(&self) -> bool {
+        self.attempts().any(|attempt| {
+            attempt.submitted
+                || attempt
+                    .observations
+                    .iter()
+                    .any(|obs| matches!(obs.delivery, Delivery::Started | Delivery::Completed))
+        })
+    }
 }

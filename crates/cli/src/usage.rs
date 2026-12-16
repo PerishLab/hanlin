@@ -59,6 +59,12 @@ Responsibility enrolls original implementations by creation time and follows the
 through the current ledger, including later work and verdicts. Missing enrollment times are
 listed separately when bounds are supplied. Vendor/tier and turn-time filters keep their
 existing meaning for usage and first pass. Responsibility follows the whole enrolled chain.
+Only effective submissions, blocks, resumes and judgments write transition facts in the
+same ledger transaction. Wall time uses Unix epoch milliseconds. Ledger IDs order events
+even at equal times. Intervals are computed (including 0 ms), open (waiting for an end),
+missing (incomplete evidence) or clock_regression (end before start). Historical endpoints
+are never backfilled. Waits can overlap other intervals. Do not sum them for delivery time.
+The enrollment_to_verdict interval uses the last required judgment in ledger order.
 --original limits the report to one original Implement, including its reviews, repairs,
 continuations and investigations. The formation can be inferred. Time bounds enroll the
 original, then the report reads all directly linked receipts by historical binding. Each

@@ -29,7 +29,12 @@ fn continuation(fixture: &mut Fixture<'_>, predecessor: u64, reason: &str) -> Ou
         .map(|ob| ob.id)
 }
 
-fn review(fixture: &mut Fixture<'_>, target: u64, detail: &str, approve: bool) -> Outcome<u64> {
+pub(super) fn review(
+    fixture: &mut Fixture<'_>,
+    target: u64,
+    detail: &str,
+    approve: bool,
+) -> Outcome<u64> {
     let reviewer = fixture
         .0
         .inspect("f1")?

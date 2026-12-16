@@ -1,4 +1,5 @@
-use super::{Entry, Event, Responsibility, Signal};
+use super::{Endpoint, Entry, Event, Interval, Responsibility, Signal};
+use crate::model::Change;
 use crate::view::format;
 
 impl Responsibility {
@@ -27,6 +28,7 @@ impl Responsibility {
                 number(span.bound), number(span.source),
                 number(span.elapsed)
             ));
+            lines.push(interval(&span.delivery, "  "));
             lines.push(format!(
                 "    first_result={} final_result={} open_obligations={:?}",
                 state(chain.initial),
@@ -78,6 +80,26 @@ fn obligation(lines: &mut Vec<String>, ob: &Entry, indent: &str) {
     if let Some(binding) = ob.judge {
         lines.push(format!("{indent}  judgment_binding=#{binding}"));
     }
+    for item in &ob.timeline.transitions {
+        let change = match item.change {
+            Change::Submitted => "submitted".to_owned(),
+            Change::Blocked => "blocked".to_owned(),
+            Change::Resumed { block, post } => {
+                format!("resumed block={} post={}", number(block), number(post))
+            }
+            Change::Approved { target } => format!("approved target={}", number(target)),
+            Change::Rejected { target } => format!("rejected target={}", number(target)),
+        };
+        lines.push(format!(
+            "{indent}  transition=#{} binding={} at={} kind={change}",
+            item.id,
+            number(item.binding),
+            item.at
+        ));
+    }
+    for span in &ob.timeline.intervals {
+        lines.push(interval(span, indent));
+    }
     for attempt in &ob.attempts {
         let events: Vec<_> = attempt
             .observations
@@ -115,6 +137,23 @@ fn obligation(lines: &mut Vec<String>, ob: &Entry, indent: &str) {
             relief.id, relief.substitute, relief.formation, relief.reason
         ));
     }
+}
+
+fn interval(span: &Interval, indent: &str) -> String {
+    let endpoint = |point: Option<Endpoint>| {
+        point.map_or_else(
+            || "unknown".to_owned(),
+            |p| format!("#{}@{}", p.id, number(p.at)),
+        )
+    };
+    format!(
+        "{indent}  interval={} start={} end={} state={} duration_ms={}",
+        span.kind,
+        endpoint(span.start),
+        endpoint(span.end),
+        span.state,
+        number(span.duration)
+    )
 }
 
 fn post(post: &Signal) -> String {
