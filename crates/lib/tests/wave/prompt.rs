@@ -59,6 +59,14 @@ fn verification() {
     assert!(!text.contains("Complete the work directly in the workspace."));
     assert!(!text.contains("git add"));
     assert!(text.contains("non-destructively without modifying tracked source files under review"));
+    assert!(text.contains("git --no-optional-locks write-tree"));
+    assert!(text.contains("unstaged == 0"));
+    assert!(text.contains("untracked == 0"));
+    assert!(text.contains("git diff --cached"));
+    assert!(text.contains("Do not run `plumb guard`, full-workspace `--release` builds"));
+    assert!(text.contains("SHA-256"));
+    assert!(text.contains("mtime >="));
+    assert!(text.contains("positive witness probe"));
     assert!(
         text.contains("stated task, acceptance criteria, claimed boundary, and repository gates")
     );
@@ -70,18 +78,23 @@ fn verification() {
     let mut implementation = ob;
     implementation.duty = Duty::Implement;
     let impltext = brief(&ctx, &implementation, None);
-    assert!(impltext.contains("Complete the work directly in the workspace."));
-    assert!(impltext.contains("git add"));
-    assert!(impltext.contains("before running final repository verification checks"));
-    assert!(impltext.contains("staged and uncommitted when settling the obligation"));
-
-    let mut repairob = implementation;
-    repairob.duty = Duty::Repair;
-    let repair = brief(&ctx, &repairob, None);
-    assert!(repair.contains("Complete the work directly in the workspace."));
-    assert!(repair.contains("git add"));
-    assert!(repair.contains("before running final repository verification checks"));
-    assert!(repair.contains("staged and uncommitted when settling the obligation"));
+    for body in [&impltext, &{
+        let mut repairob = implementation.clone();
+        repairob.duty = Duty::Repair;
+        brief(&ctx, &repairob, None)
+    }] {
+        assert!(body.contains("Complete the work directly in the workspace."));
+        assert!(body.contains("2 consecutive attempts on the same compile/gate hypothesis"));
+        assert!(
+            body.contains("2 consecutive rounds rotating across different compiler/gate rules")
+        );
+        assert!(body.contains("minimal consumer before running throughput benchmarks"));
+        assert!(body.contains("git add"));
+        assert!(body.contains("before running final repository verification checks"));
+        assert!(body.contains("staged and uncommitted when settling the obligation"));
+        assert!(body.contains("git --no-optional-locks write-tree"));
+        assert!(body.contains("do not run `plumb guard` unless the task explicitly asks for it"));
+    }
 }
 
 #[test]

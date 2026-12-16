@@ -1,4 +1,5 @@
 mod decision;
+mod steps;
 
 pub(super) use decision::Brief;
 
@@ -167,50 +168,11 @@ pub fn brief(ctx: &Envelope<'_>, ob: &Obligation, origin: Option<Origin<'_>>) ->
         ),
     };
     let pause = pause(&cli, ob.id, ctx.binding);
+    let texts = (cli.as_str(), action.as_str(), pause.as_str());
     match ob.duty {
-        Duty::Decide => format!(
-            "{header}\n\n\
-             Steps:\n\
-             1. Read the triggering board post and unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
-             2. Submit your answer when ready. This records the board reply and settles the obligation:\n\
-                `{action}`\n\
-             {pause}",
-            ctx.formation, ctx.seat, ctx.formation,
-        ),
-        Duty::Verify => format!(
-            "{header}\n\n\
-             Steps:\n\
-             1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
-             2. Inspect the workspace and run verification checks non-destructively without modifying tracked source files under review.\n\
-             3. Anchor judgment strictly to the stated task, acceptance criteria, claimed boundary, and repository gates: reject (`--approved false --repair {owner}`) only for concrete defects, regressions, out-of-claim edits, or unmet requirements/gate failures.\n\
-             4. Do not block approval on out-of-scope enhancements, speculative refactors, or optional follow-up ideas; record non-blocking suggestions for `@coordinator` in the board post while settling `--approved true`.\n\
-             5. Before approval, refresh any common decision comparison with `{cli} obligation read --obligation {}` and compare it with the artifact you inspected.\n\
-             6. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-             7. When review is complete, settle the obligation before ending your turn:\n\
-                `{action}`\n\
-             (When approving as verifier, omit `--repair {owner}`.)\n\
-             {pause}",
-            ctx.formation,
-            ctx.seat,
-            ctx.formation,
-            ob.id,
-            ctx.formation,
-            ctx.seat,
-            ctx.binding,
-            ob.id,
-        ),
-        Duty::Implement | Duty::Repair => format!(
-            "{header}\n\n\
-             Steps:\n\
-             1. Optional unread context: `{cli} inbox --formation {} --reader {} --ack` (or re-read any historical post `#<seq>` read-only via `{cli} read --formation {} --sequence <seq>`)\n\
-             2. Complete the work directly in the workspace.\n\
-             3. When the task asks to leave changes uncommitted in a Git worktree for coordinator landing/proof, stage all intended modifications and new files (`git add`) before running final repository verification checks, and leave them staged and uncommitted when settling the obligation.\n\
-             4. Publish a concise evidence post: `{cli} post --formation {} --author {} --binding {} --key ob-{}-done --body \"<summary>\"`\n\
-             5. When work is complete, settle the obligation before ending your turn:\n\
-                `{action}`\n\
-             {pause}",
-            ctx.formation, ctx.seat, ctx.formation, ctx.formation, ctx.seat, ctx.binding, ob.id,
-        ),
+        Duty::Decide => steps::decide(ctx, &header, texts),
+        Duty::Verify => steps::verify(ctx, (ob.id, owner, &header), texts),
+        Duty::Implement | Duty::Repair => steps::author(ctx, (ob.id, &header), texts),
     }
 }
 
