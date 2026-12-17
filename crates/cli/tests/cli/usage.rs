@@ -1,3 +1,5 @@
+mod delay;
+
 use super::*;
 use hanlin::model::{Delivery, Observation, Usage};
 use hanlin::store::Store;

@@ -10,6 +10,7 @@ use std::path::Path;
 
 mod continuity;
 mod contrast;
+mod delay;
 mod replacement;
 mod timeline;
 
