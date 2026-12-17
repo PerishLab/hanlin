@@ -1,6 +1,7 @@
 mod assist;
 mod evaluation;
 mod material;
+mod quota;
 mod roster;
 mod work;
 pub use assist::guard;
@@ -118,6 +119,7 @@ impl Dispatcher {
                 self.mutate(|s| s.observe(obs))
             }
             Command::Status { formation } => self.query(|s| s.inspect(&formation)),
+            Command::Quota { account } => quota::run(account, self.pretty),
             cmd @ Command::Usage { .. } => crate::usage::run(&self.dir, self.pretty, cmd),
             other => control(&self.dir, other, self.pretty),
         }

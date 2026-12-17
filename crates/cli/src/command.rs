@@ -106,6 +106,14 @@ pub enum Command {
         #[arg(long)]
         formation: String,
     },
+    #[command(about = "Read one agy usage --json result from stdin (up to 1 MiB)")]
+    Quota {
+        #[arg(
+            long,
+            help = "Local alias supplied by caller, with no authentication role"
+        )]
+        account: String,
+    },
     #[command(
         about = "Read-only native token and turn usage from the ledger",
         after_long_help = crate::usage::HELP

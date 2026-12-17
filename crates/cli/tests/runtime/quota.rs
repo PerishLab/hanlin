@@ -1,3 +1,5 @@
+mod report;
+
 use super::{Env, ledger, stalled};
 use serde_json::Value;
 use std::fs;
