@@ -71,14 +71,106 @@ fn santirounds() {
     ids.insert("t-1".to_owned());
     let got = usage(&runtime, &ids).expect("sum");
     assert_eq!(got.input, Some(150));
-    assert_eq!(got.cached, Some(20));
+    assert_eq!(got.cached, None);
     assert_eq!(got.written, Some(8));
     assert_eq!(got.output, Some(45));
     assert_eq!(got.reasoning, Some(15));
-    assert_eq!(got.total, Some(70));
+    assert_eq!(got.total, Some(200));
     let empty =
         serde_json::from_str(r#"{"thinking":[{"turn":"t-1","round":{"code":0}}]}"#).unwrap();
     assert!(usage(&empty, &ids).is_none());
+}
+
+#[test]
+fn gaps() {
+    let ids = BTreeSet::from(["t-1".to_owned()]);
+    let valid = json!({"usage": {"input": 1, "output": 2, "cached": 0, "total": 3}});
+    for gap in [json!({}), json!({"usage": null}), json!({"usage": {}})] {
+        let runtime = json!({"thinking": [
+            {"turn": "t-1", "round": valid, "rounds": [gap, valid]}
+        ]});
+        assert_eq!(usage(&runtime, &ids), None);
+    }
+    let runtime = json!({"thinking": [{"turn": "t-1", "round": valid}]});
+    assert_eq!(usage(&runtime, &BTreeSet::new()), None);
+}
+
+#[test]
+fn missing() {
+    let rounds = json!([{"usage": {"input": 1, "output": 2}}, {"code": 0}]);
+    let srv = Server::start(Mode::Complete {
+        runtime: json!({"thinking": [{"turn": "t-1", "rounds": rounds}]}),
+        transitions: json!([{"state": "driving", "turn": "t-1"}]),
+    });
+    let dir = tempdir().expect("dir");
+    let mut session = connect(&srv, &dir);
+    session.send("work").expect("send");
+    assert_eq!(drain(&mut session).last(), Some(&Event::Completed(None)));
+    session.shutdown();
+}
+
+fn aggregate(rounds: Value) -> Option<Usage> {
+    let runtime = json!({"thinking": [{"turn": "t", "rounds": rounds}]});
+    usage(&runtime, &BTreeSet::from(["t".to_owned()]))
+}
+
+#[test]
+fn conflicts() {
+    for invalid in [json!(null), json!(-1), json!(1.5), json!("0"), json!(3)] {
+        let raw = json!({
+            "input": 5, "input_tokens": 5, "outputTokens": 1,
+            "cached": invalid, "cached_tokens": 0,
+            "cache_write": 0, "cacheWriteTokens": invalid,
+            "reasoning": 0, "reasoning_tokens": 0,
+            "total": 6, "total_tokens": invalid
+        });
+        let got = aggregate(json!([{"usage": raw}])).expect("independent fields");
+        assert_eq!(got.input, Some(5));
+        assert_eq!(got.output, Some(1));
+        assert_eq!(got.cached, None);
+        assert_eq!(got.written, None);
+        assert_eq!(got.reasoning, Some(0));
+        assert_eq!(got.total, None);
+    }
+}
+
+#[test]
+fn totals() {
+    let second = json!({"usage": {"input": 2, "output": 1}});
+    let cases = [
+        (json!({}), None, None),
+        (json!({"input": -1, "total": 0}), None, Some(3)),
+        (json!({"input": 3, "total": -1}), Some(5), None),
+        (json!({"input": 3, "total": u64::MAX}), Some(5), None),
+        (json!({"input": u64::MAX, "total": 5}), None, Some(8)),
+        (json!({"input": u64::MAX}), None, None),
+    ];
+    for (mut raw, input, total) in cases {
+        raw["output"] = json!(1);
+        let got = aggregate(json!([{"usage": raw}, second])).expect("output");
+        assert_eq!(got.input, input);
+        assert_eq!(got.output, Some(2));
+        assert_eq!(got.total, total);
+    }
+    let large = json!({"input": u64::MAX, "output": 1});
+    let got = aggregate(json!([{"usage": large}])).expect("operands");
+    assert_eq!(got.input, Some(u64::MAX));
+    assert_eq!(got.total, None);
+}
+
+#[test]
+fn zero() {
+    let raw = json!({"input": 0, "output": 0, "cached": 0, "cache_write": 0, "reasoning": 0});
+    let runtime = json!({"thinking": [
+        {"turn": "t", "round": {"usage": raw}, "rounds": [{"usage": raw}]}
+    ]});
+    let got = usage(&runtime, &BTreeSet::from(["t".to_owned()])).expect("reported");
+    assert_eq!(got.input, Some(0));
+    assert_eq!(got.output, Some(0));
+    assert_eq!(got.cached, Some(0));
+    assert_eq!(got.written, Some(0));
+    assert_eq!(got.reasoning, Some(0));
+    assert_eq!(got.total, Some(0));
 }
 
 #[test]

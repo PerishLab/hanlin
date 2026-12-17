@@ -66,7 +66,7 @@ fn fixture() -> Value {
 fn expected() -> Event {
     Event::Completed(Some(Usage {
         input: Some(150),
-        cached: Some(20),
+        cached: None,
         output: Some(45),
         reasoning: Some(15),
         written: None,
