@@ -1,7 +1,9 @@
 use super::supply::Offer;
 use super::{Link, Profile, Request, Supply, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Activity, Binding, Constraint, Disposition, Lifecycle, Seat, Tier, Vendor};
+use crate::model::{
+    Activity, Binding, Constraint, Disposition, Lifecycle, Method, Provenance, Seat, Tier, Vendor,
+};
 use crate::store::Store;
 use crate::template::{advance, exhausted};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,9 +35,10 @@ impl Store {
         let tier = req.tier.or(slot.tier).unwrap_or_default();
         let avoid = self.contrast(&req.formation, &req.seat, form.distinct);
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let (offer, widened) =
+        let (mut offer, widened) =
             self.pick(&req, (slot, failed), &avoid, (tier, form.distinct, limited))?;
         self.revoke(&req.formation, &req.seat)?;
+        offer.selection.route = Method::Reroute;
         if widened {
             self.slot(&req.formation, &req.seat)?.vendor = None;
         }
@@ -61,6 +64,10 @@ impl Store {
             .as_ref()
             .map_or(slot.supply(), Supply::from);
         let mut offer = self.select(&req, supply, (&avoid, None), (tier, strict))?;
+        offer.selection.route = Method::Substitute;
+        if binding.constraint.is_some() {
+            offer.selection.source = Provenance::Binding;
+        }
         if !offer.skipped.contains(&cause) {
             offer.skipped.push(cause);
         }
@@ -143,8 +150,14 @@ impl Store {
         }
         let tier = req.tier.or(slot.tier).unwrap_or(Tier::Standard);
         self.guard(&req.formation, &req.seat, &req.worker)?;
-        let offer = self.select(&req, supply, (&avoid, None), (tier, strict))?;
+        let mut offer = self.select(&req, supply, (&avoid, None), (tier, strict))?;
         let constraint = explicit.constraint();
+        if constraint.is_some() {
+            offer.selection.source = Provenance::Request;
+        }
+        if !slot.history.is_empty() {
+            offer.selection.route = Method::Rebind;
+        }
         self.setdistinct(&req.formation, req.distinct)?;
         self.install(req, offer, constraint)
     }
@@ -159,6 +172,7 @@ impl Store {
             snapshot,
             next,
             skipped,
+            mut selection,
             at,
         } = offer;
         let tier = snapshot.tier;
@@ -170,6 +184,7 @@ impl Store {
         let id = self.allocate();
         let slot = self.slot(&req.formation, &req.seat)?;
         let role = req.role.unwrap_or_else(|| slot.role.clone());
+        selection.previous = slot.history.last().map(|prior| prior.id);
         let binding = Binding {
             id,
             worker: req.worker,
@@ -181,6 +196,7 @@ impl Store {
             flights: BTreeMap::new(),
             snapshot,
             constraint,
+            selection: Some(selection),
             depth: 1,
             sponsor: None,
             survey: false,

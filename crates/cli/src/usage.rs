@@ -58,6 +58,15 @@ measurements and their available evidence. Failure observations count separately
 Delivery state is the linked obligation's current state. Dispatch, handoff, retry and
 reminder describe observed triggers. Busy appends and ambiguous turns stay unattributed.
 
+In deliveries, by_configuration groups assigned review policies and by_path groups
+recorded verdicts. A direct verdict has no intervening Verify. Automatic and manual
+identify how a Verify was assigned. Mixed paths span multiple kinds of verdicts.
+Unknown preserves gaps in the record. Each grouping partitions the same settled roots.
+Independent counts roots with separate verifier evidence for every attempt. It does
+not establish model diversity. Vendor and tier filters use the original implementation
+submission for chain quality and the binding that ran each turn for usage. Roots with
+no proven submission binding count as unattributed in the unfiltered totals.
+
 Raw fields are sums of reported values, with overlapping counts and partial coverage.
 Use comparable input and output separately. Never add cached or reasoning to a count
 that includes them, subtract an unreported subset, or sum native total with components.

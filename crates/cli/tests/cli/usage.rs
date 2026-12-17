@@ -234,3 +234,42 @@ fn estimates(h: &Host, oid: u64) {
     assert!(error.contains("parse rate card"), "{error}");
     assert!(!error.contains("BAD_RATE") && !error.contains(s(&extra)));
 }
+
+#[test]
+fn quality() {
+    let h = Host::new(true);
+    h.run("formation|create|--id|alpha|--goal|g|--seat|author:author|--verify-default");
+    let ob =
+        h.run("obligation|assign|--formation|alpha|--seat|author|--duty|implement|--summary|s");
+    let id = &ob["id"];
+    h.run(&format!(
+        "obligation|judge|--obligation|{id}|--approved|true|--detail|approved"
+    ));
+    let quality = &h.run("usage|--formation|alpha")["deliveries"];
+    assert_eq!(quality["unattributed"], 1);
+    assert_eq!(quality["independent"], 0);
+    let expected = serde_json::json!({
+        "settled": 1, "approved": 1, "rejected": 0, "first_pass": 1,
+        "repairs": 0, "independent": 0,
+    });
+    assert_eq!(quality["by_configuration"]["automatic"], expected);
+    assert_eq!(quality["by_path"]["direct"], expected);
+    let text = h
+        .command()
+        .args(["--home", s(&h.home), "usage", "--formation", "alpha"])
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let body = String::from_utf8_lossy(&text.stdout);
+    assert!(body.contains("unattributed=1 independent=0"));
+    for label in ["by_configuration automatic", "by_path direct"] {
+        assert!(
+            body.contains(&format!(
+                "{label} settled=1 approved=1 rejected=0 first_pass=1 repairs=0 independent=0"
+            )),
+            "{body}"
+        );
+    }
+    let scoped = h.run(&format!("usage|--original|{id}|--vendor|agy"));
+    assert_eq!(scoped["deliveries"]["settled"], 0);
+}

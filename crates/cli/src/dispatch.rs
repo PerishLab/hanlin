@@ -3,6 +3,7 @@ mod evaluation;
 mod material;
 mod quota;
 mod roster;
+mod supply;
 mod work;
 pub use assist::guard;
 
@@ -222,6 +223,7 @@ impl Dispatcher {
                     receipt::formation(&form)
                 })
             }
+            Team::Supply { id } => self.supply(&id),
             Team::Evidence { id } => self.query(|s| s.evidence(&id)),
 
             Team::List { origin: parts } => {

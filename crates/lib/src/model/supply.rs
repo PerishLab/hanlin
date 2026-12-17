@@ -199,3 +199,49 @@ pub struct Audit {
     pub observation: Option<u64>,
     pub detail: String,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provenance {
+    Automatic,
+    Seat,
+    Request,
+    Binding,
+    Reassignment,
+    Relaxed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    Initial,
+    Rebind,
+    Reroute,
+    Substitute,
+    Reassign,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Exclusion {
+    Unhealthy,
+    Vendor,
+    Pin,
+    Failed,
+    Distinct,
+    Preference,
+    Quota,
+    Verifier,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Census {
+    pub route: Method,
+    pub previous: Option<u64>,
+    pub source: Provenance,
+    pub constraint: Option<Constraint>,
+    pub relaxed: Option<Vendor>,
+    pub distinct: bool,
+    pub eligible: usize,
+    pub excluded: BTreeMap<Exclusion, usize>,
+}

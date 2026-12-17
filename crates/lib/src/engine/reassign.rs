@@ -58,12 +58,14 @@ impl Store {
         let Prepared {
             plan,
             request,
-            offer,
+            mut offer,
         } = self.prepare(request)?;
         if plan.confirmation != confirmation {
             return Err(conflict("reassignment preview is out of date"));
         }
         self.revoke(&plan.formation, &plan.seat)?;
+        offer.selection.source = crate::model::Provenance::Reassignment;
+        offer.selection.route = crate::model::Method::Reassign;
         let pin = plan.candidate.clone();
         let binding = self.install(request, offer, Some(Constraint::Pin(pin.clone())))?;
         let seat = self.slot(&plan.formation, &plan.seat)?;

@@ -5,7 +5,7 @@ pub(crate) mod profile;
 pub(crate) mod quota;
 mod reassign;
 mod seat;
-mod supply;
+pub mod supply;
 mod verification;
 
 pub use distinct::{designation, paired, reserved, verifier};

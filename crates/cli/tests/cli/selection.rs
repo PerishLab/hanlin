@@ -1,9 +1,11 @@
+mod history;
 mod receipt;
 
 use super::{Host, s};
 use serde_json::{Value, json};
 use std::fs;
 
+const SUPPLY: &str = "formation|supply|--id|trial";
 const STATUS: &str = "status|--formation|trial";
 const EVIDENCE: &str = "formation|review-evidence|--id|trial";
 const EVALUATIONS: &str = "obligation|evaluations|--formation|trial";
@@ -36,7 +38,7 @@ fn supply(host: &Host) -> Value {
 fn daemon(host: &Host) -> std::process::Output {
     let absent = host.home.join("absent.py");
     host.command()
-        .env("HANLIN_MOCK_CODEX", &absent)
+        .env("HANLIN_MOCK_CODEX", host.home.join("codex.py"))
         .env("HANLIN_MOCK_AGY", &absent)
         .env("HANLIN_MOCK_GROK", &absent)
         .args([
@@ -124,6 +126,14 @@ fn check(host: &Host, obligation: &Value, result: &str) {
     let status = host.run(STATUS);
     serde_json::from_value::<hanlin::model::View>(status.clone()).expect("typed status");
     let current = &status["seats"][0]["active"];
+    let choices = host.run(SUPPLY);
+    assert_eq!(choices["summary"]["known"], 0);
+    assert_eq!(choices["summary"]["unselected"], 1);
+    assert_eq!(choices["summary"]["ratio"], Value::Null);
+    let row = &choices["bindings"][0];
+    assert_eq!(row["candidate"], Value::Null);
+    assert_eq!(row["recorded"], current["constraint"]);
+    assert_eq!(row["selection"], Value::Null);
     let snapshot = &current["snapshot"];
     assert_eq!(snapshot["entry"], "unstarted");
     assert_eq!(snapshot["template"], "craft");
@@ -204,6 +214,15 @@ fn selected() {
     assert_eq!(evidence["bindings"][0]["effort"], "low");
     assert_eq!(evidence["bindings"][0]["confirmed_model"], Value::Null);
 
+    let choices = host.run(SUPPLY);
+    let evidence = &choices["bindings"][0]["selection"];
+    assert_eq!(evidence["source"], "seat");
+    assert_eq!(
+        evidence["constraint"],
+        json!({"pin": ["codex", "requested", "low"]})
+    );
+    assert_eq!(evidence["excluded"], json!({"pin": 1}));
+    assert_eq!(choices["summary"]["known"], 1);
     let failed = host.run(EVALUATIONS);
     let slice = &failed["slices"][0];
     assert_eq!(slice["band"]["requested_model"], "requested");
