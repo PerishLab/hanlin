@@ -50,6 +50,15 @@ pub struct Stats {
     pub accounting: Option<Accounting>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Estimate {
+    pub matched: u64,
+    pub estimated: u64,
+    pub missing: u64,
+    #[serde(rename = "known_subtotal")]
+    pub subtotal: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Slice {
     pub vendor: String,
@@ -60,6 +69,8 @@ pub struct Slice {
     pub currency: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Estimate>,
     #[serde(flatten)]
     pub stats: Stats,
 }
@@ -90,6 +101,10 @@ pub struct Report {
     pub reconciliation: Option<reconcile::Reconciliation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub costs: BTreeMap<String, f64>,
+    #[serde(rename = "rate_source")]
+    pub source: &'static str,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub estimates: BTreeMap<String, Estimate>,
     #[serde(rename = "priced_turns")]
     pub priced: u64,
     #[serde(rename = "subscription_turns")]

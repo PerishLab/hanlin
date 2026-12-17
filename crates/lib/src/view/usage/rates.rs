@@ -1,3 +1,4 @@
+use super::reconcile::accounting::Layout;
 use crate::error::{Class, Fault, Outcome};
 use crate::model::{Usage, Vendor};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,7 @@ enum Kind {
 #[derive(Clone, Debug, Default)]
 pub struct Card {
     rules: Vec<Rule>,
+    pub(super) source: Option<&'static str>,
 }
 
 #[derive(Clone, Debug)]
@@ -112,89 +114,107 @@ impl Rule {
     }
 
     pub fn cost(&self, usage: &Usage) -> Option<f64> {
-        if self.kind == Kind::Subscription {
-            return None;
-        }
-        Some(price(self, usage))
+        self.estimate(
+            usage,
+            Layout {
+                reads: self.absorb,
+                writes: self.writes,
+                reasoning: self.carve,
+            },
+        )
     }
 
-    pub(super) fn quote(&self, vendor: Vendor, usage: &Usage) -> Option<f64> {
-        if self.kind != Kind::Metered || self.currency.is_none() {
+    pub(super) fn quote(&self, vendor: Vendor, usage: &Usage, strict: bool) -> Option<f64> {
+        let layout = Layout::new(vendor, Some(self));
+        if strict {
+            self.calculate(usage, layout)
+        } else {
+            self.estimate(usage, layout)
+        }
+    }
+
+    fn estimate(&self, usage: &Usage, mut layout: Layout) -> Option<f64> {
+        layout.reads.get_or_insert(true);
+        layout
+            .writes
+            .get_or_insert(self.written.is_none() && usage.written.is_none());
+        layout
+            .reasoning
+            .get_or_insert(self.reasoning.is_none() && usage.reasoning.is_none());
+        self.calculate(usage, layout)
+    }
+
+    fn calculate(&self, usage: &Usage, layout: Layout) -> Option<f64> {
+        if self.kind != Kind::Metered || self.currency.is_none() || usage.vacant() {
             return None;
         }
-        let layout = super::reconcile::accounting::Layout::new(vendor, Some(self));
-        let input = self.input.unwrap_or(0.0);
-        let output = self.output.unwrap_or(0.0);
         let inbound = subtotal(
-            (usage.input, input),
+            (usage.input, self.input),
             &[
-                (usage.cached, self.cached.unwrap_or(input), layout.reads),
-                (usage.written, self.written.unwrap_or(input), layout.writes),
+                (usage.cached, self.cached, layout.reads),
+                (usage.written, self.written, layout.writes),
             ],
         )?;
         let outbound = subtotal(
-            (usage.output, output),
-            &[(
-                usage.reasoning,
-                self.reasoning.unwrap_or(output),
-                layout.reasoning,
-            )],
+            (usage.output, self.output),
+            &[(usage.reasoning, self.reasoning, layout.reasoning)],
         )?;
-        Some((inbound + outbound) / 1_000_000.0)
+        let amount = (inbound + outbound) / 1_000_000.0;
+        amount.is_finite().then_some(amount)
     }
 }
 
-fn subtotal(
-    (count, rate): (Option<u64>, f64),
-    parts: &[(Option<u64>, f64, Option<bool>)],
-) -> Option<f64> {
-    if let Some(total) = count {
-        parts.iter().try_fold(total, |left, (count, _, included)| {
-            left.checked_sub(count.filter(|_| *included == Some(true)).unwrap_or(0))
-        })?;
-    }
-    let price = |count: Option<u64>, rate| {
-        if rate == 0.0 {
-            Some(0.0)
-        } else {
-            Some(count? as f64 * rate)
+type Part = (Option<u64>, Option<f64>, Option<bool>);
+
+fn subtotal((mut remaining, base): (Option<u64>, Option<f64>), parts: &[Part]) -> Option<f64> {
+    let mut sum = 0.0;
+    for &(count, rate, included) in parts {
+        let rate = rate.or(base);
+        match (included, count, remaining) {
+            (_, Some(0), _) => continue,
+            (Some(true), None, _) if rate == base => continue,
+            (None, _, _) if base != Some(0.0) => return None,
+            (Some(true), _, Some(total)) => remaining = Some(total.checked_sub(count?)?),
+            _ => {}
         }
-    };
-    parts
-        .iter()
-        .try_fold(price(count, rate)?, |sum, &(count, part, included)| {
-            if count == Some(0) {
-                return Some(sum);
-            }
-            let marginal = match included {
-                Some(true) => part - rate,
-                Some(false) => part,
-                None if rate == 0.0 => part,
-                None => return None,
-            };
-            Some(sum + price(count, marginal)?)
-        })
+        sum += price(count, rate)?;
+    }
+    Some(sum + price(remaining, base)?)
+}
+
+fn price(count: Option<u64>, rate: Option<f64>) -> Option<f64> {
+    if count == Some(0) || rate == Some(0.0) {
+        return Some(0.0);
+    }
+    Some(count? as f64 * rate?)
 }
 
 fn load(path: &Path, required: bool) -> Outcome<Card> {
     match fs::read_to_string(path) {
-        Ok(raw) => parse(&raw),
-        Err(err) if err.kind() == ErrorKind::NotFound && !required => Ok(Card::default()),
-        Err(_) if required && !path.exists() => Err(Fault::new(
-            Class::Missing,
-            format!("missing rate card: {}", path.display()),
-        )),
+        Ok(raw) => {
+            let file: File = toml::from_str(&raw)
+                .map_err(|_| Fault::new(Class::Input, "cannot parse rate card"))?;
+            Ok(Card {
+                rules: file.into(),
+                source: Some(if required {
+                    "explicit_loaded"
+                } else {
+                    "default_loaded"
+                }),
+            })
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound && !required => Ok(Card {
+            source: Some("default_missing"),
+            ..Card::default()
+        }),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            Err(Fault::new(Class::Missing, "missing rate card"))
+        }
         Err(err) => Err(Fault::new(
             Class::Input,
-            format!("read rate card {}: {err}", path.display()),
+            format!("read rate card: {}", err.kind()),
         )),
     }
-}
-
-fn parse(raw: &str) -> Outcome<Card> {
-    let file: File = toml::from_str(raw)
-        .map_err(|err| Fault::new(Class::Input, format!("parse rate card: {err}")))?;
-    Ok(Card { rules: file.into() })
 }
 
 impl From<File> for Vec<Rule> {
@@ -253,33 +273,4 @@ fn score(pattern: &str, key: &str) -> Option<usize> {
     }
     let prefix = pattern.strip_suffix('*')?;
     key.starts_with(prefix).then_some(prefix.len())
-}
-
-fn price(rule: &Rule, usage: &Usage) -> f64 {
-    let input = usage.input.unwrap_or(0);
-    let cached = usage.cached.unwrap_or(0);
-    let written = usage.written.unwrap_or(0);
-    let output = usage.output.unwrap_or(0);
-    let reasoning = usage.reasoning.unwrap_or(0);
-    let uncached = if rule.absorb.unwrap_or(true) {
-        input.saturating_sub(cached)
-    } else {
-        input
-    };
-    let regular = if rule.carve.unwrap_or(false) {
-        output.saturating_sub(reasoning)
-    } else {
-        output
-    };
-    let base = rule.input.unwrap_or(0.0);
-    let read = rule.cached.unwrap_or(base);
-    let store = rule.written.unwrap_or(base);
-    let emit = rule.output.unwrap_or(0.0);
-    let think = rule.reasoning.unwrap_or(emit);
-    let sum = uncached as f64 * base
-        + cached as f64 * read
-        + written as f64 * store
-        + regular as f64 * emit
-        + reasoning as f64 * think;
-    sum / 1_000_000.0
 }

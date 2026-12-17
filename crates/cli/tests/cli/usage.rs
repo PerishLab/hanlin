@@ -35,6 +35,7 @@ fn help() {
     assert!(stdout.contains("--responsibility"), "{stdout}");
     assert!(stdout.contains("token"), "{stdout}");
     assert!(stdout.contains("rates.toml"), "{stdout}");
+    assert!(stdout.contains("known_subtotal") && stdout.contains("rate_source"));
 }
 
 #[test]
@@ -158,6 +159,7 @@ fn aggregate() {
     assert!(body.contains("unreported"), "{body}");
     assert!(body.contains("by_seat"), "{body}");
     assert!(body.contains("other_obligations"), "{body}");
+    estimates(&h, oid1);
     assert_eq!(fs::read(&ledger).expect("after"), before);
     let after = serde_json::from_slice::<Value>(&before).expect("j2");
     assert_eq!(after["revision"], rev);
@@ -169,4 +171,64 @@ fn aggregate() {
         .output()
         .expect("pretty");
     assert!(text.status.success());
+}
+
+fn estimates(h: &Host, oid: u64) {
+    let rates = h.home.join("rates.toml");
+    let missing = h.run("usage");
+    assert_eq!(missing["rate_source"], "default_missing");
+    assert_eq!(missing["unpriced_turns"], 3);
+    assert!(missing.get("estimates").is_none());
+    fs::write(
+        &rates,
+        "[rates.\"agy:*\"]\ncurrency='USD'\ninput=2\ncached=1\noutput=8",
+    )
+    .expect("rates");
+    let all = h.run("usage");
+    assert_eq!(all["rate_source"], "default_loaded");
+    assert_eq!(all["priced_turns"], 3);
+    assert_eq!(
+        all["estimates"]["USD"],
+        serde_json::json!({
+            "matched":3, "estimated":1, "missing":2, "known_subtotal":0.00005
+        })
+    );
+    assert!(all.get("costs").is_none());
+    assert!(all["by_tier"][0].get("cost").is_none());
+    assert!(!all.to_string().contains(s(&h.home)));
+    let beta = h.run("usage|--formation|beta");
+    assert_eq!(beta["estimates"]["USD"]["estimated"], 0);
+    assert!(beta["estimates"]["USD"]["known_subtotal"].is_null());
+    let chain = h.run(&format!("usage|--original|{oid}"));
+    assert!(chain.get("costs").is_none());
+    assert!(chain["by_tier"][0].get("cost").is_none());
+    let set = h.run("usage|--formation|alpha|--formation|beta");
+    assert_eq!(set["priced_turns"], 3);
+    assert!(set.get("estimates").is_none());
+    assert!(set.get("costs").is_none());
+    let text = h
+        .command()
+        .env("HANLIN_HOME", &h.home)
+        .args(["usage", "--formation", "alpha"])
+        .output()
+        .expect("report");
+    assert!(text.status.success());
+    let body = String::from_utf8_lossy(&text.stdout);
+    assert!(body.contains("rate_source=default_loaded"), "{body}");
+    assert!(
+        body.contains("estimate USD estimated=1/2 missing=1 known_subtotal=0.00005"),
+        "{body}"
+    );
+    let extra = h.work.join("alternate.toml");
+    fs::write(&extra, "[rates.\"agy:*\"]\nbilling='subscription'").expect("subscription");
+    let explicit = h.run(&format!("usage|--rates|{}", s(&extra)));
+    assert_eq!(explicit["rate_source"], "explicit_loaded");
+    assert_eq!(explicit["subscription_turns"], 3);
+    assert!(explicit.get("estimates").is_none());
+    fs::write(&extra, "input = BAD_RATE").expect("bad");
+    let out = h.call(&["usage", "--rates", s(&extra)]);
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("parse rate card"), "{error}");
+    assert!(!error.contains("BAD_RATE") && !error.contains(s(&extra)));
 }

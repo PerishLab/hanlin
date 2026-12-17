@@ -1,4 +1,4 @@
-use super::{Billing, Probe, Report, Stats, format, quality, rates, reconcile, scope, tally};
+use super::{Billing, Estimate, Probe, Report, Stats, format, quality, reconcile, scope, tally};
 use crate::model::{Delivery, Ledger, Obligation, Observation, Snapshot};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +18,7 @@ struct Walk<'a> {
     clan: BTreeSet<u64>,
     selected: Option<&'a BTreeSet<String>>,
     focus: Option<&'a Focus>,
-    costs: BTreeMap<(String, String, String), Option<f64>>,
+    costs: BTreeMap<(String, String, String), Estimate>,
 }
 
 pub(super) fn collect(
@@ -70,7 +70,7 @@ pub(super) fn collect(
                 }
                 Some(walk.compare(obs, snap))
             }
-            (None, None) if probe.accept(ledger, obs) => None,
+            (None, None) if probe.accept(ledger, obs) && seen.insert(obs.id) => None,
             _ => continue,
         };
         if let Some(oid) = obs
@@ -110,6 +110,8 @@ fn blank(probe: &Probe) -> Report {
         responsibility: None,
         reconciliation: None,
         costs: BTreeMap::new(),
+        estimates: BTreeMap::new(),
+        source: probe.card.source.unwrap_or("unchecked"),
         priced: 0,
         subscribed: 0,
         open: 0,
@@ -117,16 +119,11 @@ fn blank(probe: &Probe) -> Report {
 }
 
 impl Walk<'_> {
-    fn compare(&mut self, obs: &Observation, snap: &Snapshot) -> reconcile::accounting::Comparable {
+    fn compare(&self, obs: &Observation, snap: &Snapshot) -> reconcile::accounting::Comparable {
         let Some(snap) = snap.selected() else {
             return Default::default();
         };
         let rule = self.probe.card.pick(snap.vendor, &snap.model);
-        if obs.delivery == Delivery::Completed {
-            let cost = rule.and_then(|rule| rule.quote(snap.vendor, obs.usage.as_ref()?));
-            let total = self.costs.entry(scope::key(snap)).or_insert(Some(0.0));
-            *total = total.zip(cost).map(|(a, b)| a + b);
-        }
         let layout = reconcile::accounting::Layout::new(snap.vendor, rule);
         obs.usage
             .as_ref()
@@ -194,13 +191,25 @@ impl Walk<'_> {
         if obs.delivery != Delivery::Completed {
             return;
         }
-        let rule = snap.and_then(|s| self.probe.card.pick(s.vendor, &s.model));
-        match rule.map(rates::Rule::billing) {
-            Some(Billing::Priced) => self.report.priced = self.report.priced.saturating_add(1),
-            Some(Billing::Subscription) => {
-                self.report.subscribed = self.report.subscribed.saturating_add(1)
+        let Some((snap, rule)) =
+            snap.and_then(|s| self.probe.card.pick(s.vendor, &s.model).map(|r| (s, r)))
+        else {
+            self.report.open += 1;
+            return;
+        };
+        match rule.billing() {
+            Billing::Priced => {
+                self.report.priced += 1;
+                if self.selected.is_none() {
+                    let cost = obs
+                        .usage
+                        .as_ref()
+                        .and_then(|usage| rule.quote(snap.vendor, usage, self.focus.is_some()));
+                    self.costs.entry(scope::key(snap)).or_default().record(cost);
+                }
             }
-            _ => self.report.open = self.report.open.saturating_add(1),
+            Billing::Subscription => self.report.subscribed += 1,
+            Billing::Unpriced => self.report.open += 1,
         }
     }
 
@@ -267,25 +276,12 @@ impl Walk<'_> {
         self.report.tiers = self
             .bands
             .into_iter()
-            .map(|(band, mut stats)| {
-                let cost = self.costs.get(&band).copied().flatten();
-                let mut row = tally::slice(
-                    card,
-                    band,
-                    &mut stats,
-                    self.selected.is_none() && self.focus.is_none(),
-                );
-                if self.focus.is_some() {
-                    row.cost = cost.filter(|_| row.currency.is_some());
-                }
-                row
+            .map(|(band, stats)| {
+                let estimate = self.costs.remove(&band);
+                tally::slice(card, band, stats, estimate)
             })
             .collect();
-        for row in &self.report.tiers {
-            if let (Some(cur), Some(cost)) = (&row.currency, row.cost) {
-                *self.report.costs.entry(cur.clone()).or_insert(0.0) += cost;
-            }
-        }
+        tally::costs(&mut self.report, self.focus.is_some());
         tally::finish(&mut self.report);
         let original = self
             .focus
