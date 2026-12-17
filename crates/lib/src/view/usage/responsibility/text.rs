@@ -188,3 +188,25 @@ fn number(value: Option<u64>) -> String {
 fn state(value: Option<crate::model::State>) -> &'static str {
     value.map_or("unknown", format::state)
 }
+
+impl super::Delays {
+    pub(in crate::view::usage) fn render(&self, lines: &mut Vec<String>) {
+        lines.push(format!(
+            "rejection_to_repair since={} until={} enrolled={} unknown_enrollment={:?} rejected_verifies={} computed={} coverage={} missing={} unpaired={} clock_regression={} p50_ms={} p90_ms={} max_ms={}",
+            number(self.since), number(self.until), self.enrolled, self.undated,
+            self.rejected, self.computed,
+            self.coverage.map_or_else(|| "unknown".into(), |fraction| fraction.to_string()),
+            self.missing, self.unpaired, self.reversed, number(self.median),
+            number(self.upper), number(self.maximum)
+        ));
+        for row in &self.intervals {
+            lines.push(format!(
+                "  formation={:?} original=#{} verify=#{}{}",
+                row.formation,
+                row.original,
+                row.verify,
+                interval(&row.interval, "")
+            ));
+        }
+    }
+}

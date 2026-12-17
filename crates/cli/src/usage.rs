@@ -77,6 +77,18 @@ even at equal times. Intervals are computed (including 0 ms), open (waiting for 
 missing (incomplete evidence) or clock_regression (end before start). Historical endpoints
 are never backfilled. Waits can overlap other intervals. Do not sum them for delivery time.
 The enrollment_to_verdict interval uses the last required judgment in ledger order.
+
+rejection_to_repair follows the same original creation window across selected formations.
+Vendor and tier filter turns only for this purpose. Each rejected Verify in an enrolled
+chain counts once. The start is its own rejected transition (ID and epoch ms). The end is
+the first Repair by ledger ID whose against names that Verify in the same formation
+(ID and creation ms). A missing Repair is unpaired. Missing endpoint evidence and clock
+regressions are counted separately. Coverage is computed / rejected_verifies, unknown
+with no rejections. Only computed intervals (including zero) enter p50_ms, p90_ms and
+max_ms. Percentiles use ascending rank ceil(p * count), starting at 1. No samples means
+unknown. Intervals list longest first, then unavailable ones, with ties by Verify ID.
+These intervals measure registration delay and cannot establish idle time.
+
 --original limits the report to one original Implement, including its reviews, repairs,
 continuations and investigations. The formation can be inferred. Time bounds enroll the
 original, then the report reads all directly linked receipts by historical binding. Each

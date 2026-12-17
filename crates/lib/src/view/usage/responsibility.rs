@@ -1,4 +1,5 @@
 mod chain;
+mod delay;
 mod evidence;
 mod text;
 mod timeline;
@@ -10,6 +11,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use chain::{Actions, Chain, Handoff, Outcome, Span};
+pub use delay::{Delay, Delays};
 pub use evidence::{Actor, Attempt, Entry, Event, Kind, Link, Receipt, Reroute, Signal};
 pub use timeline::{Endpoint, Interval, Timeline};
 
@@ -109,20 +111,26 @@ pub(super) fn groups<'a>(
     book: &'a Ledger,
     form: &Formation,
 ) -> (BTreeMap<u64, Vec<&'a Obligation>>, Vec<&'a Obligation>) {
+    grouped(
+        book.obligations
+            .values()
+            .filter(|ob| ob.formation == form.id),
+    )
+}
+
+fn grouped<'a>(
+    items: impl Iterator<Item = &'a Obligation>,
+) -> (BTreeMap<u64, Vec<&'a Obligation>>, Vec<&'a Obligation>) {
     let mut roots = BTreeMap::new();
     let mut groups: BTreeMap<u64, Vec<&Obligation>> = BTreeMap::new();
     let mut outside = Vec::new();
-    for ob in book
-        .obligations
-        .values()
-        .filter(|ob| ob.formation == form.id)
-    {
+    for ob in items {
         let root = match ob.parent() {
-            Some(parent) => roots.get(&parent).copied(),
+            Some(parent) => roots.get(&(&ob.formation, parent)).copied(),
             None => (ob.duty == Duty::Implement).then_some(ob.id),
         };
         if let Some(root) = root {
-            roots.insert(ob.id, root);
+            roots.insert((&ob.formation, ob.id), root);
             groups.entry(root).or_default().push(ob);
         } else {
             outside.push(ob);

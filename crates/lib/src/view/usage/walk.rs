@@ -1,3 +1,4 @@
+use super::responsibility::Delays;
 use super::{Billing, Estimate, Probe, Report, Stats, format, quality, reconcile, scope, tally};
 use crate::model::{Delivery, Ledger, Obligation, Observation, Snapshot};
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,10 +28,11 @@ pub(super) fn collect(
     selected: Option<&BTreeSet<String>>,
     focus: Option<&Focus>,
 ) -> Report {
+    let delays = Delays::collect(ledger, probe, selected, focus.map(|f| f.original));
     let mut walk = Walk {
         book: ledger,
         probe,
-        report: blank(probe),
+        report: blank(probe, delays),
         bands: Bands::new(),
         hits: BTreeSet::new(),
         clan: BTreeSet::new(),
@@ -96,8 +98,9 @@ pub(super) fn collect(
     walk.done()
 }
 
-fn blank(probe: &Probe) -> Report {
+fn blank(probe: &Probe, delays: Delays) -> Report {
     Report {
+        delays,
         formation: probe.formation.clone(),
         stats: Stats::default(),
         vendors: BTreeMap::new(),

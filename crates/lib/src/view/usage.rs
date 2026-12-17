@@ -95,6 +95,8 @@ pub struct Report {
     pub bindings: Option<BTreeMap<u64, Stats>>,
     #[serde(rename = "deliveries")]
     pub quality: Quality,
+    #[serde(rename = "rejection_to_repair")]
+    pub delays: responsibility::Delays,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub responsibility: Option<responsibility::Responsibility>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -12,6 +12,7 @@ impl Report {
         }
         out.push(block(&self.stats, 2));
         out.push(crop(&self.quality, 2));
+        self.delays.render(&mut out);
         out.push(format!(
             "  priced_turns={} subscription_turns={} unpriced_turns={}",
             self.priced, self.subscribed, self.open
