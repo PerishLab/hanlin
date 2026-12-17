@@ -1,19 +1,10 @@
+mod usage;
+
 use crate::adaptor::{Event, classify, fault};
-use crate::model::Usage;
 use serde_json::Value;
 use std::collections::BTreeSet;
+pub use usage::usage;
 
-const INPUT: &[&str] = &["input", "input_tokens", "inputTokens"];
-const CACHED: &[&str] = &["cached", "cached_tokens", "cachedInputTokens"];
-const WRITE: &[&str] = &[
-    "cache_write",
-    "cache_write_tokens",
-    "cacheWriteTokens",
-    "cache_creation_input_tokens",
-];
-const OUTPUT: &[&str] = &["output", "output_tokens", "outputTokens"];
-const REASONING: &[&str] = &["reasoning", "reasoning_tokens", "reasoningOutputTokens"];
-const TOTAL: &[&str] = &["total", "total_tokens", "totalTokens"];
 const AUTH: &[&str] = &["auth", "unauthor", "credential", "forbidden"];
 const LIMIT: &[&str] = &["rate", "quota", "limit"];
 
@@ -225,45 +216,6 @@ fn list(value: Option<&Value>) -> impl DoubleEndedIterator<Item = &Value> {
     value.and_then(Value::as_array).into_iter().flatten()
 }
 
-pub fn usage(runtime: &Value, ids: &BTreeSet<String>) -> Option<Usage> {
-    let spans = runtime.get("thinking").and_then(Value::as_array)?;
-    let mut input = None;
-    let mut cached = None;
-    let mut written = None;
-    let mut output = None;
-    let mut reasoning = None;
-    let mut total = None;
-    for span in spans {
-        if !relevant(span, ids, false) {
-            continue;
-        }
-        for round in rounds(span) {
-            let Some(raw) = round.get("usage") else {
-                continue;
-            };
-            input = sum(input, number(raw, INPUT));
-            cached = sum(cached, number(raw, CACHED));
-            written = sum(written, number(raw, WRITE));
-            output = sum(output, number(raw, OUTPUT));
-            reasoning = sum(reasoning, number(raw, REASONING));
-            total = sum(total, number(raw, TOTAL));
-        }
-    }
-    let total = total.or(match (input, output) {
-        (Some(i), Some(o)) => Some(i.saturating_add(o)),
-        _ => None,
-    });
-    Usage {
-        input,
-        cached,
-        written,
-        output,
-        reasoning,
-        total,
-    }
-    .present()
-}
-
 pub fn diagnose(runtime: Option<&Value>, receipt: &Value, ids: &BTreeSet<String>) -> Event {
     let mut report = Report::default();
     if let Some(snap) = runtime {
@@ -304,19 +256,4 @@ fn relevant(span: &Value, ids: &BTreeSet<String>, open: bool) -> bool {
     span.get("turn")
         .and_then(Value::as_str)
         .is_some_and(|turn| ids.contains(turn))
-}
-
-fn number(raw: &Value, keys: &[&str]) -> Option<u64> {
-    keys.iter().find_map(|key| {
-        let val = raw.get(*key)?;
-        val.as_u64()
-            .or_else(|| val.as_i64().and_then(|n| u64::try_from(n).ok()))
-    })
-}
-
-fn sum(left: Option<u64>, right: Option<u64>) -> Option<u64> {
-    match (left, right) {
-        (None, None) => None,
-        (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
-    }
 }
