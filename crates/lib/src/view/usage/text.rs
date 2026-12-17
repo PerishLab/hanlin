@@ -1,6 +1,6 @@
 use super::quality::Quality;
 use super::rates::Billing;
-use super::{Report, Slice, Stats};
+use super::{Estimate, Report, Slice, Stats};
 use crate::model::Usage;
 
 impl Report {
@@ -16,13 +16,17 @@ impl Report {
             "  priced_turns={} subscription_turns={} unpriced_turns={}",
             self.priced, self.subscribed, self.open
         ));
+        out.push(format!("  rate_source={}", self.source));
+        for (currency, estimate) in &self.estimates {
+            out.push(format!("  estimate {currency} {}", coverage(estimate)));
+        }
         if !self.costs.is_empty() {
             let parts: Vec<String> = self
                 .costs
                 .iter()
-                .map(|(k, v)| format!("{k}={}", showf(*v)))
+                .map(|(k, v)| format!("{k}={}", amount(*v)))
                 .collect();
-            out.push(format!("  costs {}", parts.join(" ")));
+            out.push(format!("  estimated costs {}", parts.join(" ")));
         }
         group(
             &mut out,
@@ -142,13 +146,27 @@ fn crop(quality: &Quality, pad: usize) -> String {
     )
 }
 
+fn coverage(estimate: &Estimate) -> String {
+    let subtotal = estimate
+        .subtotal
+        .map(amount)
+        .unwrap_or_else(|| "unknown".into());
+    format!(
+        "estimated={}/{} missing={} known_subtotal={subtotal}",
+        estimate.estimated, estimate.matched, estimate.missing
+    )
+}
+
 fn band(row: &Slice) -> String {
     let mut parts = vec![format!("    billing={}", label(row.billing))];
     if let Some(cur) = &row.currency {
         parts.push(format!("currency={cur}"));
     }
+    if let Some(estimate) = &row.estimate {
+        parts.push(coverage(estimate));
+    }
     if let Some(cost) = row.cost {
-        parts.push(format!("cost={}", showf(cost)));
+        parts.push(format!("estimated_cost={}", amount(cost)));
     }
     parts.join(" ")
 }
@@ -175,6 +193,13 @@ pub(super) fn label(billing: Billing) -> &'static str {
 
 fn show(val: Option<u64>) -> String {
     val.map(|n| n.to_string()).unwrap_or_else(|| "-".to_owned())
+}
+
+fn amount(val: f64) -> String {
+    if val.abs() < 1e-8 {
+        return val.to_string();
+    }
+    showf(val)
 }
 
 fn showf(val: f64) -> String {

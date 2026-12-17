@@ -11,6 +11,18 @@ Prices and currency never enter ledger.json.
 
 Query-time valuation reads <hanlin_home>/rates.toml when present; missing default is unpriced. \
 --rates PATH is required to exist and parse.
+rate_source is default_loaded, default_missing or explicit_loaded.
+
+For all formations or one formation, priced_turns counts matches to metered rules.
+Per currency and tier, estimates show matched, estimated and missing completed turns.
+known_subtotal sums only supported estimates. It is null when none qualify, and zero
+for measured zero costs. costs and tier cost require complete coverage in their group.
+These are estimates, not invoices. Failed and unknown deliveries are counted separately.
+Ordinary estimates honor explicit inclusion flags and Codex defaults. Otherwise cache
+reads are included in input, and reported cache writes and reasoning are separate.
+A distinct rate or separately counted category can require its own measurement.
+Cache reads and writes default to the input rate. Reasoning defaults to the output
+rate. Missing rates leave the estimate unknown unless the affected count is zero.
 
 [[rates]]
 match = \"santi:teamo/mimo/*\"
