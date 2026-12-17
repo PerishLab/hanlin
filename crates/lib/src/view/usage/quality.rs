@@ -1,5 +1,7 @@
+mod review;
+
 use super::Probe;
-use super::scope::{covers, live};
+use super::scope::{covers, owner};
 use crate::model::{Duty, Ledger, Obligation, State};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +18,12 @@ pub struct Quality {
     pub rate: Option<f64>,
     #[serde(rename = "avg_repairs", skip_serializing_if = "Option::is_none")]
     pub mean: Option<f64>,
+    pub unattributed: u64,
+    pub independent: u64,
+    #[serde(rename = "by_configuration")]
+    pub configurations: BTreeMap<&'static str, review::Counts>,
+    #[serde(rename = "by_path")]
+    pub paths: BTreeMap<&'static str, review::Counts>,
 }
 
 pub(super) fn tally(gate: Gate<'_>) -> Quality {
@@ -27,17 +35,15 @@ pub(super) fn tally(gate: Gate<'_>) -> Quality {
         }
     }
     let mut quality = Quality::default();
+    let evidence = review::Evidence::new(book);
     for (id, members) in trees {
         let Some(apex) = book.obligations.get(&id) else {
             continue;
         };
-        if gate
-            .original
-            .map_or_else(|| !keep(&gate, apex, &members), |want| want != id)
-        {
+        if !keep(&gate, apex, &members) {
             continue;
         }
-        record(&mut quality, book, apex, &members);
+        record(&mut quality, apex, &members, &evidence);
     }
     finish(&mut quality);
     quality
@@ -88,13 +94,13 @@ fn keep(gate: &Gate, apex: &Obligation, members: &[u64]) -> bool {
     if !covers(gate.probe, gate.selected, &apex.formation) {
         return false;
     }
-    if gate.probe.narrow() {
-        let Some(snap) = live(gate.book, &apex.formation, &apex.seat) else {
-            return false;
-        };
-        if !gate.probe.band(snap) {
-            return false;
-        }
+    if gate.probe.narrow()
+        && !owner(gate.book, apex).is_some_and(|bound| gate.probe.band(&bound.snapshot))
+    {
+        return false;
+    }
+    if let Some(id) = gate.original {
+        return id == apex.id;
     }
     if gate.probe.timed() {
         return members.iter().any(|id| gate.hits.contains(id));
@@ -102,7 +108,13 @@ fn keep(gate: &Gate, apex: &Obligation, members: &[u64]) -> bool {
     true
 }
 
-fn record(quality: &mut Quality, book: &Ledger, root: &Obligation, members: &[u64]) {
+fn record(
+    quality: &mut Quality,
+    root: &Obligation,
+    members: &[u64],
+    evidence: &review::Evidence<'_>,
+) {
+    let book = evidence.book;
     let members: Vec<_> = members
         .iter()
         .filter_map(|id| book.obligations.get(id))
@@ -141,16 +153,16 @@ fn record(quality: &mut Quality, book: &Ledger, root: &Obligation, members: &[u6
     let Some(last) = last.filter(|ob| matches!(ob.state, State::Approved | State::Rejected)) else {
         return;
     };
-    quality.settled = quality.settled.saturating_add(1);
-    quality.repairs = quality.repairs.saturating_add(repairs);
-    if last.state == State::Approved {
-        quality.approved = quality.approved.saturating_add(1);
-    } else {
-        quality.rejected = quality.rejected.saturating_add(1);
-    }
-    if first_pass {
-        quality.clean = quality.clean.saturating_add(1);
-    }
+    quality.unattributed += u64::from(owner(book, root).is_none());
+    evidence.group(
+        quality,
+        &attempts,
+        review::Sample {
+            approved: last.state == State::Approved,
+            clean: first_pass,
+            repairs,
+        },
+    );
 }
 
 fn pending(ob: &Obligation) -> bool {
@@ -159,6 +171,14 @@ fn pending(ob: &Obligation) -> bool {
 }
 
 fn finish(quality: &mut Quality) {
+    for row in quality.paths.values() {
+        quality.settled += row.settled;
+        quality.approved += row.approved;
+        quality.rejected += row.rejected;
+        quality.clean += row.clean;
+        quality.repairs += row.repairs;
+        quality.independent += row.independent;
+    }
     if quality.settled == 0 {
         quality.rate = None;
         quality.mean = None;

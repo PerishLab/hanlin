@@ -50,6 +50,13 @@ fn reservation() {
         pool(s, "dual", dual);
         s.create("f1", "g", triad())?;
         assert_eq!(trio(s, "f1", "dual"), (Vendor::Agy, Vendor::Agy, Vendor::Codex));
+        let report = s.supply("f1")?;
+        let second = report.bindings[1].selection.as_ref().expect("second author");
+        assert_eq!(second.eligible, 1);
+        assert_eq!(second.excluded[&hanlin::model::Exclusion::Verifier], 1);
+        let review = report.bindings[2].selection.as_ref().expect("verifier");
+        assert!(review.distinct);
+        assert_eq!(review.excluded[&hanlin::model::Exclusion::Distinct], 1);
         pool(s, "sick", three.clone());
         s.health("sick", Vendor::Grok, false)?;
         s.create("f2", "g", triad())?;

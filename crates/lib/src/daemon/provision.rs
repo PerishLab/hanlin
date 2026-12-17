@@ -296,6 +296,7 @@ impl Store {
             flights: Default::default(),
             snapshot,
             constraint,
+            selection: None,
             depth: 1,
             sponsor: None,
             survey: false,

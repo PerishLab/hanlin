@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 pub use supply::{Audit, Constraint, Disposition, Pin, Snapshot, Template, Vendor, lineage};
-pub use supply::{Quota, Trial};
+pub use supply::{Census, Exclusion, Method, Provenance, Quota, Trial};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -107,6 +107,8 @@ pub struct Binding {
     pub snapshot: Snapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraint: Option<Constraint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Census>,
     #[serde(default = "layer", skip_serializing_if = "layered")]
     pub depth: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]

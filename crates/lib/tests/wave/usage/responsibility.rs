@@ -11,6 +11,7 @@ use std::path::Path;
 mod continuity;
 mod contrast;
 mod delay;
+mod quality;
 mod replacement;
 mod timeline;
 

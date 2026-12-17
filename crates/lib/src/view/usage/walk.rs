@@ -223,13 +223,9 @@ impl Walk<'_> {
         if self.focus.is_none() && self.probe.timed() && !self.clan.contains(&ob.id) {
             return;
         }
-        if self.focus.is_none() && self.probe.narrow() {
-            let Some(snap) = scope::live(self.book, &ob.formation, &ob.seat) else {
-                return;
-            };
-            if !self.probe.band(snap) {
-                return;
-            }
+        let snap = scope::owner(self.book, ob).map(|bound| &bound.snapshot);
+        if self.probe.narrow() && !snap.is_some_and(|snap| self.probe.band(snap)) {
+            return;
         }
         let kind = ob.duty;
         tally::bump(&mut self.report.stats.duties, kind);
@@ -254,9 +250,7 @@ impl Walk<'_> {
         if self.focus.is_some() {
             return;
         }
-        let Some(snap) =
-            scope::live(self.book, &ob.formation, &ob.seat).and_then(Snapshot::selected)
-        else {
+        let Some(snap) = snap else {
             return;
         };
         tally::bump(

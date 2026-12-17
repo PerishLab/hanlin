@@ -12,6 +12,7 @@ impl Report {
         }
         out.push(block(&self.stats, 2));
         out.push(crop(&self.quality, 2));
+        groups(&mut out, &self.quality);
         self.delays.render(&mut out);
         out.push(format!(
             "  priced_turns={} subscription_turns={} unpriced_turns={}",
@@ -136,15 +137,31 @@ fn block(stats: &Stats, pad: usize) -> String {
 fn crop(quality: &Quality, pad: usize) -> String {
     let indent = " ".repeat(pad);
     format!(
-        "{indent}deliveries settled={} approved={} rejected={} first_pass={} repairs={} first_pass_rate={} avg_repairs={}",
+        "{indent}deliveries settled={} approved={} rejected={} first_pass={} repairs={} first_pass_rate={} avg_repairs={} unattributed={} independent={}",
         quality.settled,
         quality.approved,
         quality.rejected,
         quality.clean,
         quality.repairs,
         quality.rate.map(showf).unwrap_or_else(|| "-".to_owned()),
-        quality.mean.map(showf).unwrap_or_else(|| "-".to_owned())
+        quality.mean.map(showf).unwrap_or_else(|| "-".to_owned()),
+        quality.unattributed,
+        quality.independent
     )
+}
+
+fn groups(out: &mut Vec<String>, quality: &Quality) {
+    for (name, rows) in [
+        ("by_configuration", &quality.configurations),
+        ("by_path", &quality.paths),
+    ] {
+        for (label, row) in rows {
+            out.push(format!(
+                "    {name} {label} settled={} approved={} rejected={} first_pass={} repairs={} independent={}",
+                row.settled, row.approved, row.rejected, row.clean, row.repairs, row.independent
+            ));
+        }
+    }
 }
 
 fn coverage(estimate: &Estimate) -> String {

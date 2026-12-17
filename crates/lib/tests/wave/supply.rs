@@ -1,3 +1,4 @@
+mod history;
 use super::{assign as request, candidate, spec, task};
 use hanlin::board::{Submit, Task};
 use hanlin::daemon::{Config, preflight, provision};

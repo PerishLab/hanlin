@@ -1,5 +1,7 @@
 use super::rates::Card;
-use crate::model::{Binding, Formation, Ledger, Obligation, Observation, Snapshot, Tier, Vendor};
+use crate::model::{
+    Binding, Duty, Formation, Ledger, Obligation, Observation, Snapshot, Tier, Vendor,
+};
 use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -94,13 +96,25 @@ pub fn bound<'a>(form: &'a Formation, obs: &Observation) -> Option<&'a Binding> 
     seat.history.iter().find(|b| b.id == obs.binding)
 }
 
-pub fn live<'a>(book: &'a Ledger, formation: &str, name: &str) -> Option<&'a Snapshot> {
-    let slot = book.formations.get(formation)?.seats.get(name)?;
-    let id = slot.current.or_else(|| slot.history.last().map(|b| b.id))?;
-    slot.history
-        .iter()
-        .find(|b| b.id == id)
-        .map(|b| &b.snapshot)
+pub(super) fn owner<'a>(book: &'a Ledger, ob: &Obligation) -> Option<&'a Binding> {
+    let slot = book.formations.get(&ob.formation)?.seats.get(&ob.seat)?;
+    let id = if ob.duty == Duty::Verify {
+        ob.judged?
+    } else {
+        ob.artifact.as_ref()?;
+        ob.author?
+    };
+    let binding = slot.history.iter().find(|binding| binding.id == id)?;
+    binding.snapshot.selected()?;
+    if ob.duty != Duty::Verify
+        && ob
+            .worker
+            .as_ref()
+            .is_some_and(|worker| worker != &binding.worker)
+    {
+        return None;
+    }
+    Some(binding)
 }
 
 pub fn key(snap: &Snapshot) -> (String, String, String) {

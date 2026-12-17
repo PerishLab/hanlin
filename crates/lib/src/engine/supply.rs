@@ -1,8 +1,11 @@
+pub mod report;
+mod scan;
 use super::guard::{matches, pinned};
-use super::quota;
 use super::{Pin, Profile, Request, missing};
 use crate::error::{Class, Fault, Outcome};
-use crate::model::{Candidate, Constraint, Lifecycle, Seat, Snapshot, Template, Tier, Vendor};
+use crate::model::{
+    Candidate, Census, Constraint, Lifecycle, Provenance, Seat, Snapshot, Template, Tier, Vendor,
+};
 use crate::store::Store;
 use crate::template::{cursor, exhausted, rules, sanitize};
 
@@ -106,6 +109,7 @@ impl Seat {
 
 pub(super) struct Offer {
     pub snapshot: Snapshot,
+    pub selection: Census,
     pub next: Option<usize>,
     pub skipped: Vec<String>,
     pub at: u64,
@@ -179,11 +183,20 @@ impl Store {
         let lineages = (avoid, Some(excluded.as_str()));
         let relax = limited && slot.pin.is_none() && base.soft();
         match self.select(req, base, lineages, (tier, strict)) {
-            Ok(offer) => Ok((offer, false)),
-            Err(_) if relax => Ok((
-                self.select(req, Supply::Any, lineages, (tier, strict))?,
-                true,
-            )),
+            Ok(mut offer) => {
+                if failed.constraint.is_some() {
+                    offer.selection.source = Provenance::Binding;
+                }
+                Ok((offer, false))
+            }
+            Err(_) if relax => {
+                let mut offer = self.select(req, Supply::Any, lineages, (tier, strict))?;
+                offer.selection.source = Provenance::Relaxed;
+                if let Supply::Vendor(vendor) = base {
+                    offer.selection.relaxed = Some(vendor);
+                }
+                Ok((offer, true))
+            }
             Err(err) => Err(err),
         }
     }
@@ -203,64 +216,22 @@ impl Store {
         if supply.restricted() && !pool.iter().any(|cand| supply.allows(cand)) {
             return Err(supply.unavailable(&req.template));
         }
-        let total = pool.len();
-        let position = cursor(tpl, tier);
-        let start = if pin { 0 } else { position % total };
-        let at = quota::now();
-        let mut skipped = Vec::new();
-        let mut captured = None;
+        let start = if pin {
+            0
+        } else {
+            cursor(tpl, tier) % pool.len()
+        };
+        let mut scan = scan::Scan::new(req, tpl, tier, supply);
         for blocked in rules(if pin && !strict { &[] } else { avoid }, strict) {
-            let options = (0..total)
-                .map(|offset| (start + offset) % total)
-                .filter(|idx| {
-                    let cand = &pool[*idx];
-                    let key = cand.lineage();
-                    supply.allows(cand) && excluded != Some(key.as_str()) && !blocked.contains(&key)
-                });
-            for idx in options {
-                let snap = snapshot(req, tpl, tier, &pool[idx]);
-                let Err(fault) = self.assess(req, &snap, at) else {
-                    return Ok(Offer {
-                        snapshot: snap,
-                        next: (!pin).then_some((idx + 1) % total),
-                        skipped,
-                        at,
-                    });
-                };
-                match quota::reason(&fault) {
-                    Some(cause) if !skipped.iter().any(|known| known == cause) => {
-                        skipped.push(cause.to_owned())
-                    }
-                    Some(_) => (),
-                    None => captured = captured.or(Some(fault)),
-                }
+            if let Some(offer) = scan.round(self, start, (blocked, excluded), strict) {
+                return Ok(offer);
             }
         }
-        if !skipped.is_empty() {
-            return Err(quota::blocked(&skipped.join("; ")));
-        }
-        if let Some(fault) = captured {
-            return Err(fault);
-        }
+        scan.failure()?;
         if (strict && !avoid.is_empty()) || (pin && excluded.is_some()) {
             return Err(exhausted(&tpl.name));
         }
         Err(supply.unavailable(&tpl.name))
-    }
-
-    fn assess(&self, req: &Request, snap: &Snapshot, at: u64) -> Outcome<()> {
-        if let Some(cause) = self.cooldown(snap, at, None) {
-            return Err(quota::blocked(&cause));
-        }
-        self.reserve(req, snap)
-            .map_err(|fault| match quota::reason(&fault) {
-                Some(cause) => quota::blocked(&format!(
-                    "{}:{} has no eligible distinct verifier: {cause}",
-                    snap.vendor.tag(),
-                    snap.model
-                )),
-                None => fault,
-            })
     }
 
     pub(super) fn pool(&self, template: &str, tier: Tier) -> Outcome<&Template> {

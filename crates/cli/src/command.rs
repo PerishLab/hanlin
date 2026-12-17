@@ -185,7 +185,10 @@ pub enum Command {
         #[arg(long, hide = true)]
         capture: bool,
     },
-    #[command(after_long_help = crate::parse::TIERING)]
+    #[command(
+        about = "Delegate by template and tier. Existing seat constraints and eligible bindings carry over",
+        after_long_help = crate::parse::TIERING
+    )]
     Commission {
         #[arg(long)]
         formation: String,
@@ -205,14 +208,14 @@ pub enum Command {
             long,
             value_enum,
             conflicts_with_all = ["pin", "assist"],
-            help = "Restrict the seat to this vendor"
+            help = "Only for a vendor requirement. Eligible fallback can relax it at the same tier"
         )]
         vendor: Option<Runtime>,
         #[arg(
             long,
             value_name = "vendor:model[@effort]",
             conflicts_with = "assist",
-            help = "Pin the seat to an exact candidate (for santi use santi:<provider>/<family>/<scenario>[@effort])"
+            help = "Require an exact candidate without fallback (for santi use santi:<provider>/<family>/<scenario>[@effort])"
         )]
         pin: Option<String>,
         #[arg(long, help = hanlin::material::HELP)]

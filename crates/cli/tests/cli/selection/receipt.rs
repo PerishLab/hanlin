@@ -91,6 +91,14 @@ fn reassignment() {
     assert_eq!(receipt["last_delivery"], "failed");
     assert_eq!(host.run(&command), receipt);
     assert_eq!(host.run(STATUS)["reassignments"][0], receipt);
+    let report = host.run(super::SUPPLY);
+    let next = &report["bindings"][1];
+    assert_eq!(next["recorded"]["pin"], plan["candidate"]);
+    assert_eq!(next["selection"]["constraint"], json!({"vendor": "codex"}));
+    assert_eq!(next["selection"]["source"], "reassignment");
+    assert_eq!(next["selection"]["previous"], failed);
+    assert_eq!(report["summary"]["known"], 1);
+    assert_eq!(report["summary"]["unselected"], 1);
     let stored: Value = serde_json::from_slice(&fs::read(&path).expect("ledger")).expect("JSON");
     assert_eq!(
         stored["reassignments"][token]["previous_candidate"],

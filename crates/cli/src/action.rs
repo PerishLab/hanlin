@@ -140,6 +140,11 @@ pub enum Team {
         #[arg(long)]
         id: String,
     },
+    #[command(about = "Read historical binding choices, constraints and candidate exclusions")]
+    Supply {
+        #[arg(long)]
+        id: String,
+    },
     List {
         #[arg(long, num_args = 3, value_names = ["RUNTIME", "NAMESPACE", "SESSION"], action = ArgAction::Set, help = "Filter by exact origin, including closed formations")]
         origin: Vec<String>,

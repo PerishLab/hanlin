@@ -106,7 +106,7 @@ Hanlin 是本机、自包含、兼容多种 harness 的工程协作控制面。�
 
 ### Tier selection
 
-按不确定性与确定性门禁覆盖分别选择 author 和 verifier tier：低不确定、可由强检查覆盖的调查或机械改动用 `light`；常规工程用 `standard`；方向明确但实现或审查困难用 `heavy`；根因未知、架构范围不清时才考虑 `leader`。使用任一 `leader` 前，须先征求用户授权（本次委派已授权则除外），说明剩余不确定性、已尝试的低成本调查或拆分，以及需要 `leader` 的席位数。按需选取健康供给，并优先选择不同 vendor。
+按不确定性与确定性门禁覆盖分别选择 author 和 verifier tier：低不确定、可由强检查覆盖的调查或机械改动用 `light`；常规工程用 `standard`；方向明确但实现或审查困难用 `heavy`；根因未知、架构范围不清时才考虑 `leader`。使用任一 `leader` 前，须先征求用户授权（本次委派已授权则除外），说明剩余不确定性、已尝试的低成本调查或拆分，以及需要 `leader` 的席位数。常规委派按 Template 与 Tier 交给 Hanlin 选择供给。需要异源复核时用 `--verify --distinct` 要求不同模型家族。只有复现实验、运行环境等有明确约束时才指定 `--vendor` 或 `--pin`，并在委派中说明理由。省略两项会沿用席位已有约束，已有合格的活跃 Binding 会复用。
 
 用 `formation create --verify-default` 在创建时启用编队默认复核，已有编队用 `formation verify --id ID --enable|--disable`。`commission --verify` 仅覆盖本席，可用 `--verifier-template` 和 `--verifier-tier` 指定复核模板和档位。省略两项时保留已有覆盖，首次配置时沿用交付 Binding 的对应值。`--no-verify` 关闭本席自动复核，`--inherit-verify` 清除本席覆盖并恢复继承。协调者也可用 `seat verify --formation ID --seat NAME` 查询或以相同选项修改。用 `status` 读取编队默认、异源开关、各席有效配置和来源。旧账本沿用已有的专用配对和手工后备，直至显式配置。配置修改只影响之后分派的交付义务，既有义务继续使用记录的配对和覆盖项。
 
@@ -137,6 +137,12 @@ Hanlin 使用操作者现有订阅凭据，禁止厂商多代理功能，并强�
 在途派发只接受其登记之后的同义务终止回执。旧账本缺少可对应的派发证据时保持未知。Git 工作树检查覆盖分支、HEAD、暂存状态和 Git 可见的变更内容，确认以当次取样为准。
 
 Scout Binding 拒绝显式改派。父 Binding 有未结调研时，先结清调研或由协调者用 `formation assist --takeover` 接管，再预览父义务的改派。
+
+### 供给与验收回看
+
+用 `hanlin formation supply --id ID` 检查实际绑定。每次新绑定只计一次，席位复用不增加样本。自主选择比例的分母只纳入有选择依据的已选绑定，分子为其中最终没有 vendor 或 pin 限制的绑定。结合约束来源与合格候选数判断选择余地。限额后放宽与从未限定应分开看。旧记录缺证及未选中供给单列，不能按当前模板重建历史。
+
+在 `usage` 中按厂商或档位查看整链质量时，以原始 Implement 交卷时可证的 Binding 归属。缺证保留在总计，后续换绑、复核和返修不改变原始归属。各回合仍按当次 Binding 计量。区分委派时的复核配置与实际裁决路径，观察有独立验证证据的交付数。首次通过率不能替代独立验证覆盖率。
 
 ### Tier calibration
 
