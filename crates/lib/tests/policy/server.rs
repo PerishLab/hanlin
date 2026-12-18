@@ -301,7 +301,7 @@ impl Conn {
             Mode::Drop | Mode::Status(_, _) | Mode::Denied(_, _) | Mode::Truncated(_) => {
                 self.respond(404, "{}")
             }
-            _ => self.respond(200, r#"{"thinking":[]}"#),
+            _ => self.respond(200, &ordinary().to_string()),
         }
     }
 
@@ -320,4 +320,11 @@ impl Conn {
         let _ = self.0.write_all(head.as_bytes());
         let _ = self.0.write_all(body.as_bytes());
     }
+}
+
+fn ordinary() -> Value {
+    json!({
+        "turns": [{"id": "turn-1", "status": "completed", "finish": {"span": "final"}}],
+        "thinking": [{"id": "final", "turn": "turn-1", "round": {"calls": []}}]
+    })
 }

@@ -97,9 +97,15 @@ fn gaps() {
 
 #[test]
 fn missing() {
-    let rounds = json!([{"usage": {"input": 1, "output": 2}}, {"code": 0}]);
+    let first = json!({"turn": "t-1", "round": {"usage": {"input": 1, "output": 2}}});
     let srv = Server::start(Mode::Complete {
-        runtime: json!({"thinking": [{"turn": "t-1", "rounds": rounds}]}),
+        runtime: json!({
+            "turns": [{"id": "t-1", "status": "completed", "finish": {"span": "final"}}],
+            "thinking": [
+                first,
+                {"id": "final", "turn": "t-1", "round": {"code": 0, "calls": []}}
+            ]
+        }),
         transitions: json!([{"state": "driving", "turn": "t-1"}]),
     });
     let dir = tempdir().expect("dir");
