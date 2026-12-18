@@ -1,5 +1,6 @@
 mod chain;
 mod client;
+mod proof;
 mod receipt;
 use super::Prompt;
 use super::http::{Client, brief};
@@ -75,26 +76,9 @@ impl Worker {
         if self.stop.load(Ordering::Acquire) {
             return None;
         }
-        let event = self.exchange(&mut sse, &prompt.text);
-        self.settle(event)
-    }
-
-    fn exchange(&self, sse: &mut Option<Stream>, text: &str) -> Option<Event> {
-        let reply = match self.client.send(&self.strand, text) {
-            Ok(reply) => reply,
-            Err(err) => {
-                return Some(Event::Unknown(format!(
-                    "santi send ambiguous for strand {}: {err}",
-                    self.strand
-                )));
-            }
-        };
-        if let Some(ev) = self.client.rejected(&reply) {
-            return Some(ev);
-        }
-        let (inbox, turn) = match receipt(&self.strand, &reply.body) {
+        let (inbox, turn) = match self.start(&prompt.text) {
             Ok(pair) => pair,
-            Err(ev) => return Some(ev),
+            Err(ev) => return self.settle(Some(ev)),
         };
         if !self.track(&turn) {
             return None;
@@ -111,16 +95,41 @@ impl Worker {
             checked: Instant::now(),
             misses: 0,
         };
-        watch.observe(sse)
+        let event = watch.observe(&mut sse);
+        if watch.chain.is_none() {
+            return self.settle(event);
+        }
+        if event.is_some() {
+            let turn = self.clear();
+            if watch.misses > 0 && turn.is_some() {
+                self.client.interrupt(&self.strand, turn);
+            }
+        }
+        event
+    }
+
+    fn start(&self, text: &str) -> Result<(String, Option<String>), Event> {
+        let reply = self.client.send(&self.strand, text).map_err(|err| {
+            Event::Unknown(format!(
+                "santi send ambiguous for strand {}: {err}",
+                self.strand
+            ))
+        })?;
+        if let Some(ev) = self.client.rejected(&reply) {
+            return Err(ev);
+        }
+        receipt(&self.strand, &reply.body)
+    }
+
+    fn clear(&self) -> Option<String> {
+        self.turn
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take()
     }
 
     fn settle(&self, event: Option<Event>) -> Option<Event> {
-        let tracked = if event.is_some() {
-            let mut slot = self.turn.lock().unwrap_or_else(|err| err.into_inner());
-            slot.take()
-        } else {
-            None
-        };
+        let tracked = if event.is_some() { self.clear() } else { None };
         if let Some(ev) = &event
             && !matches!(ev, Event::Completed(_))
         {

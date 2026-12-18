@@ -57,10 +57,12 @@ pub(super) fn drain(session: &mut Session) -> Vec<Event> {
 
 fn fixture() -> Value {
     let first = json!({"turn": "t-1", "round": {"usage": {"input": 100, "cached": 20, "output": 30, "reasoning": 5}}});
-    let second =
-        json!({"turn": "t-1", "round": {"usage": {"input": 50, "output": 15, "reasoning": 10}}});
+    let second = json!({"id": "final", "turn": "t-1", "round": {"calls": [], "usage": {"input": 50, "output": 15, "reasoning": 10}}});
     let other = json!({"turn": "t-other", "round": {"usage": {"input": 999, "output": 999}}});
-    json!({"thinking": [first, second, other]})
+    json!({
+        "turns": [{"id": "t-1", "status": "completed", "finish": {"span": "final"}}],
+        "thinking": [first, second, other]
+    })
 }
 
 fn expected() -> Event {
