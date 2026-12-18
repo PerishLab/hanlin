@@ -56,6 +56,48 @@ fn resume(s: &mut Store, key: &str) {
 }
 
 #[test]
+fn requests() {
+    let dir = tempdir().unwrap();
+    Store::mutate(dir.path(), |s| {
+        let pair = start(s, None);
+        let (block, due) = pause(s, pair);
+        let publish = |key: &str| Draft {
+            formation: "f".into(),
+            author: "author".into(),
+            binding: Some(pair.1),
+            key: key.into(),
+            body: "@coordinator scope".into(),
+            mentions: vec!["coordinator".into()],
+            reply: false,
+        };
+        s.publish(publish("before"))?;
+        let first = s.acknowledge(pair.0, block)?;
+        let request = s.publish(publish("after"))?;
+        assert_eq!(s.publish(publish("after"))?, request);
+        assert!(s.reminders("f", due)?.is_empty());
+        let view = s.inspect("f")?;
+        assert_eq!(view.sequence, 2);
+        assert_eq!(view.posts[1].callback, Some(Callback::Unbound));
+        assert!(view.posts[1].manual);
+        let event = &view.escalations[0];
+        assert!(event.current && event.elapsed.is_some());
+        assert_eq!(event.waiting, first.waiting);
+        assert_eq!(event.subsequent, [2]);
+        assert!(event.summary.contains("接手后未恢复时长"));
+        resume(s, "resume");
+        s.publish(publish("later"))?;
+        let ended = &s.inspect("f")?.escalations[0];
+        assert_eq!(ended.subsequent, [2]);
+        assert_eq!(
+            ended.elapsed,
+            Some((ended.resumed.unwrap() - ended.acknowledged.unwrap()) / 1000)
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn threshold() {
     let dir = tempdir().unwrap();
     let home = dir.path();

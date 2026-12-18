@@ -1,3 +1,4 @@
+use super::mention::Destination;
 use crate::model::{Caller, Change, Formation, Ledger, Obligation, State, Status, Vendor};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -28,7 +29,9 @@ pub struct Watch {
     pub(crate) initial: Callback,
     #[serde(default)]
     pub(crate) observed: u64,
-    destination: Option<(Vendor, String, Option<String>)>,
+    destination: Option<Destination>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) subsequent: Vec<u64>,
     pub(crate) acknowledged: Option<u64>,
     pub(crate) reminder: Option<Reminder>,
 }
@@ -50,6 +53,10 @@ pub struct Escalation {
     pub waiting: Option<u64>,
     #[serde(rename = "acknowledged_at")]
     pub acknowledged: Option<u64>,
+    #[serde(default, rename = "acknowledged_seconds")]
+    pub elapsed: Option<u64>,
+    #[serde(default, rename = "subsequent_requests")]
+    pub subsequent: Vec<u64>,
     #[serde(rename = "resumed_at")]
     pub resumed: Option<u64>,
     pub reminder: Option<Reminder>,
@@ -63,7 +70,8 @@ impl Watch {
             obligation,
             initial: caller.map_or(Callback::Unbound, |_| Callback::Pending),
             observed: 0,
-            destination: caller.map(|c| (c.vendor, c.target.clone(), c.instance.clone())),
+            destination: caller.map(Destination::from),
+            subsequent: Vec::new(),
             acknowledged: None,
             reminder: None,
         }
@@ -72,9 +80,7 @@ impl Watch {
     pub(crate) fn matches(&self, caller: &Caller) -> bool {
         self.destination
             .as_ref()
-            .is_some_and(|(vendor, target, instance)| {
-                *vendor == caller.vendor && target == &caller.target && instance == &caller.instance
-            })
+            .is_some_and(|target| target.matches(caller))
     }
 
     pub(crate) fn unavailable(&self, form: &Formation) -> Option<Callback> {
@@ -154,6 +160,10 @@ impl Ledger {
                     .and_then(|id| resumed.get(&(ob.id, id)).copied())
                     .filter(|at| *at != 0);
                 let end = acknowledged.or(stop).or(current.then_some(now).flatten());
+                let elapsed = acknowledged
+                    .zip(stop.or(current.then_some(now).flatten()))
+                    .and_then(|(a, b)| b.checked_sub(a))
+                    .map(|ms| ms / 1000);
                 let waiting = started
                     .zip(end)
                     .and_then(|(a, b)| b.checked_sub(a))
@@ -179,6 +189,8 @@ impl Ledger {
                     started,
                     waiting,
                     acknowledged,
+                    elapsed,
+                    subsequent: watch.map(|w| w.subsequent.clone()).unwrap_or_default(),
                     resumed: stop,
                     reminder,
                     manual,
@@ -200,16 +212,23 @@ impl Escalation {
             || "未追加".to_owned(),
             |r| format!("帖 #{}，回调 {}", r.post, r.callback.label()),
         );
-        let acknowledged = self
-            .acknowledged
-            .map_or_else(|| "未接手".to_owned(), |at| format!("已接手 ({at})"));
+        let acknowledged = self.acknowledged.map_or_else(
+            || "未接手".to_owned(),
+            |at| {
+                format!(
+                    "已接手 ({at})，接手后未恢复时长 {} 秒，期间编队协调请求帖 {:?}",
+                    number(self.elapsed),
+                    self.subsequent
+                )
+            },
+        );
         let recovery = if self.current {
             "未恢复".to_owned()
         } else {
             format!("恢复时间 {}", number(self.resumed))
         };
         format!(
-            "义务 #{} 阻塞 #{}，当前 {}，等待 {} 秒，服务运行 {}，原回调可用 {}，即时通知 {}，{}，提醒 {}，{}，需主动跟进 {}",
+            "义务 #{} 阻塞 #{}，当前 {}，等待 {} 秒，服务运行 {}，原回调可用 {}，即时通知 {}，{}，提醒 {}，{}，原阻塞通知需主动跟进 {}。后续协调请求请按帖查看投递和跟进状态",
             self.obligation,
             number(self.block),
             flag(self.current),
@@ -226,7 +245,7 @@ impl Escalation {
 }
 
 impl Callback {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Pending => "待发送",
             Self::Unbound => "未绑定",

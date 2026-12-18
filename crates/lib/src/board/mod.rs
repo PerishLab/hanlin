@@ -78,13 +78,8 @@ impl Store {
         if draft.key.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
         }
-        if let Some(existing) = self
-            .ledger
-            .posts
-            .iter()
-            .find(|p| p.formation == draft.formation && p.key == draft.key)
-        {
-            return Ok(existing.clone());
+        if let Some(existing) = self.existing(&draft)? {
+            return Ok(existing);
         }
         if draft.body.trim().is_empty() {
             return Err(Fault::new(Class::Input, "post key and body required"));
@@ -111,6 +106,7 @@ impl Store {
             mentions: draft.mentions,
             reply: draft.reply,
         };
+        self.ledger.track(&post);
         self.ledger.posts.push(post.clone());
         self.resume(&post, recipient)?;
         if post.reply {

@@ -13,6 +13,7 @@ pub use evaluation::{Assessment, Classification, Dispatch, Evaluator, Proof};
 pub(crate) use material::Selection;
 pub use material::{Attempt, Basis, Decision, Material, Revision};
 pub use transition::escalation::{Callback, Escalation, Reminder, Watch};
+pub use transition::mention::{Request, Signal};
 pub use transition::{Change, Transition};
 pub use usage::Usage;
 pub use window::{Timing, Window};
@@ -408,6 +409,8 @@ pub struct Ledger {
     pub templates: BTreeMap<String, Template>,
     pub formations: BTreeMap<String, Formation>,
     pub posts: Vec<Post>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub requests: BTreeMap<u64, Request>,
     pub cursors: BTreeMap<String, u64>,
     pub obligations: BTreeMap<u64, Obligation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

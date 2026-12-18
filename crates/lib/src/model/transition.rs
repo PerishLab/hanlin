@@ -1,4 +1,5 @@
 pub(super) mod escalation;
+pub(super) mod mention;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
