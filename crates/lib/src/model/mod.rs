@@ -12,6 +12,7 @@ pub(crate) mod wire;
 pub use evaluation::{Assessment, Classification, Dispatch, Evaluator, Proof};
 pub(crate) use material::Selection;
 pub use material::{Attempt, Basis, Decision, Material, Revision};
+pub use transition::escalation::{Callback, Escalation, Reminder, Watch};
 pub use transition::{Change, Transition};
 pub use usage::Usage;
 pub use window::{Timing, Window};
@@ -411,6 +412,8 @@ pub struct Ledger {
     pub obligations: BTreeMap<u64, Obligation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<Transition>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub watches: BTreeMap<u64, Watch>,
     pub observations: Vec<Observation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assessments: Vec<Assessment>,

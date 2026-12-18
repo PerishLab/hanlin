@@ -161,6 +161,20 @@ fn quiet() {
         assert!(current.as_u64().expect("age") > initial.as_u64().expect("initial age"));
         *current = initial.clone();
     }
+    let initial = &before["escalations"][0];
+    let current = &mut after["escalations"][0];
+    let start = initial["waiting_seconds"].as_u64().expect("initial wait");
+    let elapsed = current["waiting_seconds"].as_u64().expect("current wait");
+    assert!(elapsed > start);
+    let summary = initial["summary"].as_str().expect("initial summary");
+    let wait = format!("等待 {start} 秒");
+    assert!(summary.contains(&wait));
+    assert_eq!(
+        current["summary"],
+        summary.replace(&wait, &format!("等待 {elapsed} 秒"))
+    );
+    current["waiting_seconds"] = initial["waiting_seconds"].clone();
+    current["summary"] = initial["summary"].clone();
     assert_eq!(after, before);
     assert_eq!(count(), 1);
 

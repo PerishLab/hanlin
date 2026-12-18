@@ -121,6 +121,25 @@ fn warmth() {
     assert_eq!(status["blocked"][0]["state"], "blocked");
     assert_eq!(status["blocked"][0]["post"], 1);
     assert_eq!(status["blocked"][0]["verdict"], "Need the scope decision");
+    let event = &status["escalations"][0];
+    assert!(event["waiting_seconds"].is_number());
+    assert!(event["acknowledged_at"].is_null());
+    let command = format!(
+        "obligation|acknowledge|--obligation|{}|--block|{}",
+        event["obligation"], event["block"]
+    );
+    let nested = env
+        .cmd(&command)
+        .env("HANLIN_DEPTH", "1")
+        .output()
+        .expect("nested");
+    assert!(!nested.status.success());
+    let receipt = env.run(&command);
+    assert!(receipt["acknowledged_at"].is_number());
+    assert_eq!(
+        receipt["acknowledged_at"],
+        env.run(&command)["acknowledged_at"]
+    );
     assert_eq!(status["closable"], false);
     let out = env
         .cmd("formation|close|--id|hold")

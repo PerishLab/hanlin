@@ -29,7 +29,8 @@ for line in sys.stdin:
         pathlib.Path("partial.txt").write_text("partial work", encoding="utf-8")
         limited = mode.startswith("quota-") and (mode != "quota-reminder" or turn == 2)
         if limited or mode == "disconnect":
-            with log.open("a", encoding="utf-8") as file: print(quota, file=file)
+            newline = "\r\n" if mode == "quota-first" else "\n"
+            with log.open("a", encoding="utf-8", newline=newline) as file: print(quota, file=file)
         elif mode == "short":
             send(id=mid, error={"code": -32001, "message": "Slow down", "data": {"status": 429, "retryAfterSeconds": 2}})
             continue

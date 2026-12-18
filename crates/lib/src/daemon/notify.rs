@@ -1,7 +1,8 @@
+mod escalation;
 use super::Runner;
 use crate::adaptor::caller::deliver;
 use crate::error::Outcome;
-use crate::model::{Caller, Post, Vendor, View};
+use crate::model::{Callback, Caller, Post, Vendor, View};
 use crate::store::Store;
 use crate::view::settled;
 use std::fmt::Write;
@@ -21,7 +22,8 @@ impl Runner {
         title: &str,
         body: &str,
     ) -> Outcome<bool> {
-        if caller.vendor == Vendor::Codex
+        let persistent = caller.vendor == Vendor::Codex && !matches!(event, Notice::Attention(_));
+        if persistent
             && !self.record(
                 caller,
                 &event,
@@ -48,7 +50,7 @@ impl Runner {
             (Vendor::Codex, Notice::Mention(sequence)) => {
                 store.quarantine(id, caller, *sequence, detail)
             }
-            (Vendor::Codex, Notice::Settlement(digest)) => {
+            (_, Notice::Attention(digest)) | (Vendor::Codex, Notice::Settlement(digest)) => {
                 store.suspend(id, caller, digest, detail)
             }
             _ => store.unreachable(id, caller, detail),
@@ -91,34 +93,54 @@ impl Runner {
         }
     }
 
-    fn quiescent(&mut self) -> bool {
-        let Ok((view, caller)) = Store::query(&self.cfg.home, |s| {
-            Ok((
-                s.inspect(&self.cfg.formation)?,
-                current(s, &self.cfg.formation),
-            ))
-        }) else {
-            return false;
+    fn notice(&self, store: &Store) -> Outcome<Option<(View, Caller, String)>> {
+        let Some(caller) = current(store, &self.cfg.formation) else {
+            return Ok(None);
         };
-        let Some(caller) = caller else {
-            return false;
-        };
-        if view.blocked.is_empty() && !settled(&view) {
-            return false;
+        let mut view = store.inspect(&self.cfg.formation)?;
+        if !store.notices(&mut view) || (view.blocked.is_empty() && !settled(&view)) {
+            return Ok(None);
         }
         let digest = fingerprint(&view);
-        if caller.digest.as_deref() == Some(digest.as_str()) || caller.withheld.is_some() {
-            return false;
+        if suppressed(&caller, &digest) {
+            return Ok(None);
         }
         if self.failures.settlements.contains(&(
             caller.vendor,
             caller.target.clone(),
             digest.clone(),
         )) {
-            return false;
+            return Ok(None);
         }
+        Ok(Some((view, caller, digest)))
+    }
+
+    fn quiescent(&mut self) -> bool {
+        let result = Store::mutate(&self.cfg.home, |s| {
+            let Some((view, caller, digest)) = self.notice(s)? else {
+                return Ok(None);
+            };
+            if escalation::tracked(&view).next().is_some() {
+                s.attention(&view, &caller, Callback::Unknown);
+                s.suspend(
+                    &view.formation,
+                    &caller,
+                    &digest,
+                    "pending: callback acknowledgement outstanding",
+                )?;
+            }
+            Ok(Some((view, caller, digest)))
+        });
+        let Ok(Some((view, caller, digest))) = result else {
+            return false;
+        };
         let (title, body) = summary(&view, &self.cfg.home);
-        match self.callback(&caller, Notice::Settlement(&digest), &title, &body) {
+        let event = if escalation::tracked(&view).next().is_some() {
+            Notice::Attention(&digest)
+        } else {
+            Notice::Settlement(&digest)
+        };
+        match self.callback(&caller, event, &title, &body) {
             Ok(true) => {}
             Ok(false) => return false,
             Err(err) => {
@@ -129,7 +151,10 @@ impl Runner {
                 return false;
             }
         }
-        if let Err(err) = self.update(|s, id| s.stamped(id, &caller, &digest)) {
+        if let Err(err) = self.update(|s, id| {
+            s.attention(&view, &caller, Callback::Delivered);
+            s.stamped(id, &caller, &digest)
+        }) {
             eprintln!("caller stamp digest: {err}");
         }
         true
@@ -142,18 +167,7 @@ impl Runner {
         if self.mention(store, &caller).is_some() {
             return Ok(true);
         }
-        let view = store.inspect(&self.cfg.formation)?;
-        if view.blocked.is_empty() && !settled(&view) {
-            return Ok(false);
-        }
-        let digest = fingerprint(&view);
-        if caller.digest.as_deref() == Some(digest.as_str()) || caller.withheld.is_some() {
-            return Ok(false);
-        }
-        Ok(!self
-            .failures
-            .settlements
-            .contains(&(caller.vendor, caller.target, digest)))
+        Ok(self.notice(store)?.is_some())
     }
 
     fn mention(&self, store: &Store, caller: &Caller) -> Option<Post> {
@@ -161,11 +175,9 @@ impl Runner {
             return None;
         }
         let floor = caller.cursor;
-        let post = store
-            .ledger
-            .posts
-            .iter()
-            .find(|p| relevant(p, &self.cfg.formation, floor))?;
+        let post = store.ledger.posts.iter().find(|p| {
+            relevant(p, &self.cfg.formation, floor) && !store.reminded(&p.formation, p.sequence)
+        })?;
         if self
             .failures
             .mentions
@@ -179,7 +191,16 @@ impl Runner {
 
 enum Notice<'a> {
     Mention(u64),
+    Attention(&'a str),
     Settlement(&'a str),
+}
+
+fn suppressed(caller: &Caller, digest: &str) -> bool {
+    let pending = caller
+        .withheld
+        .as_ref()
+        .is_some_and(|held| caller.vendor == Vendor::Codex || held.event == digest);
+    pending || caller.digest.as_deref() == Some(digest)
 }
 
 fn current(store: &Store, formation: &str) -> Option<Caller> {
@@ -206,6 +227,9 @@ fn fingerprint(view: &View) -> String {
         let _ = write!(out, "u:{}:{:?};", u.id, u.delivery);
     }
     if !view.blocked.is_empty() {
+        for block in escalation::tracked(view).filter_map(|e| e.block) {
+            let _ = write!(out, "block:{block};");
+        }
         for ob in &view.blocked {
             let _ = write!(
                 out,
@@ -256,6 +280,12 @@ fn summary(view: &View, home: &Path) -> (String, String) {
     }
     for ob in &view.blocked {
         let reason = ob.verdict.as_deref().unwrap_or("");
+        if let Some(block) = escalation::tracked(view)
+            .find(|e| e.obligation == ob.id && e.acknowledged.is_none())
+            .and_then(|e| e.block)
+        {
+            lines.push(escalation::command(home, ob.id, block));
+        }
         if let Some(refusal) = &ob.refusal {
             lines.push(format!(
                 "- Obligation #{} is blocked by upstream policy refusal on seat `{}` (binding {}, Observation #{}): {reason}. Run `hanlin obligation reassign --obligation {} --binding {} --vendor <other>` or revise the triggering wording.",

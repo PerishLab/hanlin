@@ -26,7 +26,7 @@ for raw in sys.stdin:
         send(id=request, result={"modelId": message["params"]["modelId"]})
     elif method == "session/prompt":
         prompt = message["params"]["prompt"][0]["text"]
-        with Path("agy.turns").open("a") as turns:
+        with Path("agy.turns").open("a", newline="\n") as turns:
             turns.write("prompt\n")
         if mode == "unknown":
             sys.exit(0)
@@ -38,7 +38,7 @@ for raw in sys.stdin:
             continue
         if mode in ("partial", "unknown-reset", "quota"):
             if mode == "partial":
-                Path("tracked.txt").write_text("partial work\n")
+                Path("tracked.txt").write_bytes(b"partial work\n")
             duration = "" if mode == "unknown-reset" else " Resets in 1h."
             notice = quota + duration
             with log.open("a", encoding="utf8") as report:
@@ -48,7 +48,7 @@ for raw in sys.stdin:
                     f"(ResourceExhausted, HTTP 429): {notice}: RESOURCE_EXHAUSTED (code 429): {notice}\n"
                 )
         elif mode == "pause":
-            Path("tracked.txt").write_text("partial work\n")
+            Path("tracked.txt").write_bytes(b"partial work\n")
             command = re.search(r"`([^`]+obligation block[^`]+)`", prompt).group(1)
             subprocess.run(command.replace("<summary>", "waiting"), shell=True, check=True)
         else:
@@ -85,7 +85,7 @@ for raw in sys.stdin:
     elif method in ("thread/start", "thread/resume"):
         send(id=request, result={"thread": {"id": "thread-1"}})
     elif method == "turn/start":
-        with Path("codex.turns").open("a") as turns:
+        with Path("codex.turns").open("a", newline="\n") as turns:
             turns.write("prompt\n")
         send(id=request, result={"turn": {"id": "turn-1"}})
         prompt = message["params"]["input"][0]["text"]

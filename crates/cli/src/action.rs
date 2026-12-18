@@ -360,6 +360,13 @@ pub enum Work {
         after_long_help = "Inspect the preview and reconcile prior work before confirming. The seat keeps the exact reported candidate across serve restarts. Use status to read the applied receipt. If serve is stopped, resume it with the existing configuration."
     )]
     Reassign(Handoff),
+    #[command(about = "Coordinator acknowledges the current block without resuming the seat")]
+    Acknowledge {
+        #[arg(long)]
+        obligation: u64,
+        #[arg(long, help = "Exact block event ID from status escalations")]
+        block: u64,
+    },
     #[command(
         about = "Pause a pending obligation while awaiting a board reply, keeping the worker session hot"
     )]

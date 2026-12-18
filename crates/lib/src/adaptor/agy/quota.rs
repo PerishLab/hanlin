@@ -47,7 +47,7 @@ impl Log {
         if log.is_empty() {
             return Some(None);
         }
-        let (complete, tail) = log.rsplit_once('\n')?;
+        let (complete, tail) = log.split_at(log.rfind('\n')? + 1);
         let mut notices = complete.lines().filter_map(notice);
         let Some(first) = notices.next() else {
             return tail.is_empty().then_some(None);

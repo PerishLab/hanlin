@@ -19,6 +19,10 @@ use std::process::{Command, Output, Stdio};
 use tempfile::{TempDir, tempdir};
 
 struct Env {
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "keeps the temporary home alive")
+    )]
     root: TempDir,
     home: PathBuf,
 }
