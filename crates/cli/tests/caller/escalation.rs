@@ -1,3 +1,4 @@
+mod mention;
 use super::{Env, until};
 use serde_json::Value;
 use std::fs;

@@ -73,6 +73,7 @@ fn verification() {
     assert!(text.contains("--approved false --repair author"));
     assert!(text.contains("out-of-scope enhancements"));
     assert!(text.contains("@coordinator"));
+    assert!(text.contains("--mention coordinator"));
     assert!(text.contains("--approved true"));
 
     let mut implementation = ob;

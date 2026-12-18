@@ -127,3 +127,54 @@ fn summary(post: &Post) -> String {
         post.sequence, post.author, post.body
     )
 }
+
+fn leading(body: &str) -> bool {
+    body.trim_start()
+        .strip_prefix("@coordinator")
+        .is_some_and(|tail| {
+            tail.chars().next().is_none_or(|c| {
+                c.is_whitespace()
+                    || ",:;!?()[]{}<>，。：；！？、（）【】「」『』《》〈〉〔〕［］｛｝“”‘’—…"
+                        .contains(c)
+                    || period(tail)
+            })
+        })
+}
+
+fn period(tail: &str) -> bool {
+    tail.strip_prefix('.')
+        .is_some_and(|rest| rest.chars().next().is_none_or(char::is_whitespace))
+}
+
+fn identical(post: &Post, draft: &Draft) -> bool {
+    let author = post.author == draft.author && post.binding == draft.binding;
+    let recipients = post.mentions == draft.mentions && post.reply == draft.reply;
+    author && recipients && post.body == draft.body
+}
+
+impl Store {
+    pub fn existing(&self, draft: &Draft) -> Outcome<Option<Post>> {
+        let requested = draft.mentions.iter().any(|m| m == "coordinator");
+        if draft.binding.is_some() && !requested && leading(&draft.body) {
+            return Err(Fault::new(
+                Class::Input,
+                "Leading @coordinator requires --mention coordinator. Append --mention coordinator to this post command and retry. For board evidence, quote the address instead.",
+            ));
+        }
+        let Some(post) = self
+            .ledger
+            .posts
+            .iter()
+            .find(|p| p.formation == draft.formation && p.key == draft.key)
+        else {
+            return Ok(None);
+        };
+        if (requested || post.directed()) && !identical(post, draft) {
+            return Err(Fault::new(
+                Class::Conflict,
+                "Post key already used with different content or recipients. No new callback requested. Use a new --key for a new request.",
+            ));
+        }
+        Ok(Some(post.clone()))
+    }
+}

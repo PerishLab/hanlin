@@ -16,7 +16,7 @@ pub fn standalone() -> Outcome<()> {
         if !text.trim().is_empty() && text != "0" {
             return Err(Fault::new(
                 Class::Policy,
-                "nested delegation forbidden inside worker seat (max depth 1); post findings to @coordinator",
+                "nested delegation forbidden inside worker seat (max depth 1). Use post --mention coordinator to request assistance",
             ));
         }
     }

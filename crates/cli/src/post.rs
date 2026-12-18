@@ -54,7 +54,7 @@ pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
                 tier: spec.tier,
             },
         };
-        if let Some(found) = router.existing(&spec.draft.formation, &spec.draft.key) {
+        if let Some(found) = router.store.existing(&spec.draft)? {
             wake = router.replay(&spec.draft, spec.idle)?;
             return Ok(found);
         }
@@ -68,15 +68,6 @@ pub fn publish(home: &Path, spec: Notice) -> Outcome<Post> {
 }
 
 impl Router<'_> {
-    fn existing(&self, formation: &str, key: &str) -> Option<Post> {
-        self.store
-            .ledger()
-            .posts
-            .iter()
-            .find(|p| p.formation == formation && p.key == key)
-            .cloned()
-    }
-
     fn replay(&self, draft: &Draft, idle: u64) -> Outcome<Option<(Boot, Stdio)>> {
         let Some(triple) = self.recovery(&draft.formation, &draft.mentions) else {
             return Ok(None);

@@ -1,4 +1,5 @@
 mod escalation;
+mod mention;
 use super::Runner;
 use crate::adaptor::caller::deliver;
 use crate::error::Outcome;
@@ -22,7 +23,7 @@ impl Runner {
         title: &str,
         body: &str,
     ) -> Outcome<bool> {
-        let persistent = caller.vendor == Vendor::Codex && !matches!(event, Notice::Attention(_));
+        let persistent = caller.vendor == Vendor::Codex && matches!(event, Notice::Settlement(_));
         if persistent
             && !self.record(
                 caller,
@@ -47,50 +48,21 @@ impl Runner {
 
     fn record(&mut self, caller: &Caller, event: &Notice<'_>, detail: &str) -> Outcome<bool> {
         self.update(|store, id| match (caller.vendor, event) {
-            (Vendor::Codex, Notice::Mention(sequence)) => {
-                store.quarantine(id, caller, *sequence, detail)
+            (vendor, Notice::Mention(post)) => {
+                if let Some(request) = store.ledger.requests.get_mut(&post.id) {
+                    request.failed = true;
+                }
+                if vendor == Vendor::Codex {
+                    store.quarantine(id, caller, post.sequence, detail)
+                } else {
+                    store.unreachable(id, caller, detail)
+                }
             }
             (_, Notice::Attention(digest)) | (Vendor::Codex, Notice::Settlement(digest)) => {
                 store.suspend(id, caller, digest, detail)
             }
             _ => store.unreachable(id, caller, detail),
         })
-    }
-
-    fn mentions(&mut self) -> bool {
-        let mut sent = false;
-        loop {
-            let Ok((caller, post)) = Store::query(&self.cfg.home, |s| {
-                let caller = current(s, &self.cfg.formation);
-                let post = caller.as_ref().and_then(|c| self.mention(s, c));
-                Ok((caller, post))
-            }) else {
-                return sent;
-            };
-            let (Some(caller), Some(post)) = (caller, post) else {
-                return sent;
-            };
-            let title = format!("Hanlin · {}", self.cfg.formation);
-            let body = format!(
-                "Formation `{}` post {} from `{}`: {}",
-                self.cfg.formation, post.reference, post.author, post.body
-            );
-            match self.callback(&caller, Notice::Mention(post.sequence), &title, &body) {
-                Ok(true) => sent = true,
-                Ok(false) => return sent,
-                Err(err) => {
-                    eprintln!("caller notify post #{}: {err}", post.sequence);
-                    self.failures
-                        .mentions
-                        .insert((caller.vendor, caller.target, post.sequence));
-                    return sent;
-                }
-            }
-            if let Err(err) = self.update(|s, id| s.advance(id, &caller, post.sequence)) {
-                eprintln!("caller advance cursor: {err}");
-                return sent;
-            }
-        }
     }
 
     fn notice(&self, store: &Store) -> Outcome<Option<(View, Caller, String)>> {
@@ -169,28 +141,10 @@ impl Runner {
         }
         Ok(self.notice(store)?.is_some())
     }
-
-    fn mention(&self, store: &Store, caller: &Caller) -> Option<Post> {
-        if caller.held.is_some() {
-            return None;
-        }
-        let floor = caller.cursor;
-        let post = store.ledger.posts.iter().find(|p| {
-            relevant(p, &self.cfg.formation, floor) && !store.reminded(&p.formation, p.sequence)
-        })?;
-        if self
-            .failures
-            .mentions
-            .contains(&(caller.vendor, caller.target.clone(), post.sequence))
-        {
-            return None;
-        }
-        Some(post.clone())
-    }
 }
 
 enum Notice<'a> {
-    Mention(u64),
+    Mention(&'a Post),
     Attention(&'a str),
     Settlement(&'a str),
 }
@@ -212,13 +166,6 @@ fn current(store: &Store, formation: &str) -> Option<Caller> {
         .formations
         .get(formation)
         .and_then(|f| f.caller.clone())
-}
-
-fn relevant(post: &Post, formation: &str, cursor: u64) -> bool {
-    if post.formation != formation || post.sequence <= cursor || post.author == "coordinator" {
-        return false;
-    }
-    post.mentions.iter().any(|m| m == "coordinator")
 }
 
 fn fingerprint(view: &View) -> String {

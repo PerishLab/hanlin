@@ -53,7 +53,10 @@ pub enum Command {
         key: String,
         #[arg(long, help = hanlin::material::HELP)]
         body: String,
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Notify a seat. Use --mention coordinator for a coordinator request. A bound seat cannot start with standalone @coordinator without this flag. Omit for ordinary evidence."
+        )]
         mention: Vec<String>,
         #[arg(long)]
         reply: bool,

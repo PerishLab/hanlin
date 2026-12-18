@@ -190,6 +190,7 @@ impl Store {
             origin: form.origin.clone(),
             seats,
             waiting,
+            posts: self.ledger.signals(form, serving),
             escalations: self
                 .ledger
                 .escalations(form, serving, epoch(SystemTime::now())),

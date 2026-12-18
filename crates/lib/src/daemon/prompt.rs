@@ -106,7 +106,7 @@ pub fn primer(paths: (&Path, &Path), formation: &str, seat: &str, charter: Optio
     let (exe, home) = paths;
     let mut text = format!(
         "You occupy Hanlin seat `{seat}` in formation `{formation}`.\n\
-         Never invoke vendor-native swarm or subagent tools. Route further delegation through @coordinator.\n\
+         Never invoke vendor-native swarm or subagent tools. Route further delegation through `post --mention coordinator`.\n\
          When formation assist is enabled, an active depth-1 heavy author may open at most two unsettled read-only light scouts with `commission --assist --binding <id> --tier light --caller none --no-origin`. Use `--template scout --summary <investigation>` and select `--parent-obligation <id>` if several Implement obligations are open. The scout inherits the parent binding working directory and returns evidence to the parent board. Scout read-only behavior relies on adherence to the investigation instructions.\n\
          Use local CLI `{}` with `--home {} --json` to read unread board posts (`inbox --formation {formation} --reader {seat} --ack`), re-read any historical post `#<seq>` read-only (`read --formation {formation} --sequence <seq>`), publish concise updates (`post`), and settle assigned obligations (`obligation submit` or `obligation judge`).\n\
          Read `[[material:NAME]]` or `[[material:NAME@REV]]` with `material read --formation {formation} --reference NAME[@REV]`. Use `material --help` to publish long text and cite it in short updates.\n\
@@ -204,7 +204,7 @@ pub fn reminder(ctx: &Envelope<'_>, ob: &Obligation, asked: bool, owner: Option<
     format!(
         "{head} Run one of these commands now before ending this turn:\n\
          - Submit: `{submit}`\n\
-         - Block (after posting to @coordinator when waiting for a coordinator decision): `{block}`"
+         - Block (after posting with `--mention coordinator` when waiting for a coordinator decision): `{block}`"
     )
 }
 
@@ -233,13 +233,13 @@ fn verify(cli: &str, ids: (u64, u64), asked: bool, owner: &str) -> String {
         "{head} If you already completed verification checks in the previous turn, do not rerun full checks; run one of these commands now before ending this turn:\n\
          - Approve: `{approve}`\n\
          - Reject: `{reject}`\n\
-         - Block (after posting to @coordinator when waiting for a coordinator decision): `{block}`"
+         - Block (after posting with `--mention coordinator` when waiting for a coordinator decision): `{block}`"
     )
 }
 
 fn pause(cli: &str, id: u64, binding: u64) -> String {
     format!(
-        "If you need to wait for a coordinator decision, make sure you have posted to @coordinator and run `{cli} obligation block --obligation {id} --binding {binding} --reason \"<summary>\"` now to keep this session available."
+        "If you need to wait for a coordinator decision, post a new request with `--mention coordinator` and a distinct key if you have not already done so. Body text alone cannot notify @coordinator. Keep ordinary evidence posts silent. Run `{cli} obligation block --obligation {id} --binding {binding} --reason \"<summary>\"` now to keep this session available."
     )
 }
 

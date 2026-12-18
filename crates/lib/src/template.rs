@@ -3,7 +3,7 @@ use crate::model::{Candidate, Policy, Template, Tier, Vendor};
 use crate::store::Store;
 use std::collections::BTreeMap;
 
-pub(crate) const GUIDANCE: &str = "If you need a coordinator decision before continuing, publish a board post mentioning @coordinator and run `obligation block` before ending the turn. This keeps your session available for their reply.";
+pub(crate) const GUIDANCE: &str = "If you need a coordinator decision before continuing, use `post` with `--mention coordinator` and a fresh key (@coordinator in the body alone cannot notify) and run `obligation block` before ending the turn. This keeps your session available for their reply.";
 
 pub struct Spec {
     pub name: String,
