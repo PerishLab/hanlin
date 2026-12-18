@@ -37,6 +37,8 @@ struct Env {
 
 impl Env {
     fn new(mode: &'static str) -> Self {
+        #[cfg(windows)]
+        crate::capacity::reserve();
         let dir = tempdir().expect("dir");
         std::fs::write(dir.path().join("codex.py"), WORKER).unwrap();
         std::fs::create_dir_all(dir.path().join("work")).expect("work");

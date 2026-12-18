@@ -1,7 +1,7 @@
 use crate::adaptor::metadata;
 use crate::board::Draft;
 use crate::error::Outcome;
-use crate::model::{Blockage, Change, Observation, Refusal, State, Vendor};
+use crate::model::{Blockage, Observation, Refusal, State, Vendor};
 use crate::store::Store;
 
 pub(super) fn quarantine(store: &mut Store, item: &Observation) -> Outcome<()> {
@@ -47,7 +47,7 @@ pub(super) fn quarantine(store: &mut Store, item: &Observation) -> Outcome<()> {
         if !pending {
             return Ok(());
         }
-        let seq = store.transition(oid, Some(item.binding), Change::Blocked)?;
+        let seq = store.watch(oid, item.binding)?;
         if let Some(ob) = store.ledger.obligations.get_mut(&oid) {
             ob.blocks.insert(seq, reason.clone());
             ob.state = State::Blocked;

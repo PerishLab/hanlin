@@ -190,7 +190,7 @@ fn quarantine() {
 
     let view = store.inspect(FORM).expect("inspect");
     assert!(settled(&view), "wait --settled must return immediately");
-    assert_eq!(view.blocked.len(), 1);
+    super::escalation::refusal(dir.path(), &view);
     assert_eq!(view.unknowns.len(), 1);
     assert_eq!(view.unknowns[0].delivery, Delivery::Policy);
     let progress = view

@@ -36,7 +36,7 @@ impl Store {
         {
             return Err(Fault::new(Class::Missing, "unknown post in formation"));
         }
-        let id = self.transition(ob.id, Some(req.binding), Change::Blocked)?;
+        let id = self.watch(ob.id, req.binding)?;
         ob.blocks.insert(id, reason.to_owned());
         ob.state = State::Blocked;
         ob.verdict = Some(reason.to_owned());

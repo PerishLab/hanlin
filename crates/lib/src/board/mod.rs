@@ -1,5 +1,6 @@
 mod block;
 mod continuity;
+mod escalation;
 pub(crate) mod evaluation;
 mod judge;
 mod read;

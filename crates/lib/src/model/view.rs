@@ -74,6 +74,8 @@ pub struct View {
     pub waiting: Vec<Obligation>,
     #[serde(default)]
     pub blocked: Vec<Obligation>,
+    #[serde(default)]
+    pub escalations: Vec<super::Escalation>,
     pub reviews: Vec<Obligation>,
     pub awaiting: Vec<u64>,
     pub closable: bool,

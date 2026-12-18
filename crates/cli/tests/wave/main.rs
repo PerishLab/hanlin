@@ -1,3 +1,6 @@
+#[cfg(windows)]
+#[path = "../runtime/job/capacity.rs"]
+mod capacity;
 mod parallel;
 mod profile;
 mod repairs;
@@ -130,6 +133,8 @@ struct Env {
 
 impl Env {
     fn new() -> Self {
+        #[cfg(windows)]
+        capacity::reserve();
         let dir = tempdir().expect("tempdir");
         let p = dir.path().to_path_buf();
         let (home, work) = (p.join("state"), p.join("work"));

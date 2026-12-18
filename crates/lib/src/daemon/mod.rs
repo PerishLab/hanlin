@@ -206,11 +206,16 @@ impl Runner {
     }
 
     fn step(&mut self) -> Outcome<(bool, bool)> {
-        let (fault, snap) = Store::mutate(&self.cfg.home, |s| {
+        let (fault, snap, alerts) = Store::mutate(&self.cfg.home, |s| {
             let fault = provision(s, &self.cfg)?;
-            s.overdue(&self.cfg.formation, SystemTime::now())?;
-            Ok((fault, snapshot(s, &self.cfg.formation)?))
+            let now = SystemTime::now();
+            s.overdue(&self.cfg.formation, now)?;
+            let alerts = s.reminders(&self.cfg.formation, now)?;
+            Ok((fault, snapshot(s, &self.cfg.formation)?, alerts))
         })?;
+        for block in alerts {
+            self.alert(block)?;
+        }
         if let Some(err) = fault
             && !snap.held
         {

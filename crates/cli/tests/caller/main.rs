@@ -1,5 +1,9 @@
 mod callback;
+#[cfg(windows)]
+#[path = "../runtime/job/capacity.rs"]
+mod capacity;
 mod close;
+mod escalation;
 mod protocol;
 mod sequence;
 use serde_json::{Value, json};
@@ -54,6 +58,8 @@ struct Env(TempDir, String);
 
 impl Env {
     fn new(conv: &str, solo: bool) -> Self {
+        #[cfg(windows)]
+        capacity::reserve();
         let dir = tempdir().expect("tempdir");
         fs::create_dir_all(dir.path().join("work")).expect("work");
         for (n, b) in [("agy.py", AGY), ("codex.py", CODEX), ("caller.py", CALLER)] {

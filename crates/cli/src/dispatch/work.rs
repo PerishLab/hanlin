@@ -95,6 +95,10 @@ impl Dispatcher {
                 })
             }
             Work::Reassign(change) => self.reassign(change),
+            Work::Acknowledge { obligation, block } => {
+                standalone()?;
+                self.mutate(|s| s.acknowledge(obligation, block))
+            }
             Work::Block {
                 obligation,
                 binding,

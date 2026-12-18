@@ -25,6 +25,8 @@ impl Drop for Daemon {
 
 impl Sandbox {
     pub(super) fn new() -> Self {
+        #[cfg(windows)]
+        crate::capacity::reserve();
         let root = tempdir().expect("sandbox");
         fs::write(root.path().join("agy.py"), AGENT).expect("agy mock");
         fs::write(root.path().join("codex.py"), APP).expect("codex mock");

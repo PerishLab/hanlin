@@ -22,7 +22,7 @@ for raw in sys.stdin:
     elif method == "session/prompt":
         prompt = msg["params"]["prompt"][0]["text"]
         cmd = re.search(r"`([^`]+obligation (?:submit|judge)[^`]+)`", prompt).group(1)
-        with script.with_suffix(".turns").open("a", encoding="utf-8") as out:
+        with script.with_suffix(".turns").open("a", encoding="utf-8", newline="\n") as out:
             print("reminder" if prompt.startswith("Obligation #") else "dispatch", file=out)
         if "obligation judge" in cmd:
             assert pathlib.Path("artifact").read_text(encoding="utf-8") == "implemented"

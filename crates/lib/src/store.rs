@@ -203,11 +203,9 @@ impl Store {
             && matching(caller, target)
         {
             caller.digest = Some(digest.to_owned());
-            if caller
-                .withheld
-                .as_ref()
-                .is_some_and(|item| item.event == digest)
-            {
+            if caller.withheld.as_ref().is_some_and(|item| {
+                item.event == digest || caller.vendor == crate::model::Vendor::Agy
+            }) {
                 caller.withheld = None;
             }
             caller.error = outstanding(caller);

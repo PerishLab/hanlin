@@ -1,4 +1,7 @@
 mod block;
+#[cfg(windows)]
+#[path = "job/capacity.rs"]
+mod capacity;
 mod idle;
 #[cfg(windows)]
 mod job;
@@ -94,6 +97,8 @@ struct Env {
 
 impl Env {
     fn new(mode: &str) -> Self {
+        #[cfg(windows)]
+        capacity::reserve();
         let dir = tempdir().expect("tempdir");
         let (home, work) = (dir.path().join("state"), dir.path().join("work"));
         let (agy, codex) = (dir.path().join("agy.py"), dir.path().join("codex.py"));
