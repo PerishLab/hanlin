@@ -100,7 +100,7 @@ impl Client {
         depth: &str,
     ) -> Outcome<()> {
         for (key, val) in extra {
-            if secret(key) {
+            if secret(key) || matches!(key.as_str(), "SANTI_BASE_URL" | "SANTI_HOME") {
                 continue;
             }
             self.setenv(strand, key, val)?;
