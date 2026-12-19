@@ -1,4 +1,5 @@
 mod env;
+mod publication;
 mod santi;
 
 use serde_json::Value;
@@ -150,7 +151,8 @@ impl Env {
         let needle = format!("- Target cwd: {}", dir.display());
         fs::read_dir(self.path("rec")).expect("rec").flatten().any(|e| {
             let n = e.file_name().to_string_lossy().into_owned();
-            n.starts_with("verify-") && self.record(&n)["prompt"].as_str().is_some_and(|p| p.contains(&needle))
+            n.starts_with("verify-") && n.ends_with(".json")
+                && self.record(&n)["prompt"].as_str().is_some_and(|p| p.contains(&needle))
         })
     }
 
