@@ -1,32 +1,14 @@
 mod block;
 mod pause;
 
-use super::server::{Mode, Server};
-use hanlin::adaptor::{Boot, Event, Session};
-use hanlin::model::{Delivery, Policy, Usage, Vendor};
+use super::config::boot;
+use super::server::{Call, Mode, Server};
+use hanlin::adaptor::{Event, Session};
+use hanlin::model::{Delivery, Usage};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
-
-fn boot(url: &str, cwd: PathBuf, resume: Option<String>, effort: Option<&str>) -> Boot {
-    let mut env = BTreeMap::new();
-    env.insert("SANTI_BASE_URL".to_owned(), url.to_owned());
-    env.insert("SANTI_API_KEY".to_owned(), "secret-tok-99".to_owned());
-    env.insert("CUSTOM_FLAG".to_owned(), "enabled".to_owned());
-    Boot {
-        vendor: Vendor::Santi,
-        model: "teamo/mimo/execution".to_owned(),
-        effort: effort.map(str::to_owned),
-        cwd,
-        primer: "Seat charter primer text.".to_owned(),
-        resume,
-        policy: Policy::Autonomous,
-        env,
-    }
-}
 
 pub(super) fn connect(srv: &Server, dir: &TempDir) -> Session {
     Session::connect(boot(&srv.url, dir.path().to_path_buf(), None, None)).expect("connect")
@@ -76,6 +58,20 @@ fn expected() -> Event {
     }))
 }
 
+fn environment(calls: &[Call], strand: &str, cwd: &str) {
+    let path = format!("/api/v1/strands/{strand}/environment");
+    let writes: Vec<_> = calls.iter().filter(|c| c.path == path).collect();
+    assert_eq!(writes.len(), 3);
+    for (name, value) in [
+        ("CUSTOM_FLAG", "enabled"),
+        ("HANLIN_DEPTH", "1"),
+        ("HANLIN_CWD", cwd),
+    ] {
+        let body = json!({"name": name, "value": value});
+        assert!(writes.iter().any(|c| c.body.as_ref() == Some(&body)));
+    }
+}
+
 #[test]
 fn fresh() {
     let transitions = json!([{"state": "driving", "turn": "t-1"}]);
@@ -112,17 +108,8 @@ fn fresh() {
             json!({"inference": {"scenario": "teamo/mimo/execution", "reasoning_effort": "high"}})
         )
     );
-    let envs: Vec<(&str, &str)> = calls
-        .iter()
-        .filter(|c| c.path == "/api/v1/strands/str-fresh/environment")
-        .filter_map(|c| c.body.as_ref())
-        .filter_map(|b| Some((b.get("name")?.as_str()?, b.get("value")?.as_str()?)))
-        .collect();
-    assert!(envs.contains(&("HANLIN_DEPTH", "1")));
-    assert!(envs.contains(&("CUSTOM_FLAG", "enabled")));
     let cwd = dir.path().display().to_string();
-    assert!(envs.contains(&("HANLIN_CWD", cwd.as_str())));
-    assert!(!envs.iter().any(|(k, _)| *k == "SANTI_API_KEY"));
+    environment(&calls, "str-fresh", &cwd);
     let posted = calls
         .iter()
         .find(|c| c.path == "/api/v1/strands/str-fresh/send")
@@ -159,6 +146,7 @@ fn resume() {
             .iter()
             .any(|c| c.path.ends_with("/stop") || c.method == "DELETE")
     );
+    environment(&calls, "str-reused", &dir.path().display().to_string());
     let patch = calls
         .iter()
         .find(|c| c.method == "PATCH" && c.path == "/api/v1/strands/str-reused/inference")

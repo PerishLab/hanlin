@@ -5,7 +5,39 @@ use hanlin::model::{Candidate, Policy, Vendor};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::PathBuf;
 use tempfile::tempdir;
+
+pub(super) fn boot(url: &str, cwd: PathBuf, resume: Option<String>, effort: Option<&str>) -> Boot {
+    let mut env = BTreeMap::new();
+    env.insert("SANTI_BASE_URL".to_owned(), url.to_owned());
+    env.insert("SANTI_HOME".to_owned(), cwd.display().to_string());
+    env.insert("SANTI_API_KEY".to_owned(), "secret-tok-99".to_owned());
+    env.insert("CUSTOM_FLAG".to_owned(), "enabled".to_owned());
+    Boot {
+        vendor: Vendor::Santi,
+        model: "teamo/mimo/execution".to_owned(),
+        effort: effort.map(str::to_owned),
+        cwd,
+        primer: "Seat charter primer text.".to_owned(),
+        resume,
+        policy: Policy::Autonomous,
+        env,
+    }
+}
+
+#[test]
+fn reserved() {
+    let srv = Server::start(Mode::Complete {
+        runtime: json!({}),
+        transitions: json!([]),
+    });
+    let dir = tempdir().expect("dir");
+    let mut cfg = boot(&srv.url, dir.path().to_path_buf(), None, None);
+    cfg.env.insert("SANTI_OTHER".to_owned(), "value".to_owned());
+    let err = Session::connect(cfg).err().expect("reserved variable");
+    assert!(err.to_string().contains("set strand environment HTTP 400"));
+}
 
 #[test]
 fn precedence() {
@@ -65,6 +97,42 @@ fn precedence() {
     let cfg = bare.resolve(&leaf, &BTreeMap::new());
     assert_eq!(cfg.base, "http://home.example");
     assert_eq!(cfg.token.as_deref(), Some("home-tok"));
+}
+
+#[test]
+fn homes() {
+    let process = tempdir().expect("process");
+    let seat = tempdir().expect("seat");
+    for (dir, host) in [(&process, "process"), (&seat, "seat")] {
+        fs::write(
+            dir.path().join("client.toml"),
+            format!("[local]\nbase_url = \"http://{host}.example\"\n"),
+        )
+        .expect("client");
+    }
+    let inputs = Inputs {
+        env: &|key| (key == "SANTI_HOME").then(|| process.path().display().to_string()),
+        home: None,
+    };
+    let cwd = tempdir().expect("cwd");
+    let mut extra = BTreeMap::new();
+    assert_eq!(
+        inputs.resolve(cwd.path(), &extra).base,
+        "http://process.example"
+    );
+    extra.insert("SANTI_HOME".to_owned(), seat.path().display().to_string());
+    assert_eq!(
+        inputs.resolve(cwd.path(), &extra).base,
+        "http://seat.example"
+    );
+    extra.insert(
+        "SANTI_BASE_URL".to_owned(),
+        "http://direct.example".to_owned(),
+    );
+    assert_eq!(
+        inputs.resolve(cwd.path(), &extra).base,
+        "http://direct.example"
+    );
 }
 
 #[test]

@@ -124,7 +124,15 @@ impl Conn {
                 200,
                 r#"{"strand":{"id":"str-reused","inference":{"scenario":"teamo/deepseek/code.review"}}}"#,
             ),
-            ("POST", p) if p.ends_with("/environment") => self.respond(200, "{}"),
+            ("POST", p) if p.ends_with("/environment") => {
+                let body: Value = serde_json::from_str(&req.body).expect("environment");
+                let name = body["name"].as_str().expect("name");
+                if name.starts_with("SANTI_") {
+                    self.respond(400, r#"{"error":"reserved prefix"}"#);
+                } else {
+                    self.respond(200, "{}");
+                }
+            }
             ("GET", p) if p.ends_with("/events") => self.events(state, stop),
             ("POST", p) if p.ends_with("/send") => self.send(p, state, stop),
             ("GET", p) if p.starts_with("/api/v1/receipts/") => self.receipt(state),
